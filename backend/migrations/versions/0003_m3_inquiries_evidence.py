@@ -1,6 +1,6 @@
 """M3 AI intelligence: extraction_runs, inquiries, inquiry_revisions, field_evidence, RLS.
 
-Revision ID: 0003_m3_inquiries_extraction_evidence
+Revision ID: 0003_m3_inquiries_evidence
 Revises: 0002_m2_inbox_quarantine_jobs
 Create Date: 2026-12-03
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0003_m3_inquiries_extraction_evidence"
+revision: str = "0003_m3_inquiries_evidence"
 down_revision: str | Sequence[str] | None = "0002_m2_inbox_quarantine_jobs"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None

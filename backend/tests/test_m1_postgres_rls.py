@@ -191,6 +191,7 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
         # Reused connection without setting tenant context must return 0 rows!
         with app_session_factory() as db:
             assert db.scalars(select(InboundAlias)).all() == []
+            assert db.scalars(select(Inquiry)).all() == []
 
         # Tenant B context returns ONLY Tenant B rows.
         with app_session_factory() as db:
@@ -198,6 +199,7 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             aliases_b = db.scalars(select(InboundAlias)).all()
             assert len(aliases_b) == 1
             assert aliases_b[0].tenant_id == tenant_b
+            assert {inq.tenant_id for inq in db.scalars(select(Inquiry)).all()} == {tenant_b}
 
             # 6. Verify audit_events is append-only for runtime role (no UPDATE/DELETE).
             with pytest.raises(ProgrammingError):
