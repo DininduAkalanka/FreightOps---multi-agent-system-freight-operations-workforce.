@@ -19,7 +19,7 @@ def test_alembic_revisions_fit_postgres_varchar32_limit() -> None:
     cfg.set_main_option("script_location", str(backend_dir / "migrations"))
     script = ScriptDirectory.from_config(cfg)
     revisions = list(script.walk_revisions())
-    assert len(revisions) >= 4
+    assert len(revisions) >= 5
     for rev in revisions:
         assert len(rev.revision) <= 32, (
             f"Revision '{rev.revision}' exceeds VARCHAR(32) limit ({len(rev.revision)} chars)"
@@ -45,13 +45,15 @@ def test_alembic_postgres_offline_upgrade_and_downgrade_sql(
         assert "CREATE TABLE extraction_runs" in up_sql
         assert "CREATE TABLE rate_versions" in up_sql
         assert "CREATE TABLE quote_revisions" in up_sql
+        assert "CREATE TABLE approvals" in up_sql
         assert "FORCE ROW LEVEL SECURITY" in up_sql
 
         cfg_down = Config(str(backend_dir / "alembic.ini"))
         cfg_down.set_main_option("path_separator", "os")
         cfg_down.set_main_option("script_location", str(backend_dir / "migrations"))
-        command.downgrade(cfg_down, "0004_m4_rates_quotes:base", sql=True)
+        command.downgrade(cfg_down, "0005_m5_approvals_export:base", sql=True)
         down_sql = capsys.readouterr().out
+        assert "DROP TABLE approvals" in down_sql
         assert "DROP TABLE quote_lines" in down_sql
         assert "DROP TABLE field_evidence" in down_sql
         assert "DROP TABLE extraction_runs" in down_sql

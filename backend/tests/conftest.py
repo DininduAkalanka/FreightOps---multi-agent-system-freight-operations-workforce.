@@ -12,6 +12,7 @@ if sys.platform == "win32":
     os.environ.setdefault("DISABLE_SQLALCHEMY_CEXT", "1")
 
 import pytest
+from app.approvals import models as _approval_models  # noqa: F401
 from app.auth.mock_oidc import MockOIDCAdapter
 from app.core.config import Settings
 from app.core.database import Base, build_session_factory
