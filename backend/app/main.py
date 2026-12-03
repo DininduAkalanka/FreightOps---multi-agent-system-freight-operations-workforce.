@@ -27,6 +27,8 @@ from app.documents.storage import LocalQuarantineStorageAdapter, ObjectStoragePo
 from app.inbox.router import router as inbox_router
 from app.inquiries.router import router as inquiries_router
 from app.organizations.router import router as organizations_router
+from app.quotations.router import router as quotations_router
+from app.rates.router import router as rates_router
 from app.workflows.router import router as workflows_router
 
 logger = logging.getLogger("freightops.api")
@@ -140,7 +142,7 @@ def create_app(
             "product": cfg.app_name,
             "version": cfg.app_version,
             "environment": cfg.app_env,
-            "phase": "P0-M3",
+            "phase": "P0-M4",
             "adapters": {
                 "oidc": cfg.oidc_mode,
                 "model_gateway": gateway_mode,
@@ -157,6 +159,8 @@ def create_app(
     app.include_router(organizations_router, prefix="/api/v1")
     app.include_router(inbox_router, prefix="/api/v1")
     app.include_router(inquiries_router, prefix="/api/v1")
+    app.include_router(rates_router, prefix="/api/v1")
+    app.include_router(quotations_router, prefix="/api/v1")
     app.include_router(documents_router, prefix="/api/v1")
     app.include_router(workflows_router, prefix="/api/v1")
     app.include_router(audit_router, prefix="/api/v1")

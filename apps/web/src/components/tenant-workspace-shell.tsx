@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
+import { QuoteEditorPanel } from "@/components/quote-editor-panel";
 import {
   fetchEmailDetail,
   fetchInboundAliases,
@@ -9,6 +10,8 @@ import {
   fetchInquiries,
   fetchInquiryDetail,
   fetchMe,
+  fetchQuotes,
+  fetchRateVersions,
   triggerEmailExtraction,
   type EmailDetailOut,
   type EmailSummaryOut,
@@ -16,6 +19,8 @@ import {
   type InquiryDetailOut,
   type InquirySummaryOut,
   type MeResponse,
+  type QuoteSummaryOut,
+  type RateVersionSummaryOut,
 } from "@/lib/api-client";
 
 export function TenantContextPanel() {
@@ -28,6 +33,8 @@ export function TenantContextPanel() {
   const [selectedEmail, setSelectedEmail] = useState<EmailDetailOut | null>(null);
   const [inquiries, setInquiries] = useState<InquirySummaryOut[]>([]);
   const [selectedInquiry, setSelectedInquiry] = useState<InquiryDetailOut | null>(null);
+  const [rateVersions, setRateVersions] = useState<RateVersionSummaryOut[]>([]);
+  const [quotes, setQuotes] = useState<QuoteSummaryOut[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -35,15 +42,21 @@ export function TenantContextPanel() {
     const aliasPage = await fetchInboundAliases(token, tenantId);
     setAliases(aliasPage.items);
     if (role !== "tenant_admin") {
-      const [inboxPage, inquiryPage] = await Promise.all([
+      const [inboxPage, inquiryPage, ratesPage, quotesPage] = await Promise.all([
         fetchInboxEmails(token, tenantId),
         fetchInquiries(token, tenantId),
+        fetchRateVersions(token, tenantId),
+        fetchQuotes(token, tenantId),
       ]);
       setEmails(inboxPage.items);
       setInquiries(inquiryPage.items);
+      setRateVersions(ratesPage.items);
+      setQuotes(quotesPage.items);
     } else {
       setEmails([]);
       setInquiries([]);
+      setRateVersions([]);
+      setQuotes([]);
     }
   }
 
@@ -61,6 +74,8 @@ export function TenantContextPanel() {
     setSelectedEmail(null);
     setInquiries([]);
     setSelectedInquiry(null);
+    setRateVersions([]);
+    setQuotes([]);
     try {
       const profile = await fetchMe(tokenInput.trim());
       setMe(profile);
@@ -85,6 +100,8 @@ export function TenantContextPanel() {
     setSelectedEmail(null);
     setInquiries([]);
     setSelectedInquiry(null);
+    setRateVersions([]);
+    setQuotes([]);
     setErrorMessage(null);
     if (!newTenantId || !tokenInput.trim() || !me) return;
     const membership = me.memberships.find((m) => m.tenant_id === newTenantId);
@@ -338,6 +355,20 @@ export function TenantContextPanel() {
           selectedInquiry={selectedInquiry}
           onSelectInquiry={handleSelectInquiry}
           onInquiryUpdated={handleInquiryUpdated}
+        />
+      ) : null}
+
+      {me && selectedTenantId ? (
+        <QuoteEditorPanel
+          token={tokenInput.trim()}
+          tenantId={selectedTenantId}
+          inquiries={inquiries}
+          rateVersions={rateVersions}
+          quotes={quotes}
+          onDataRefresh={(nextRates, nextQuotes) => {
+            setRateVersions(nextRates);
+            setQuotes(nextQuotes);
+          }}
         />
       ) : null}
     </div>

@@ -271,8 +271,8 @@ pnpm run build
 | **M0 — Engineering Foundation** | Repo scaffold, pinned deps, Compose, CI pipelines, RFC 9457 errors, JSON logging | **Complete & CI Verified** |
 | **M1 — SaaS Foundation** | Mock OIDC + MFA, memberships, RBAC, inbound aliases, audit ledger, PostgreSQL 16 RLS | **Complete & CI Verified** |
 | **M2 — Smart Logistics Inbox** | Signed email webhooks, dedupe, quarantine storage, MIME/malware/PDF scan, outbox & job leases | **Complete & CI Verified** |
-| **M3 — AI Intelligence** | Email classification, grounded RFQ extraction with source evidence, correction & confirm UI | **Implemented & Locally Verified** |
-| **M4 — Quotation Engine** | Approved rate CSV import/publish, deterministic `Decimal` pricing, golden fixture (`1300.00 USD`) | Planned |
+| **M3 — AI Intelligence** | Email classification, grounded RFQ extraction with source evidence, correction & confirm UI | **Complete & CI Verified** |
+| **M4 — Quotation Engine** | Approved rate CSV import/publish, deterministic `Decimal` pricing, golden fixture (`1300.00 USD`) | **Implemented & Locally Verified** |
 | **M5 — Approval Workflows** | Distinct reviewer approval, immutable payload hash binding, manual export only | Planned |
 | **M6 — Operational Workspace** | Customers, manual shipments, exceptions, usage metering, analytics | Planned |
 | **M7 — Production Hardening** | Privacy export/deletion, load/accessibility/DR restore verification, `G1`/`G2` gates | Planned |

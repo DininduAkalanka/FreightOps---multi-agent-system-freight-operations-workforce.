@@ -1,1 +1,1 @@
-"""Approved rate CSV import, validation, and immutable rate versions (M4)."""
+"""Approved freight rate CSV import, validation, and version publishing (M4)."""
