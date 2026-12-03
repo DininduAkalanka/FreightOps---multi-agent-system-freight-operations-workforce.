@@ -21,6 +21,8 @@ from app.documents.models import Document, StoredObject
 from app.inbox.models import Email
 from app.inquiries.models import ExtractionRun, FieldEvidence, Inquiry, InquiryRevision
 from app.organizations.models import InboundAlias, Membership, Organization, User
+from app.quotations.models import Quote, QuoteLine, QuoteRevision
+from app.rates.models import PricingRule, RateRow, RateVersion
 from app.workflows.models import Job, OutboxEvent
 from sqlalchemy import select, text
 from sqlalchemy.exc import ProgrammingError
@@ -161,7 +163,7 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             )
             owner_db.commit()
 
-        # 4. Absent tenant context returns 0 rows on all FORCE RLS tables (M1 + M2 + M3).
+        # 4. Absent tenant context returns 0 rows on all FORCE RLS tables (M1..M4).
         with app_session_factory() as db:
             assert db.scalars(select(InboundAlias)).all() == []
             assert db.scalars(select(Membership)).all() == []
@@ -175,6 +177,12 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert db.scalars(select(Inquiry)).all() == []
             assert db.scalars(select(InquiryRevision)).all() == []
             assert db.scalars(select(FieldEvidence)).all() == []
+            assert db.scalars(select(PricingRule)).all() == []
+            assert db.scalars(select(RateVersion)).all() == []
+            assert db.scalars(select(RateRow)).all() == []
+            assert db.scalars(select(Quote)).all() == []
+            assert db.scalars(select(QuoteRevision)).all() == []
+            assert db.scalars(select(QuoteLine)).all() == []
 
         # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
         with app_session_factory() as db:

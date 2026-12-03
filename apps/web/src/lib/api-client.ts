@@ -182,6 +182,123 @@ export interface InquiryConfirmIn {
   expected_version: number;
 }
 
+export interface RateRowOut {
+  id: string;
+  rate_ref: string;
+  carrier_ref: string;
+  mode: string;
+  origin_namespace: string;
+  origin_code: string;
+  destination_namespace: string;
+  destination_code: string;
+  service: string;
+  basis: string;
+  min_qty: string;
+  max_qty: string;
+  currency: string;
+  unit_amount: string;
+  minimum_charge: string;
+  effective_from: string;
+  effective_to: string;
+  priority: number;
+  surcharge_rule_ref: string | null;
+  volumetric_divisor_ref: string | null;
+}
+
+export interface RateVersionSummaryOut {
+  id: string;
+  name: string;
+  status: string;
+  content_hash: string;
+  mapping_version: string;
+  row_count: number;
+  created_by_user_id: string;
+  approved_by_user_id: string | null;
+  approved_at: string | null;
+  created_at: string;
+  version: number;
+}
+
+export interface RateVersionOut {
+  id: string;
+  name: string;
+  status: string;
+  content_hash: string;
+  mapping_version: string;
+  source_object_id: string | null;
+  created_by_user_id: string;
+  approved_by_user_id: string | null;
+  approved_at: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  rows: RateRowOut[];
+}
+
+export interface QuoteLineOut {
+  id: string;
+  line_order: number;
+  charge_code: string;
+  description: string;
+  basis: string;
+  quantity: string;
+  unit_price: string;
+  amount: string;
+  currency: string;
+  source_rate_row_id: string | null;
+}
+
+export interface QuoteRevisionOut {
+  id: string;
+  revision: number;
+  inquiry_revision: number;
+  rate_version_id: string | null;
+  status: string;
+  input_snapshot: Record<string, unknown>;
+  rule_version: string;
+  currency: string;
+  subtotal: string;
+  total: string;
+  expires_at: string;
+  payload_hash: string;
+  draft_text: string;
+  created_by_user_id: string;
+  created_at: string;
+  lines: QuoteLineOut[];
+}
+
+export interface QuoteSummaryOut {
+  id: string;
+  inquiry_id: string;
+  status: string;
+  current_revision: number;
+  created_by_user_id: string;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface QuoteDetailOut {
+  id: string;
+  inquiry_id: string;
+  status: string;
+  current_revision: number;
+  created_by_user_id: string;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  revisions: QuoteRevisionOut[];
+}
+
+export interface QuoteCreateIn {
+  inquiry_id: string;
+  inquiry_revision: number;
+  rate_version_id?: string | null;
+  service?: string;
+  currency?: string;
+  allow_clarification_draft?: boolean;
+}
+
 export function getApiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 }
@@ -377,4 +494,133 @@ export async function confirmInquiry(
     throw new Error(`Inquiry confirmation failed (${response.status})`);
   }
   return (await response.json()) as InquiryDetailOut;
+}
+
+export async function fetchRateVersions(
+  token: string,
+  tenantId: string,
+): Promise<CursorPage<RateVersionSummaryOut>> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/rate-versions`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Rate version list failed (${response.status})`);
+  }
+  return (await response.json()) as CursorPage<RateVersionSummaryOut>;
+}
+
+export async function importRateCsv(
+  token: string,
+  tenantId: string,
+  name: string,
+  csvContent: string,
+): Promise<RateVersionOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/rate-imports`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ name, csv_content: csvContent }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Rate CSV import failed (${response.status})`);
+  }
+  return (await response.json()) as RateVersionOut;
+}
+
+export async function publishRateVersion(
+  token: string,
+  tenantId: string,
+  rateVersionId: string,
+  expectedVersion: number,
+): Promise<RateVersionOut> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/rate-versions/${rateVersionId}/publish`,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        "X-Tenant-ID": tenantId,
+      },
+      body: JSON.stringify({ expected_version: expectedVersion }),
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Rate version publish failed (${response.status})`);
+  }
+  return (await response.json()) as RateVersionOut;
+}
+
+export async function fetchQuotes(
+  token: string,
+  tenantId: string,
+): Promise<CursorPage<QuoteSummaryOut>> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Quote list failed (${response.status})`);
+  }
+  return (await response.json()) as CursorPage<QuoteSummaryOut>;
+}
+
+export async function fetchQuoteDetail(
+  token: string,
+  tenantId: string,
+  quoteId: string,
+): Promise<QuoteDetailOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes/${quoteId}`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Quote detail failed (${response.status})`);
+  }
+  return (await response.json()) as QuoteDetailOut;
+}
+
+export async function createQuote(
+  token: string,
+  tenantId: string,
+  payload: QuoteCreateIn,
+): Promise<QuoteDetailOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Quote creation failed (${response.status})`);
+  }
+  return (await response.json()) as QuoteDetailOut;
 }

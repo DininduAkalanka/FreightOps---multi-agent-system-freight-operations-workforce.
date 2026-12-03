@@ -1,1 +1,1 @@
-"""Deterministic Decimal pricing engine, quote revisions, and manual export (M4/M5)."""
+"""Deterministic Decimal freight quotation engine and immutable revision API (M4)."""
