@@ -1,0 +1,76 @@
+"""Security configuration guard tests (SEC-07, P0 scope guards)."""
+
+from __future__ import annotations
+
+import pytest
+from app.core.config import Settings
+from app.core.errors import redact_dict
+from pydantic import SecretStr, ValidationError
+
+
+def test_production_rejects_mock_oidc_and_placeholder_secrets() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="production",
+            oidc_mode="mock",
+            model_gateway_mode="disabled",
+            secret_key=SecretStr("x" * 32),
+            webhook_signing_secret=SecretStr("y" * 32),
+            s3_secret_key=SecretStr("z" * 32),
+        )
+
+
+def test_production_rejects_placeholder_secret_even_with_oidc() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="production",
+            oidc_mode="oidc",
+            model_gateway_mode="disabled",
+            secret_key=SecretStr("local-synthetic-secret-do-not-use-in-prod"),
+            webhook_signing_secret=SecretStr("y" * 32),
+            s3_secret_key=SecretStr("z" * 32),
+        )
+
+
+def test_production_rejects_synthetic_seed_flag() -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            app_env="staging",
+            oidc_mode="oidc",
+            model_gateway_mode="disabled",
+            allow_synthetic_seed=True,
+            secret_key=SecretStr("a" * 32),
+            webhook_signing_secret=SecretStr("b" * 32),
+            s3_secret_key=SecretStr("c" * 32),
+        )
+
+
+@pytest.mark.parametrize(
+    "flag_name",
+    [
+        "enable_outbound_send",
+        "enable_native_mail",
+        "enable_carrier_tracking",
+        "enable_invoice_reconciliation",
+    ],
+)
+def test_p0_prohibits_deferred_capability_flags(flag_name: str) -> None:
+    with pytest.raises(ValidationError):
+        Settings(app_env="test", **{flag_name: True})
+
+
+def test_redact_dict_masks_sensitive_fields() -> None:
+    cleaned = redact_dict(
+        {
+            "tenant_id": "t-1",
+            "api_secret": "super-secret",
+            "oauth_token": "tok-123",
+            "signed_url": "https://minio.invalid/obj?sig=abc",
+            "status": "ok",
+        }
+    )
+    assert cleaned["tenant_id"] == "t-1"
+    assert cleaned["status"] == "ok"
+    assert cleaned["api_secret"] == "[REDACTED]"
+    assert cleaned["oauth_token"] == "[REDACTED]"
+    assert cleaned["signed_url"] == "[REDACTED]"
