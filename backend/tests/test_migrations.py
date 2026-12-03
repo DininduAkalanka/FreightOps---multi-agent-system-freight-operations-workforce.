@@ -1,0 +1,57 @@
+"""Alembic migration integrity tests (revision length <= 32 and PostgreSQL DDL generation)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from app.core.config import get_settings
+
+
+def test_alembic_revisions_fit_postgres_varchar32_limit() -> None:
+    """PostgreSQL default alembic_version.version_num is VARCHAR(32)."""
+    backend_dir = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend_dir / "alembic.ini"))
+    cfg.set_main_option("path_separator", "os")
+    cfg.set_main_option("script_location", str(backend_dir / "migrations"))
+    script = ScriptDirectory.from_config(cfg)
+    revisions = list(script.walk_revisions())
+    assert len(revisions) >= 3
+    for rev in revisions:
+        assert len(rev.revision) <= 32, (
+            f"Revision '{rev.revision}' exceeds VARCHAR(32) limit ({len(rev.revision)} chars)"
+        )
+
+
+def test_alembic_postgres_offline_upgrade_and_downgrade_sql(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify full PostgreSQL upgrade and downgrade DDL scripts render cleanly."""
+    backend_dir = Path(__file__).resolve().parents[1]
+    pg_url = "postgresql+psycopg://owner:synthetic@127.0.0.1:5432/freightops_test"
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", pg_url)
+    monkeypatch.setenv("DATABASE_URL", pg_url)
+    get_settings.cache_clear()
+    try:
+        cfg_up = Config(str(backend_dir / "alembic.ini"))
+        cfg_up.set_main_option("path_separator", "os")
+        cfg_up.set_main_option("script_location", str(backend_dir / "migrations"))
+        command.upgrade(cfg_up, "head", sql=True)
+        up_sql = capsys.readouterr().out
+        assert "CREATE TABLE extraction_runs" in up_sql
+        assert "CREATE TABLE field_evidence" in up_sql
+        assert "FORCE ROW LEVEL SECURITY" in up_sql
+
+        cfg_down = Config(str(backend_dir / "alembic.ini"))
+        cfg_down.set_main_option("path_separator", "os")
+        cfg_down.set_main_option("script_location", str(backend_dir / "migrations"))
+        command.downgrade(cfg_down, "0003_m3_inquiries_evidence:base", sql=True)
+        down_sql = capsys.readouterr().out
+        assert "DROP TABLE field_evidence" in down_sql
+        assert "DROP TABLE extraction_runs" in down_sql
+    finally:
+        get_settings.cache_clear()

@@ -19,6 +19,7 @@ from app.core.config import Settings
 from app.core.database import build_engine, build_session_factory, set_tenant_rls_context
 from app.documents.models import Document, StoredObject
 from app.inbox.models import Email
+from app.inquiries.models import ExtractionRun, FieldEvidence, Inquiry, InquiryRevision
 from app.organizations.models import InboundAlias, Membership, Organization, User
 from app.workflows.models import Job, OutboxEvent
 from sqlalchemy import select, text
@@ -125,6 +126,13 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
                         policy_result="allowed",
                         redacted_delta={},
                     ),
+                    Inquiry(
+                        tenant_id=tenant_a,
+                        id=uuid.uuid4(),
+                        status="needs_review",
+                        classification="rfq",
+                        classification_reason="seed a",
+                    ),
                 ]
             )
             owner_db.flush()
@@ -142,11 +150,18 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
                         provider="mock_forwarding",
                         provider_account_binding="acct-b",
                     ),
+                    Inquiry(
+                        tenant_id=tenant_b,
+                        id=uuid.uuid4(),
+                        status="needs_review",
+                        classification="rfq",
+                        classification_reason="seed b",
+                    ),
                 ]
             )
             owner_db.commit()
 
-        # 4. Absent tenant context returns 0 rows on all FORCE RLS tables (M1 + M2).
+        # 4. Absent tenant context returns 0 rows on all FORCE RLS tables (M1 + M2 + M3).
         with app_session_factory() as db:
             assert db.scalars(select(InboundAlias)).all() == []
             assert db.scalars(select(Membership)).all() == []
@@ -156,6 +171,10 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert db.scalars(select(Document)).all() == []
             assert db.scalars(select(Job)).all() == []
             assert db.scalars(select(OutboxEvent)).all() == []
+            assert db.scalars(select(ExtractionRun)).all() == []
+            assert db.scalars(select(Inquiry)).all() == []
+            assert db.scalars(select(InquiryRevision)).all() == []
+            assert db.scalars(select(FieldEvidence)).all() == []
 
         # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
         with app_session_factory() as db:
@@ -163,6 +182,7 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
                 text("SELECT set_config('app.current_tenant_id', :tid, false)"),
                 {"tid": str(tenant_a)},
             )
+            assert {inq.tenant_id for inq in db.scalars(select(Inquiry)).all()} == {tenant_a}
             aliases_a = db.scalars(select(InboundAlias)).all()
             assert len(aliases_a) == 1
             assert aliases_a[0].tenant_id == tenant_a
@@ -171,6 +191,7 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
         # Reused connection without setting tenant context must return 0 rows!
         with app_session_factory() as db:
             assert db.scalars(select(InboundAlias)).all() == []
+            assert db.scalars(select(Inquiry)).all() == []
 
         # Tenant B context returns ONLY Tenant B rows.
         with app_session_factory() as db:
@@ -178,6 +199,7 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             aliases_b = db.scalars(select(InboundAlias)).all()
             assert len(aliases_b) == 1
             assert aliases_b[0].tenant_id == tenant_b
+            assert {inq.tenant_id for inq in db.scalars(select(Inquiry)).all()} == {tenant_b}
 
             # 6. Verify audit_events is append-only for runtime role (no UPDATE/DELETE).
             with pytest.raises(ProgrammingError):
