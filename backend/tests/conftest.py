@@ -20,6 +20,8 @@ from app.inbox import models as _inbox_models  # noqa: F401
 from app.inquiries import models as _inq_models  # noqa: F401
 from app.main import create_app
 from app.organizations.models import Membership, Organization, User
+from app.quotations import models as _quote_models  # noqa: F401
+from app.rates import models as _rate_models  # noqa: F401
 from app.workflows import models as _wf_models  # noqa: F401
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
