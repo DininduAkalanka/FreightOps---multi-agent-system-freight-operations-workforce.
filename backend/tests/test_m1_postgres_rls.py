@@ -49,26 +49,11 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
     )
 
     owner_settings = Settings(app_env="test", database_url=MIGRATION_URL)
+    app_settings = Settings(app_env="test", database_url=APP_URL)
 
     owner_engine = build_engine(owner_settings)
-    # Single-connection pool to prove pooled connection reuse cannot leak tenant context (TC-02).
-    from sqlalchemy import create_engine, event
-
-    app_engine = create_engine(
-        APP_URL,
-        pool_size=1,
-        max_overflow=0,
-        pool_pre_ping=True,
-        future=True,
-    )
-
-    @event.listens_for(app_engine, "checkin")
-    def _reset_on_checkin(dbapi_conn, _conn_record) -> None:  # type: ignore[no-untyped-def]
-        cur = dbapi_conn.cursor()
-        try:
-            cur.execute("RESET ALL")
-        finally:
-            cur.close()
+    # Single-connection pool using production build_engine hooks to test pool reuse (TC-02).
+    app_engine = build_engine(app_settings, pool_size=1, max_overflow=0)
 
     try:
         app_session_factory = build_session_factory(app_engine)
@@ -164,9 +149,12 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert db.scalars(select(Membership)).all() == []
             assert db.scalars(select(AuditEvent)).all() == []
 
-        # 5. Tenant A context returns ONLY Tenant A rows; pool checkin resets context.
+        # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
         with app_session_factory() as db:
-            set_tenant_rls_context(db, tenant_a)
+            db.execute(
+                text("SELECT set_config('app.current_tenant_id', :tid, false)"),
+                {"tid": str(tenant_a)},
+            )
             aliases_a = db.scalars(select(InboundAlias)).all()
             assert len(aliases_a) == 1
             assert aliases_a[0].tenant_id == tenant_a
