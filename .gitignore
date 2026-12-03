@@ -1,0 +1,51 @@
+# Environment and secrets (never commit real or local .env files)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Node / Next.js
+node_modules/
+apps/web/.next/
+apps/web/out/
+apps/web/coverage/
+apps/web/next-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+
+# Playwright / E2E
+test-results/
+playwright-report/
+blob-report/
+
+# Local synthetic storage / temp
+.local-storage/
+*.log
+*.tmp
+
+# Terraform
+infrastructure/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  repo-hygiene:
+    name: Repository Hygiene & Secret Guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject committed .env files
+        run: |
+          if git ls-files | grep -E '(^|/)\.env(\.|$)' | grep -vE '\.env\.example$'; then
+            echo "ERROR: Environment file must not be committed."
+            exit 1
+          fi
+      - name: Scan tracked files for high-risk secret patterns
+        run: |
+          python3 - << 'EOF'
+          import pathlib, re, subprocess, sys
+          files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          patterns = [
+              ("private_key", re.compile(r"BEGIN [A-Z ]*PRIVATE KEY")),
+              ("aws_key", re.compile(r"AKIA[0-9A-Z]{16}")),
+              ("github_pat", re.compile(r"(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")),
+              ("openai_key", re.compile(r"sk-[A-Za-z0-9]{20,}")),
+              ("google_api_key", re.compile(r"AIza[0-9A-Za-z\-_]{35}")),
+          ]
+          hits = []
+          for f in files:
+              p = pathlib.Path(f)
+              if p.is_file():
+                  txt = p.read_text(encoding="utf-8", errors="ignore")
+                  for name, rx in patterns:
+                      if rx.search(txt):
+                          hits.append((f, name))
+          if hits:
+              print("Secret pattern hits:", hits)
+              sys.exit(1)
+          print(f"Scanned {len(files)} tracked files: 0 secret pattern hits.")
+          EOF
+
+  backend-checks:
+    name: Backend Lint, Typecheck, Security & Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+      - name: Ruff lint
+        run: ruff check app tests ../workers
+      - name: Mypy typecheck
+        run: mypy app
+      - name: Bandit SAST check
+        run: bandit -r app ../workers -ll
+      - name: Pytest suite
+        run: pytest --cov=app --cov-report=term-missing
+
+  frontend-checks:
+    name: Frontend Lint, Typecheck & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: ESLint
+        run: pnpm run lint
+      - name: TypeScript typecheck
+        run: pnpm run typecheck
+      - name: Production build check
+        run: pnpm run build
