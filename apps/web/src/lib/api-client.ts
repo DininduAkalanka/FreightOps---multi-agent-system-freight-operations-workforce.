@@ -45,6 +45,41 @@ export interface InboundAliasOut {
   version: number;
 }
 
+export interface EmailSummaryOut {
+  id: string;
+  tenant_id: string;
+  provider: string;
+  sender: string;
+  recipient_alias: string;
+  subject: string;
+  classification: string;
+  scan_state: string;
+  received_at: string;
+  created_at: string;
+}
+
+export interface EmailAttachmentSummaryOut {
+  id: string;
+  filename: string;
+  doc_type: string;
+  parse_status: string;
+}
+
+export interface EmailDetailOut {
+  id: string;
+  tenant_id: string;
+  provider: string;
+  message_id: string;
+  sender: string;
+  recipient_alias: string;
+  subject: string;
+  sanitized_text_preview: string;
+  classification: string;
+  scan_state: string;
+  received_at: string;
+  attachments: EmailAttachmentSummaryOut[];
+}
+
 export interface CursorPage<T> {
   items: T[];
   next_cursor: string | null;
@@ -102,4 +137,43 @@ export async function fetchInboundAliases(
     throw new Error(`Inbound alias lookup failed (${response.status})`);
   }
   return (await response.json()) as CursorPage<InboundAliasOut>;
+}
+
+export async function fetchInboxEmails(
+  token: string,
+  tenantId: string,
+): Promise<CursorPage<EmailSummaryOut>> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/emails`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Inbox lookup failed (${response.status})`);
+  }
+  return (await response.json()) as CursorPage<EmailSummaryOut>;
+}
+
+export async function fetchEmailDetail(
+  token: string,
+  tenantId: string,
+  emailId: string,
+): Promise<EmailDetailOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/emails/${emailId}`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Email detail lookup failed (${response.status})`);
+  }
+  return (await response.json()) as EmailDetailOut;
 }
