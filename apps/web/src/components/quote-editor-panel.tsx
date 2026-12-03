@@ -3,13 +3,16 @@
 import { useState } from "react";
 import {
   createQuote,
+  exportApprovedQuote,
   fetchQuoteDetail,
   fetchQuotes,
   fetchRateVersions,
   importRateCsv,
   publishRateVersion,
+  submitQuote,
   type InquirySummaryOut,
   type QuoteDetailOut,
+  type QuoteExportOut,
   type QuoteSummaryOut,
   type RateVersionSummaryOut,
 } from "@/lib/api-client";
@@ -24,6 +27,7 @@ interface QuoteEditorPanelProps {
     nextRates: RateVersionSummaryOut[],
     nextQuotes: QuoteSummaryOut[],
   ) => void;
+  onApprovalsChanged?: () => Promise<void>;
 }
 
 export function QuoteEditorPanel({
@@ -33,6 +37,7 @@ export function QuoteEditorPanel({
   rateVersions,
   quotes,
   onDataRefresh,
+  onApprovalsChanged,
 }: QuoteEditorPanelProps) {
   const [rateName, setRateName] = useState("");
   const [rateCsv, setRateCsv] = useState("");
@@ -41,6 +46,7 @@ export function QuoteEditorPanel({
   const [currency, setCurrency] = useState("USD");
   const [allowClarification, setAllowClarification] = useState(false);
   const [selectedQuote, setSelectedQuote] = useState<QuoteDetailOut | null>(null);
+  const [exportedQuote, setExportedQuote] = useState<QuoteExportOut | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -125,11 +131,54 @@ export function QuoteEditorPanel({
 
   async function handleInspectQuote(quoteId: string) {
     setErrorMessage(null);
+    setExportedQuote(null);
     try {
       const detail = await fetchQuoteDetail(token, tenantId, quoteId);
       setSelectedQuote(detail);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to load quote detail");
+    }
+  }
+
+  async function handleSubmitForApproval() {
+    if (!selectedQuote || !latestQuoteRev) return;
+    setSubmitting(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const app = await submitQuote(
+        token,
+        tenantId,
+        selectedQuote.id,
+        selectedQuote.current_revision,
+        selectedQuote.version,
+        latestQuoteRev.payload_hash,
+      );
+      const updatedDetail = await fetchQuoteDetail(token, tenantId, selectedQuote.id);
+      setSelectedQuote(updatedDetail);
+      await refreshAll();
+      if (onApprovalsChanged) await onApprovalsChanged();
+      setStatusMessage(`Submitted revision ${app.revision_num} for distinct reviewer approval.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to submit quote");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleExportApproved() {
+    if (!selectedQuote) return;
+    setSubmitting(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const exp = await exportApprovedQuote(token, tenantId, selectedQuote.id);
+      setExportedQuote(exp);
+      setStatusMessage("Generated approved manual export bundle (outbound send disabled in P0).");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Quote export blocked");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -368,6 +417,31 @@ export function QuoteEditorPanel({
           <pre className="mt-3 whitespace-pre-wrap rounded border border-slate-200 bg-white p-3 font-sans text-xs text-slate-800">
             {latestQuoteRev.draft_text}
           </pre>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {selectedQuote.status === "draft" ? (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleSubmitForApproval}
+                className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+              >
+                Submit Revision {selectedQuote.current_revision} for Approval
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleExportApproved}
+              className="rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              Export Approved Draft (Manual)
+            </button>
+          </div>
+          {exportedQuote ? (
+            <pre className="mt-3 whitespace-pre-wrap rounded border border-emerald-300 bg-emerald-50 p-3 font-mono text-xs text-emerald-950">
+              {exportedQuote.export_text}
+            </pre>
+          ) : null}
         </div>
       ) : null}
     </section>

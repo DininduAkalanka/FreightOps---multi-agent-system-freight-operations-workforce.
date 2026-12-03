@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.engine import Engine
 
+from app.approvals.router import router as approvals_router
 from app.audit.router import router as audit_router
 from app.auth.router import create_mock_auth_router
 from app.auth.router import router as auth_router
@@ -142,7 +143,7 @@ def create_app(
             "product": cfg.app_name,
             "version": cfg.app_version,
             "environment": cfg.app_env,
-            "phase": "P0-M4",
+            "phase": "P0-M5",
             "adapters": {
                 "oidc": cfg.oidc_mode,
                 "model_gateway": gateway_mode,
@@ -161,6 +162,7 @@ def create_app(
     app.include_router(inquiries_router, prefix="/api/v1")
     app.include_router(rates_router, prefix="/api/v1")
     app.include_router(quotations_router, prefix="/api/v1")
+    app.include_router(approvals_router, prefix="/api/v1")
     app.include_router(documents_router, prefix="/api/v1")
     app.include_router(workflows_router, prefix="/api/v1")
     app.include_router(audit_router, prefix="/api/v1")

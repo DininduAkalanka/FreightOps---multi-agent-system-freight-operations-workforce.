@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
 import { QuoteEditorPanel } from "@/components/quote-editor-panel";
+import { ReviewQueuePanel } from "@/components/review-queue-panel";
 import {
+  fetchApprovals,
   fetchEmailDetail,
   fetchInboundAliases,
   fetchInboxEmails,
@@ -13,6 +15,7 @@ import {
   fetchQuotes,
   fetchRateVersions,
   triggerEmailExtraction,
+  type ApprovalOut,
   type EmailDetailOut,
   type EmailSummaryOut,
   type InboundAliasOut,
@@ -35,6 +38,7 @@ export function TenantContextPanel() {
   const [selectedInquiry, setSelectedInquiry] = useState<InquiryDetailOut | null>(null);
   const [rateVersions, setRateVersions] = useState<RateVersionSummaryOut[]>([]);
   const [quotes, setQuotes] = useState<QuoteSummaryOut[]>([]);
+  const [approvals, setApprovals] = useState<ApprovalOut[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -42,21 +46,24 @@ export function TenantContextPanel() {
     const aliasPage = await fetchInboundAliases(token, tenantId);
     setAliases(aliasPage.items);
     if (role !== "tenant_admin") {
-      const [inboxPage, inquiryPage, ratesPage, quotesPage] = await Promise.all([
+      const [inboxPage, inquiryPage, ratesPage, quotesPage, approvalsPage] = await Promise.all([
         fetchInboxEmails(token, tenantId),
         fetchInquiries(token, tenantId),
         fetchRateVersions(token, tenantId),
         fetchQuotes(token, tenantId),
+        fetchApprovals(token, tenantId),
       ]);
       setEmails(inboxPage.items);
       setInquiries(inquiryPage.items);
       setRateVersions(ratesPage.items);
       setQuotes(quotesPage.items);
+      setApprovals(approvalsPage.items);
     } else {
       setEmails([]);
       setInquiries([]);
       setRateVersions([]);
       setQuotes([]);
+      setApprovals([]);
     }
   }
 
@@ -76,6 +83,7 @@ export function TenantContextPanel() {
     setSelectedInquiry(null);
     setRateVersions([]);
     setQuotes([]);
+    setApprovals([]);
     try {
       const profile = await fetchMe(tokenInput.trim());
       setMe(profile);
@@ -102,6 +110,7 @@ export function TenantContextPanel() {
     setSelectedInquiry(null);
     setRateVersions([]);
     setQuotes([]);
+    setApprovals([]);
     setErrorMessage(null);
     if (!newTenantId || !tokenInput.trim() || !me) return;
     const membership = me.memberships.find((m) => m.tenant_id === newTenantId);
@@ -368,6 +377,26 @@ export function TenantContextPanel() {
           onDataRefresh={(nextRates, nextQuotes) => {
             setRateVersions(nextRates);
             setQuotes(nextQuotes);
+          }}
+          onApprovalsChanged={async () => {
+            const page = await fetchApprovals(tokenInput.trim(), selectedTenantId);
+            setApprovals(page.items);
+          }}
+        />
+      ) : null}
+
+      {me && selectedTenantId ? (
+        <ReviewQueuePanel
+          token={tokenInput.trim()}
+          tenantId={selectedTenantId}
+          approvals={approvals}
+          onDecisionRecorded={async () => {
+            const [appPage, qPage] = await Promise.all([
+              fetchApprovals(tokenInput.trim(), selectedTenantId),
+              fetchQuotes(tokenInput.trim(), selectedTenantId),
+            ]);
+            setApprovals(appPage.items);
+            setQuotes(qPage.items);
           }}
         />
       ) : null}

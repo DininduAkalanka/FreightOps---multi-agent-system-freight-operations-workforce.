@@ -13,6 +13,7 @@ from fastapi import status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from app.approvals.models import Approval
 from app.audit.service import record_audit_event
 from app.auth.dependencies import TenantContext
 from app.core.config import Settings
@@ -708,6 +709,23 @@ def recalculate_quote(
     quote.status = rev_status
     quote.version += 1
     quote.updated_at = datetime.now(tz=UTC)
+
+    # Edits/recalculation invalidate any pending approvals on prior revisions (FR-15, TC-14).
+    pending_approvals = list(
+        db.scalars(
+            select(Approval).where(
+                Approval.tenant_id == ctx.tenant_id,
+                Approval.quote_id == quote.id,
+                Approval.decision == "pending",
+            )
+        ).all()
+    )
+    now_sup = datetime.now(tz=UTC)
+    for app_row in pending_approvals:
+        app_row.decision = "superseded"
+        app_row.reason = f"Superseded by quote revision {new_rev_num}"
+        app_row.decided_at = now_sup
+        app_row.version += 1
 
     record_audit_event(
         db,

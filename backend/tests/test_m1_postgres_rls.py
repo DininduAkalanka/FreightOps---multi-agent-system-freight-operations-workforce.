@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from app.approvals.models import Approval
 from app.audit.models import AuditEvent
 from app.core.config import Settings
 from app.core.database import build_engine, build_session_factory, set_tenant_rls_context
@@ -183,6 +184,7 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert db.scalars(select(Quote)).all() == []
             assert db.scalars(select(QuoteRevision)).all() == []
             assert db.scalars(select(QuoteLine)).all() == []
+            assert db.scalars(select(Approval)).all() == []
 
         # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
         with app_session_factory() as db:

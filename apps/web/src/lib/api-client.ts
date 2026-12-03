@@ -299,6 +299,39 @@ export interface QuoteCreateIn {
   allow_clarification_draft?: boolean;
 }
 
+export interface ApprovalOut {
+  id: string;
+  action_type: string;
+  quote_id: string;
+  quote_revision_id: string;
+  revision_num: number;
+  payload_hash: string;
+  requested_by_user_id: string;
+  reviewer_id: string | null;
+  decision: string;
+  reason: string | null;
+  expires_at: string;
+  decided_at: string | null;
+  created_at: string;
+  version: number;
+}
+
+export interface QuoteExportOut {
+  quote_id: string;
+  revision: number;
+  status: string;
+  payload_hash: string;
+  approved_by_user_id: string;
+  approved_at: string;
+  expires_at: string;
+  currency: string;
+  subtotal: string;
+  total: string;
+  lines: QuoteLineOut[];
+  export_text: string;
+  outbound_send_enabled: boolean;
+}
+
 export function getApiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 }
@@ -623,4 +656,103 @@ export async function createQuote(
     throw new Error(`Quote creation failed (${response.status})`);
   }
   return (await response.json()) as QuoteDetailOut;
+}
+
+export async function submitQuote(
+  token: string,
+  tenantId: string,
+  quoteId: string,
+  revision: number,
+  expectedVersion: number,
+  expectedPayloadHash: string,
+): Promise<ApprovalOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes/${quoteId}/submit`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({
+      revision,
+      expected_version: expectedVersion,
+      expected_payload_hash: expectedPayloadHash,
+    }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Quote submit failed (${response.status})`);
+  }
+  return (await response.json()) as ApprovalOut;
+}
+
+export async function fetchApprovals(
+  token: string,
+  tenantId: string,
+): Promise<CursorPage<ApprovalOut>> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/approvals`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Approval queue failed (${response.status})`);
+  }
+  return (await response.json()) as CursorPage<ApprovalOut>;
+}
+
+export async function decideApproval(
+  token: string,
+  tenantId: string,
+  approvalId: string,
+  decision: "approved" | "rejected",
+  reason: string,
+  expectedPayloadHash: string,
+  expectedVersion: number,
+): Promise<ApprovalOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/approvals/${approvalId}/decision`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({
+      decision,
+      reason,
+      expected_payload_hash: expectedPayloadHash,
+      expected_version: expectedVersion,
+    }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Approval decision failed (${response.status})`);
+  }
+  return (await response.json()) as ApprovalOut;
+}
+
+export async function exportApprovedQuote(
+  token: string,
+  tenantId: string,
+  quoteId: string,
+): Promise<QuoteExportOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes/${quoteId}/export`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Quote export failed (${response.status})`);
+  }
+  return (await response.json()) as QuoteExportOut;
 }
