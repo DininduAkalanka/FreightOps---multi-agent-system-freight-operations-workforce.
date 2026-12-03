@@ -15,8 +15,11 @@ import pytest
 from app.auth.mock_oidc import MockOIDCAdapter
 from app.core.config import Settings
 from app.core.database import Base, build_session_factory
+from app.documents import models as _doc_models  # noqa: F401
+from app.inbox import models as _inbox_models  # noqa: F401
 from app.main import create_app
 from app.organizations.models import Membership, Organization, User
+from app.workflows import models as _wf_models  # noqa: F401
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
@@ -39,7 +42,7 @@ class SeededTenants:
 
 
 @pytest.fixture
-def test_settings() -> Settings:
+def test_settings(tmp_path) -> Settings:  # type: ignore[no-untyped-def]
     """Return isolated synthetic test settings."""
     return Settings(
         app_env="test",
@@ -47,6 +50,7 @@ def test_settings() -> Settings:
         model_gateway_mode="mock",
         allow_synthetic_seed=False,
         database_url="sqlite+pysqlite:///:memory:",
+        quarantine_storage_dir=str(tmp_path / "quarantine"),
     )
 
 

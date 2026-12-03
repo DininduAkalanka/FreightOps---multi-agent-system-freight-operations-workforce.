@@ -17,7 +17,10 @@ import pytest
 from app.audit.models import AuditEvent
 from app.core.config import Settings
 from app.core.database import build_engine, build_session_factory, set_tenant_rls_context
+from app.documents.models import Document, StoredObject
+from app.inbox.models import Email
 from app.organizations.models import InboundAlias, Membership, Organization, User
+from app.workflows.models import Job, OutboxEvent
 from sqlalchemy import select, text
 from sqlalchemy.exc import ProgrammingError
 
@@ -143,11 +146,16 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             )
             owner_db.commit()
 
-        # 4. Absent tenant context returns 0 rows on FORCE RLS tables.
+        # 4. Absent tenant context returns 0 rows on all FORCE RLS tables (M1 + M2).
         with app_session_factory() as db:
             assert db.scalars(select(InboundAlias)).all() == []
             assert db.scalars(select(Membership)).all() == []
             assert db.scalars(select(AuditEvent)).all() == []
+            assert db.scalars(select(StoredObject)).all() == []
+            assert db.scalars(select(Email)).all() == []
+            assert db.scalars(select(Document)).all() == []
+            assert db.scalars(select(Job)).all() == []
+            assert db.scalars(select(OutboxEvent)).all() == []
 
         # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
         with app_session_factory() as db:

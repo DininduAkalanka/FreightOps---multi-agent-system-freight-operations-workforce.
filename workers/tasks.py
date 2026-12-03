@@ -1,6 +1,8 @@
-"""Background task stubs for M0 verification; durable outbox tasks added in M2+."""
+"""Background Celery tasks; broker payloads are treated strictly as untrusted IDs."""
 
 from __future__ import annotations
+
+import uuid
 
 from workers.celery_app import celery_app
 
@@ -9,3 +11,41 @@ from workers.celery_app import celery_app
 def system_ping() -> dict[str, str]:
     """Verify worker task registration and serialization without side effects."""
     return {"status": "pong", "service": "freightops-worker"}
+
+
+@celery_app.task(name="freightops.workflows.process_job")
+def process_outbox_job(tenant_id_str: str, job_id_str: str) -> dict[str, object]:
+    """Rehydrate authoritative tenant RLS context from PostgreSQL and execute job step."""
+    from app.core.config import get_settings
+    from app.core.database import build_engine, build_session_factory, set_tenant_rls_context
+    from app.workflows.models import Job
+    from app.workflows.service import execute_job_step
+
+    tenant_id = uuid.UUID(tenant_id_str)
+    job_id = uuid.UUID(job_id_str)
+    settings = get_settings()
+    engine = build_engine(settings)
+    session_factory = build_session_factory(engine)
+
+    def _noop_m2_handler(_db: object, _job: Job) -> None:
+        # M3 attaches extraction/classification handlers; M2 verifies durable intake & lease.
+        return None
+
+    try:
+        with session_factory() as db:
+            set_tenant_rls_context(db, tenant_id)
+            outcome = execute_job_step(
+                db,
+                tenant_id=tenant_id,
+                job_id=job_id,
+                worker_id="celery-worker",
+                handler_fn=_noop_m2_handler,
+            )
+            return {
+                "job_id": str(outcome.job_id),
+                "stage": outcome.stage,
+                "attempts": outcome.attempts,
+                "deduplicated": outcome.deduplicated,
+            }
+    finally:
+        engine.dispose()
