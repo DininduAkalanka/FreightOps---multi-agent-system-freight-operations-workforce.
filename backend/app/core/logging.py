@@ -27,6 +27,7 @@ class StructuredJsonFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         message = _SECRET_PATTERN.sub("[REDACTED]", record.getMessage())
+        tenant_pseudonym = getattr(record, "tenant_pseudonym", None) or tenant_pseudonym_ctx.get()
         payload: dict[str, Any] = {
             "timestamp": datetime.now(tz=UTC).isoformat(),
             "level": record.levelname,
@@ -34,7 +35,7 @@ class StructuredJsonFormatter(logging.Formatter):
             "environment": self.environment,
             "logger": record.name,
             "trace_id": trace_id_ctx.get(),
-            "tenant_pseudonym": tenant_pseudonym_ctx.get(),
+            "tenant_pseudonym": tenant_pseudonym,
             "message": message,
         }
         event_code = getattr(record, "event_code", None)

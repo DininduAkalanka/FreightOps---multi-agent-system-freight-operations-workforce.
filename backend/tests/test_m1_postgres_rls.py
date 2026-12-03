@@ -1,0 +1,188 @@
+"""TC-02 & SEC-02/03: Live PostgreSQL 16 FORCE ROW LEVEL SECURITY integration tests.
+
+Requires live PostgreSQL 16 with separate owner (migration) and non-owner NOBYPASSRLS
+runtime role (`freightops_app`). Executed automatically in CI; skipped locally when
+TEST_POSTGRES_MIGRATION_URL / TEST_POSTGRES_APP_URL are not set.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+from app.audit.models import AuditEvent
+from app.core.config import Settings
+from app.core.database import build_engine, build_session_factory, set_tenant_rls_context
+from app.documents.models import Document, StoredObject
+from app.inbox.models import Email
+from app.organizations.models import InboundAlias, Membership, Organization, User
+from app.workflows.models import Job, OutboxEvent
+from sqlalchemy import select, text
+from sqlalchemy.exc import ProgrammingError
+
+MIGRATION_URL = os.getenv("TEST_POSTGRES_MIGRATION_URL")
+APP_URL = os.getenv("TEST_POSTGRES_APP_URL")
+
+pytestmark = [
+    pytest.mark.postgres_rls,
+    pytest.mark.skipif(
+        not (MIGRATION_URL and APP_URL),
+        reason="Live PostgreSQL URLs (TEST_POSTGRES_MIGRATION_URL, TEST_POSTGRES_APP_URL) not set",
+    ),
+]
+
+
+def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
+    assert MIGRATION_URL is not None
+    assert APP_URL is not None
+
+    # 1. Run Alembic migrations as separate owner/migration role.
+    env = os.environ.copy()
+    env["MIGRATION_DATABASE_URL"] = MIGRATION_URL
+    env["DATABASE_URL"] = APP_URL
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=str(Path(__file__).resolve().parents[1]),
+        check=True,
+        env=env,
+    )
+
+    owner_settings = Settings(app_env="test", database_url=MIGRATION_URL)
+    app_settings = Settings(app_env="test", database_url=APP_URL)
+
+    owner_engine = build_engine(owner_settings)
+    # Single-connection pool using production build_engine hooks to test pool reuse (TC-02).
+    app_engine = build_engine(app_settings, pool_size=1, max_overflow=0)
+
+    try:
+        app_session_factory = build_session_factory(app_engine)
+        owner_session_factory = build_session_factory(owner_engine)
+
+        # 2. Verify runtime role lacks superuser and BYPASSRLS (SEC-03).
+        with app_session_factory() as db:
+            role_row = db.execute(
+                text(
+                    "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
+                )
+            ).one()
+            assert role_row.rolsuper is False
+            assert role_row.rolbypassrls is False
+
+        # 3. Seed two tenants via owner connection.
+        tenant_a = uuid.uuid4()
+        tenant_b = uuid.uuid4()
+        user_a = uuid.uuid4()
+        user_b = uuid.uuid4()
+        with owner_session_factory() as owner_db:
+            owner_db.add_all(
+                [
+                    Organization(id=tenant_a, name="PG Tenant A"),
+                    Organization(id=tenant_b, name="PG Tenant B"),
+                    User(
+                        id=user_a,
+                        issuer="https://mock-oidc.example.invalid",
+                        subject=f"pg-a-{user_a}",
+                        email=f"a-{user_a}@example.invalid",
+                        display_name="PG User A",
+                    ),
+                    User(
+                        id=user_b,
+                        issuer="https://mock-oidc.example.invalid",
+                        subject=f"pg-b-{user_b}",
+                        email=f"b-{user_b}@example.invalid",
+                        display_name="PG User B",
+                    ),
+                ]
+            )
+            owner_db.flush()
+
+            set_tenant_rls_context(owner_db, tenant_a)
+            owner_db.add_all(
+                [
+                    Membership(
+                        tenant_id=tenant_a, id=uuid.uuid4(), user_id=user_a, role="tenant_admin"
+                    ),
+                    InboundAlias(
+                        tenant_id=tenant_a,
+                        id=uuid.uuid4(),
+                        alias_address=f"a-{tenant_a}@example.invalid",
+                        provider="mock_forwarding",
+                        provider_account_binding="acct-a",
+                    ),
+                    AuditEvent(
+                        tenant_id=tenant_a,
+                        id=uuid.uuid4(),
+                        actor_kind="system",
+                        actor_id="seed",
+                        action="seed.a",
+                        resource_type="org",
+                        resource_id=str(tenant_a),
+                        correlation_id="pg-rls-test",
+                        policy_result="allowed",
+                        redacted_delta={},
+                    ),
+                ]
+            )
+            owner_db.flush()
+
+            set_tenant_rls_context(owner_db, tenant_b)
+            owner_db.add_all(
+                [
+                    Membership(
+                        tenant_id=tenant_b, id=uuid.uuid4(), user_id=user_b, role="tenant_admin"
+                    ),
+                    InboundAlias(
+                        tenant_id=tenant_b,
+                        id=uuid.uuid4(),
+                        alias_address=f"b-{tenant_b}@example.invalid",
+                        provider="mock_forwarding",
+                        provider_account_binding="acct-b",
+                    ),
+                ]
+            )
+            owner_db.commit()
+
+        # 4. Absent tenant context returns 0 rows on all FORCE RLS tables (M1 + M2).
+        with app_session_factory() as db:
+            assert db.scalars(select(InboundAlias)).all() == []
+            assert db.scalars(select(Membership)).all() == []
+            assert db.scalars(select(AuditEvent)).all() == []
+            assert db.scalars(select(StoredObject)).all() == []
+            assert db.scalars(select(Email)).all() == []
+            assert db.scalars(select(Document)).all() == []
+            assert db.scalars(select(Job)).all() == []
+            assert db.scalars(select(OutboxEvent)).all() == []
+
+        # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
+        with app_session_factory() as db:
+            db.execute(
+                text("SELECT set_config('app.current_tenant_id', :tid, false)"),
+                {"tid": str(tenant_a)},
+            )
+            aliases_a = db.scalars(select(InboundAlias)).all()
+            assert len(aliases_a) == 1
+            assert aliases_a[0].tenant_id == tenant_a
+            db.commit()
+
+        # Reused connection without setting tenant context must return 0 rows!
+        with app_session_factory() as db:
+            assert db.scalars(select(InboundAlias)).all() == []
+
+        # Tenant B context returns ONLY Tenant B rows.
+        with app_session_factory() as db:
+            set_tenant_rls_context(db, tenant_b)
+            aliases_b = db.scalars(select(InboundAlias)).all()
+            assert len(aliases_b) == 1
+            assert aliases_b[0].tenant_id == tenant_b
+
+            # 6. Verify audit_events is append-only for runtime role (no UPDATE/DELETE).
+            with pytest.raises(ProgrammingError):
+                db.execute(text("DELETE FROM audit_events"))
+                db.commit()
+    finally:
+        app_engine.dispose()
+        owner_engine.dispose()

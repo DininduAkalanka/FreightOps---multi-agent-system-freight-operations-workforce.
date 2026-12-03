@@ -43,10 +43,11 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:3000"]
     )
 
-    # Database & Queue
+    # Database & Queue (runtime role must be non-owner NOBYPASSRLS; migrations use separate URL)
     database_url: str = (
         "postgresql+psycopg://freightops_app:local_synthetic_pw@localhost:5432/freightops"
     )
+    migration_database_url: str | None = None
     redis_url: str = "redis://localhost:6379/0"
 
     # Object storage (quarantine & raw artifacts)
@@ -54,6 +55,10 @@ class Settings(BaseSettings):
     s3_bucket_name: str = "freightops-local-quarantine"
     s3_access_key: SecretStr = SecretStr("local_synthetic_minio_key")
     s3_secret_key: SecretStr = SecretStr("local_synthetic_minio_secret")
+    quarantine_storage_dir: str = ".local-storage/quarantine"
+    max_upload_bytes: int = Field(default=20 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+    max_email_attachments: int = Field(default=10, ge=1, le=25)
+    webhook_replay_window_seconds: int = Field(default=300, ge=30, le=3600)
 
     # Security & Auth
     secret_key: SecretStr = SecretStr("local-synthetic-secret-do-not-use-in-prod")
@@ -63,6 +68,7 @@ class Settings(BaseSettings):
     oidc_mode: Literal["mock", "oidc"] = "mock"
     oidc_issuer_url: str = "https://mock-oidc.example.invalid"
     oidc_audience: str = "freightops-local"
+    access_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
 
     # AI / Model Gateway (P0: mock or allowlisted provider only; no silent fallback)
     model_gateway_mode: Literal["mock", "disabled"] = "mock"

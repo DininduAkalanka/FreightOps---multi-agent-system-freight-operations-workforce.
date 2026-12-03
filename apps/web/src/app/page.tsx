@@ -1,13 +1,15 @@
+import { TenantContextPanel } from "@/components/tenant-workspace-shell";
+
 const WORKSPACE_MODULES = [
-  { name: "Overview", milestone: "M0/M6", status: "Scaffold active" },
-  { name: "Inbox", milestone: "M2", status: "Planned (forwarding webhook + quarantine)" },
+  { name: "Overview", milestone: "M0/M6", status: "Active (M0–M2 shell)" },
+  { name: "Inbox", milestone: "M2", status: "Active (signed webhook + sanitized queue)" },
   { name: "Inquiries", milestone: "M3", status: "Planned (evidence-backed RFQ extraction)" },
   { name: "Quotations", milestone: "M4/M5", status: "Planned (Decimal pricing + approval)" },
   { name: "Shipments", milestone: "M6", status: "Planned (manual lifecycle)" },
-  { name: "Documents", milestone: "M2/M6", status: "Planned (quarantine + cross-doc checks)" },
+  { name: "Documents", milestone: "M2/M6", status: "Active M2 quarantine (scan + MIME/malware)" },
   { name: "Review Queue", milestone: "M5", status: "Planned (distinct reviewer gate)" },
   { name: "Analytics", milestone: "M6", status: "Planned (handling time + usage)" },
-  { name: "Settings", milestone: "M1", status: "Planned (tenant membership + alias)" },
+  { name: "Settings", milestone: "M1", status: "Active API (memberships + inbound aliases)" },
 ] as const;
 
 const P0_SAFETY_CONTROLS = [
@@ -26,7 +28,7 @@ export default function HomePage() {
       >
         <div className="border-b border-slate-800 px-5 py-4">
           <p className="text-base font-semibold tracking-tight">FreightOps AI</p>
-          <p className="mt-0.5 text-xs text-slate-300">P0 Synthetic Baseline · M0</p>
+          <p className="mt-0.5 text-xs text-slate-300">P0 Synthetic Baseline · M2</p>
         </div>
         <nav className="p-3">
           <ul className="space-y-1">
@@ -50,10 +52,11 @@ export default function HomePage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-xl font-semibold text-slate-900">
-                Engineering Foundation &amp; Workspace Shell
+                SaaS Foundation &amp; Workspace Shell
               </h1>
               <p className="text-sm text-slate-600">
-                Milestone M0 synthetic development baseline — no live tenant data or external sends.
+                Milestone M1 synthetic baseline — mock OIDC auth, active-membership tenant context,
+                and RBAC.
               </p>
             </div>
             <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
@@ -63,6 +66,8 @@ export default function HomePage() {
         </header>
 
         <main id="main-content" className="flex-1 space-y-6 p-6">
+          <TenantContextPanel />
+
           <section
             aria-labelledby="roadmap-status-heading"
             className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs"

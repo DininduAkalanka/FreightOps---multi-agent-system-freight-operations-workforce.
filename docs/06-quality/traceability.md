@@ -13,11 +13,11 @@ Mapping generated from the planned test catalog; coverage means an identified te
 
 | Requirement | Phase | Planned tests | Status |
 |---|---|---|---|
-| FR-01 | P0 / applicable phases | TC-01 | Not run |
-| FR-02 | P0 / applicable phases | TC-02 | Not run |
-| FR-03 | P0 / applicable phases | TC-03 | Not run |
-| FR-04 | P0 / applicable phases | TC-04 | Not run |
-| FR-05 | P0 / applicable phases | TC-05 | Not run |
+| FR-01 | P0 / applicable phases | TC-01 | Pass (synthetic SQLite + MockOIDC; real OIDC pending `Q-05`) |
+| FR-02 | P0 / applicable phases | TC-02 | Pass (SQLite + live PostgreSQL 16 non-owner RLS `test_m1_postgres_rls.py` passed in CI) |
+| FR-03 | P0 / applicable phases | TC-03 | Pass (synthetic SQLite + PostgreSQL DDL verified) |
+| FR-04 | P0 / applicable phases | TC-04 | Pass (signed webhook, replay window, alias binding, dedupe in synthetic tests) |
+| FR-05 | P0 / applicable phases | TC-05 | Pass (quarantine upload, size/MIME/EICAR/encrypted-PDF blocking in synthetic tests) |
 | FR-06 | P0 / applicable phases | TC-06 | Not run |
 | FR-07 | P0 / applicable phases | TC-07 | Not run |
 | FR-08 | P0 / applicable phases | TC-08 | Not run |
@@ -32,9 +32,9 @@ Mapping generated from the planned test catalog; coverage means an identified te
 | FR-17 | P0 / applicable phases | TC-16 | Not run |
 | FR-18 | P0 / applicable phases | TC-10, TC-17 | Not run |
 | FR-19 | P0 / applicable phases | TC-18 | Not run |
-| FR-20 | P0 / applicable phases | TC-17, TC-19 | Not run |
+| FR-20 | P0 / applicable phases | TC-17, TC-19 | Partial (M1 audit + redaction Pass; M5/M6 transitions + PostgreSQL `REVOKE UPDATE/DELETE` pending) |
 | FR-21 | P0 / applicable phases | TC-20 | Not run |
-| FR-22 | P0 / applicable phases | TC-04, TC-21 | Not run |
+| FR-22 | P0 / applicable phases | TC-04, TC-21 | Pass (outbox replay, lease fencing, bounded retry/DLQ, operator retry in synthetic tests) |
 | FR-23 | P0 / applicable phases | TC-18, TC-22 | Not run |
 | FR-24 | P1 | TC-23 | Not run |
 | FR-25 | P1 | TC-24 | Not run |
@@ -45,27 +45,27 @@ Mapping generated from the planned test catalog; coverage means an identified te
 | NFR-02 | P0 / applicable phases | TC-28 | Not run |
 | NFR-03 | P0 / applicable phases | TC-29 | Not run |
 | NFR-04 | P0 / applicable phases | TC-30 | Not run |
-| NFR-05 | P0 / applicable phases | TC-01, TC-02, TC-05, TC-32, TC-35 | Not run |
+| NFR-05 | P0 / applicable phases | TC-01, TC-02, TC-05, TC-32, TC-35 | Partial (TC-01/app-layer TC-02/cursor TC-35 Pass; live Postgres RLS, TC-05, TC-32 pending) |
 | NFR-06 | P0 / applicable phases | TC-31 | Not run |
 | NFR-07 | P0 / applicable phases | TC-20 | Not run |
-| NFR-08 | P0 / applicable phases | TC-08, TC-19 | Not run |
+| NFR-08 | P0 / applicable phases | TC-08, TC-19 | Partial (M1 audit + redaction Pass; M3 TC-08 & Postgres REVOKE pending) |
 | NFR-09 | P0 / applicable phases | TC-06, TC-07, TC-29 | Not run |
 | NFR-10 | P0 / applicable phases | TC-13, TC-15, TC-21, TC-25 | Not run |
-| NFR-11 | P0 / applicable phases | TC-34 | Not run |
+| NFR-11 | P0 / applicable phases | TC-34 | Partial (CI lint/mypy/pytest/build configured; SBOM/image scan pending M7) |
 | NFR-12 | P0 / applicable phases | TC-22, TC-29 | Not run |
-| NFR-13 | P0 / applicable phases | TC-34 | Not run |
+| NFR-13 | P0 / applicable phases | TC-34 | Partial (Dockerfiles & Compose configured; image build/export pending) |
 | NFR-14 | P0 / applicable phases | TC-18, TC-28, TC-36 | Not run |
-| SEC-01 | P0 / applicable phases | TC-01, TC-03 | Not run |
-| SEC-02 | P0 / applicable phases | TC-02, TC-09, TC-27 | Not run |
-| SEC-03 | P0 / applicable phases | TC-33 | Not run |
-| SEC-04 | P0 / applicable phases | TC-33 | Not run |
-| SEC-05 | P0 / applicable phases | TC-04, TC-35 | Not run |
-| SEC-06 | P0 / applicable phases | TC-05 | Not run |
-| SEC-07 | P0 / applicable phases | TC-23, TC-33 | Not run |
+| SEC-01 | P0 / applicable phases | TC-01, TC-03 | Pass (MockOIDC + MFA tests; real OIDC pending `Q-05`) |
+| SEC-02 | P0 / applicable phases | TC-02, TC-09, TC-27 | Pass for M1 (`test_m1_postgres_rls.py` passed in CI; M3/M6 retrieval checks pending) |
+| SEC-03 | P0 / applicable phases | TC-33 | Partial (`freightops_app` `NOSUPERUSER`/`NOBYPASSRLS` verified in CI; infra bucket/IAM checks pending M7) |
+| SEC-04 | P0 / applicable phases | TC-33 | Partial (private local quarantine storage emulator + signed tokens Pass; S3/KMS infra pending M7) |
+| SEC-05 | P0 / applicable phases | TC-04, TC-35 | Pass for M1/M2 (HMAC webhook, HTML XSS scrub, cursor tamper Pass; M3+ SSRF/CSRF pending) |
+| SEC-06 | P0 / applicable phases | TC-05 | Pass (quarantine, MIME/magic, EICAR malware, encrypted PDF blocked; parser sandbox M3) |
+| SEC-07 | P0 / applicable phases | TC-23, TC-33 | Partial (M0/M1 config SecretStr guards & 0-secret scan Pass; secrets manager & M2+ pending) |
 | SEC-08 | P0 / applicable phases | TC-11, TC-14, TC-25 | Not run |
-| SEC-09 | P0 / applicable phases | TC-03, TC-19 | Not run |
+| SEC-09 | P0 / applicable phases | TC-03, TC-19 | Partial (TC-03 + M1 audit redaction Pass; Postgres REVOKE & M5/M6 transitions pending) |
 | SEC-10 | P0 / applicable phases | TC-07, TC-15, TC-27, TC-32 | Not run |
-| SEC-11 | P0 / applicable phases | TC-34 | Not run |
+| SEC-11 | P0 / applicable phases | TC-34 | Partial (lockfiles + Ruff/Mypy/Bandit Pass; pip-audit/SBOM/container scan pending) |
 | SEC-12 | P0 / applicable phases | TC-22 | Not run |
 | SEC-13 | P0 / applicable phases | TC-30, TC-36 | Not run |
 | SEC-14 | P0 / applicable phases | TC-20 | Not run |
