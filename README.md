@@ -1,129 +1,167 @@
+<div align="center">
+
 # FreightOps AI
 
-**Multi-tenant, evidence-backed AI operations platform for independent freight forwarders.**
+### Multi-Agent AI Operations Platform for Freight Forwarding & Logistics
 
-FreightOps AI is an AI-assisted operational layer that connects with the shared operations inboxes, shipping documents, and approved rate sheets logistics teams already use—turning unstructured quotation requests and attachments into verified structured records, deterministic `Decimal` quotations, and human-approved drafts.
+**An intelligent, tenant-isolated operations layer that connects with existing shared inboxes, shipping documents, and carrier rate sheets—turning unstructured RFQs and paperwork into verified data, deterministic quotations, and human-approved workflows.**
 
-> **Current Implementation Status (2026-12-03):** Milestones **M0 (Engineering Foundation)**, **M1 (SaaS Foundation & PostgreSQL 16 Non-Owner RLS)**, and **M2 (Smart Logistics Inbox, Quarantine Security & Durable Outbox)** are implemented on branch `feat/m2-smart-inbox` using synthetic fixtures and explicitly labeled mock adapters. Milestones **M3–M7** are in active roadmap execution. No live carrier/mail integration, outbound send, payment execution, production deployment, or compliance certification exists.
+[![CI Pipeline](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
+[![Backend](https://img.shields.io/badge/Backend-FastAPI%20%7C%20Python%203.12%2B-009688?logo=fastapi&logoColor=white)](backend/requirements.txt)
+[![Frontend](https://img.shields.io/badge/Frontend-Next.js%2015%20%7C%20TypeScript-000000?logo=nextdotjs&logoColor=white)](apps/web/package.json)
+[![Database](https://img.shields.io/badge/Database-PostgreSQL%2016%20%2B%20RLS-336791?logo=postgresql&logoColor=white)](docs/03-architecture/data-design.md)
+[![AI Governance](https://img.shields.io/badge/AI%20Safety-Bounded%20Agents%20%2B%20HITL-6E40C9)](docs/05-security/ai-security.md)
 
----
+[Why FreightOps AI](#why-freightops-ai) · [Multi-Agent Architecture](#multi-agent-ai-architecture) · [Backend Architecture](#backend--worker-architecture) · [Database Architecture](#database-architecture) · [Quick Start](#getting-started) · [Documentation](#documentation-index)
 
-## Table of Contents
-
-1. [Why FreightOps AI? (Problem & Solution)](#why-freightops-ai-problem--solution)
-2. [Product Scope & Milestone Status](#product-scope--milestone-status)
-3. [System Architecture (All Levels)](#system-architecture-all-levels)
-4. [Security, Trust & AI Governance Boundaries](#security-trust--ai-governance-boundaries)
-5. [Technology Stack](#technology-stack)
-6. [Repository Structure](#repository-structure)
-7. [Getting Started (Local Synthetic Environment)](#getting-started-local-synthetic-environment)
-8. [Using the Implemented M1/M2 Workflows](#using-the-implemented-m1m2-workflows)
-9. [Testing, Quality Gates & CI/CD](#testing-quality-gates--cicd)
-10. [Documentation Index & Governance](#documentation-index--governance)
+</div>
 
 ---
 
-## Why FreightOps AI? (Problem & Solution)
+## Overview
 
-### The Operational Problem
-Independent freight forwarders (typically 5–50 employees handling international air and ocean shipments) spend significant daily staff capacity on repetitive, error-prone manual coordination across disconnected inboxes, PDFs, and spreadsheets:
+Freight forwarders run mission-critical international trade on emails, PDFs, and spreadsheets. **FreightOps AI** does not attempt to replace a company's existing ERP or TMS—instead, it provides a **multi-tenant, bounded multi-agent AI workforce** that automates repetitive intake, document verification, and quotation preparation while enforcing strict financial, security, and human-in-the-loop governance.
 
-| Operational Pain Point | Impact on Freight Forwarders | How FreightOps AI Solves It |
+---
+
+## Why FreightOps AI?
+
+### Core Problems Facing Freight Forwarders & How We Solve Them
+
+| Industry Problem | Operational Bottleneck | How FreightOps AI Solves It |
 |---|---|---|
-| **Unstructured RFQ & operations emails** | Staff read every email in shared inboxes and re-type origin, destination, cargo, and weight into spreadsheets or TMS tools. | **Smart Logistics Inbox:** Signed email forwarding ingestion, HTML/XSS sanitization, deduplication, and typed structured extraction (`M2`–`M3`). |
-| **Slow or missed quotation responses** | Delayed quotes result in lost commercial opportunities; manual charge calculations risk currency or margin errors. | **Deterministic Quotation Engine:** AI extracts facts with source pointers; a strict `Decimal` pricing engine calculates charges from approved rate versions (`M3`–`M4`). |
-| **Document mismatches & missing paperwork** | Weight, package, or route discrepancies between Commercial Invoices, Packing Lists, B/Ls, and AWBs cause costly clearance delays. | **Quarantined Document Intelligence:** Safe ingestion, native PDF/OCR extraction, source page evidence, and cross-document discrepancy flags for human review (`M2`–`M3`, `M6`). |
-| **Risk of unreviewed AI errors or data leaks** | Generic autonomous agents can hallucinate prices, leak multi-tenant rate sheets, or obey prompt injections hidden inside inbound emails. | **Bounded Workflows & Human Gate:** Explicit state machines, non-owner PostgreSQL Row-Level Security (RLS), zero unrestricted agent tools, and distinct-reviewer approvals (`M1`–`M5`). |
-
-FreightOps AI **complements rather than replaces** existing ERP/TMS platforms, prioritizing fast onboarding, Excel/CSV compatibility, source-linked evidence, and auditable human control.
-
----
-
-## Product Scope & Milestone Status
-
-| Phase / Milestone | Capability | Status |
-|---|---|---|
-| **M0 — Engineering Foundation** | Modular monolith layout, pinned dependencies, Docker Compose, `.env.example`, RFC 9457 errors, structured JSON logging, CI hygiene. | **Implemented & CI Verified** |
-| **M1 — SaaS Foundation** | Mock OIDC auth + MFA enforcement, global user identity + tenant memberships, RBAC, last-admin protection, HMAC-signed cursor pagination, `Idempotency-Key` conflict checks, append-only redacted `audit_events`, PostgreSQL 16 `FORCE ROW LEVEL SECURITY` with non-owner `NOBYPASSRLS` role (`freightops_app`), Next.js tenant-switcher shell. | **Implemented & CI Verified (PostgreSQL 16 RLS passed)** |
-| **M2 — Smart Logistics Inbox** | HMAC-SHA256 signed email forwarding webhooks + replay window + alias binding + deduplication, private quarantine storage emulator + signed tokens, MIME/magic-byte/size/EICAR-malware/encrypted-PDF scanner, HTML XSS scrubbing, durable PostgreSQL outbox + fencing-token job leases + bounded retries/DLQ + operator replay, Next.js sanitized inbox UI. | **Implemented & Locally Verified** (`34` backend tests, `94%` coverage, `ruff`/`mypy`/`bandit`/`next build` clean; M2 branch CI pending) |
-| **M3 — AI Intelligence & Extraction** | Email classification, typed RFQ & document extraction with exact source pointers, mock model gateway, human correction & confirmation UI. | Planned |
-| **M4 — Quotation Engine** | Approved rate CSV import/validation/publish, chargeable weight rules, deterministic `Decimal` pricing engine, golden fixture (`1300.00 USD`). | Planned |
-| **M5 — Approval Workflows & Export** | Distinct human reviewer approval bound to canonical payload hash, expiry checks, manual copy/export only (no outbound send). | Planned |
-| **M6 — Operational Workspace** | Customer directory, manual shipment lifecycle with optimistic concurrency, exception resolution, usage caps, operational metrics. | Planned |
-| **M7 — Production Hardening** | Privacy export/deletion/legal holds, load/accessibility/DR restore drills, security & release gate (`G1`/`G2`) evidence. | Planned |
-| **P1 / P2 — Deferred Scope** | Native Gmail/Graph OAuth connectors, gated outbound sending, carrier tracking (DCSA/IATA ONE Record), RAG over SOPs, invoice reconciliation, predictive ML. | **Disabled & Blocked in P0** |
-
-> **Mock vs. Real Integrations:** P0 development uses explicitly labeled mock adapters (`MockOIDCAdapter`, `LocalQuarantineStorageAdapter`, `MockMalwareScanner`, and `mock_forwarding` webhook payloads). Production OIDC, S3/MinIO, ClamAV/managed scanning, and LLM/OCR providers require explicit human approval, DPAs, and security review before enabling.
+| **1. Unstructured Email & RFQ Overload** | Operations teams read hundreds of daily emails across shared inboxes and manually copy origin, destination, commodity, weight, and dates into spreadsheets or TMS tools. | **Signed Intake & Inquiry Agent:** Ingests forwarded operations mail securely, strips unsafe HTML/tracking pixels, deduplicates deliveries, and extracts typed RFQ fields with exact character/page source pointers. |
+| **2. Slow & Error-Prone Quotation Turnaround** | Delayed quote replies lose commercial deals; manual rate lookups, unit conversions, and margin calculations cause costly financial leakage. | **Quotation Agent + Deterministic Pricing Engine:** The AI identifies shipment facts and candidate rate rows, while a deterministic `Decimal` pricing engine computes chargeable weight, surcharges, and margins from approved rate versions—never LLM math. |
+| **3. Cross-Document Discrepancies & Missing Paperwork** | Chasing missing Packing Lists, Commercial Invoices, B/Ls, and AWBs—or catching mismatched gross weights and package counts—consumes hours and risks customs delays. | **Quarantined Document Agent & Verification Engine:** Scans uploads before parsing, extracts structured fields with page references, cross-checks semantically equivalent fields across documents, and flags mismatches for human review without mutating source files. |
+| **4. Fragmented Legacy Software** | Small and mid-sized forwarders rely on Excel rate sheets and legacy software that lack clean automation or audit trails. | **API-First Operations Workspace:** Integrates via standard email forwarding, rate CSV imports, and manual export/copy workflows without requiring an expensive ERP migration. |
+| **5. Uncontrolled AI & Multi-Tenant Risk** | Unrestricted autonomous AI agents can hallucinate prices, obey prompt injections embedded in vendor PDFs, or leak sensitive carrier rates across customer organizations. | **Bounded Orchestration & Non-Owner RLS:** Uses deterministic state machines, allowlisted scoped tools, PostgreSQL `FORCE ROW LEVEL SECURITY`, and mandatory distinct-reviewer approvals before any export or external action. |
 
 ---
 
-## System Architecture (All Levels)
+## Multi-Agent AI Architecture
 
-### 1. Container & Deployment Architecture
-FreightOps AI is designed as a **modular monolith + separate background workers** (`ADR-001`), keeping operational complexity low while preserving strict module boundaries and durable state in PostgreSQL (`ADR-003`).
+FreightOps AI rejects unrestricted, free-looping autonomous agents in favor of **controlled, stateful workflow orchestration with specialized bounded agents** ([agent-specification.md](docs/04-ai/agent-specification.md), [workflow-orchestration.md](docs/04-ai/workflow-orchestration.md)).
+
+### Agent Orchestration & Human-in-the-Loop Flow
+
+```mermaid
+flowchart LR
+  Inbound["Forwarded Email / Upload"] --> Gate0["Quarantine & Security Scan\n(MIME, Size, Malware, HTML Scrub)"]
+  Gate0 -->|Clean| Orch["Deterministic Workflow Orchestrator\n(PostgreSQL State Machine + Outbox)"]
+
+  Orch --> InqAgent["Inquiry Agent\n(Classify & Extract RFQ + Evidence)"]
+  Orch --> DocAgent["Document Agent\n(PDF/OCR Extract & Page Refs)"]
+
+  InqAgent --> Verify["Deterministic Verification Gate\n(Strict Schema, Null if Missing)"]
+  DocAgent --> Verify
+
+  Verify -->|Discrepancy or Missing| ExcAgent["Exception Agent\n(Flag Severity & Review Queue)"]
+  Verify -->|Confirmed by Human| QuoteAgent["Quotation Agent\n(Filter Approved Rate Candidates)"]
+
+  QuoteAgent --> Pricing["Deterministic Decimal Pricing Engine\n(Rate Snapshot + Rules + Rounding)"]
+  Pricing --> CustAgent["Customer Draft Agent\n(Evidence-Backed Quote / Clarification)"]
+  CustAgent --> Approval["Distinct Human Reviewer Gate\n(Payload Hash + Expiry + RBAC)"]
+  Approval -->|Approved Revision| Export["Authorized Manual Export\n(P0) / Gated Send (P1)"]
+```
+
+### Specialized Agent Inventory & Trust Boundaries
+
+| Agent | Phase | Role & Responsibility | Tool Access & Trust Boundary | Abstention / Escalation Rule |
+|---|---|---|---|---|
+| **Workflow Orchestrator** | `P0` | Deterministic software state machine managing transitions, retries, leases, and policy checks. | Authoritative PostgreSQL state & outbox (non-LLM). | Moves exhausted jobs (`max_attempts=3`) to `dead_letter` queue. |
+| **Inquiry Agent** | `P0` | Classifies inbound mail and extracts structured RFQ requirements with exact source spans. | **Zero tools;** strict Pydantic `extra="forbid"` schema output only. | Leaves missing fields `null`; flags ambiguities for review. |
+| **Document Agent** | `P0` | Extracts structured fields from Commercial Invoices, Packing Lists, B/Ls, AWBs, and PODs. | Scoped read of quarantined clean object only; no network egress. | Abstains on low-quality scans, unknown layouts, or blocked files. |
+| **Quotation Agent** | `P0` | Matches confirmed inquiry requirements against approved rate versions. | Read-only `get_eligible_rates(inquiry_revision_id, as_of)` via policy gateway. | Blocks firm quote if rate expired, FX missing, or unit unsupported. |
+| **Exception Agent** | `P0` | Classifies cross-document mismatches (e.g., invoice vs. packing list weight) and missing data. | Read-only comparison context; no external write tools. | Opens human review exception; never alters source records. |
+| **Customer Agent** | `P0` | Drafts clarification requests or quotation summaries strictly from verified snapshots. | **Zero write tools;** cannot send emails or invent ETAs/rates. | Abstains if recipient or required snapshot facts are unverified. |
+| **Verification Engine** | `P0` | Deterministic validation of schemas, source offsets, units, currency, and RBAC rules. | Pure deterministic policy & `Decimal` validation logic. | Rejects invalid evidence pointers or policy mismatches. |
+| **Tracking / Knowledge / Finance** | `P1`–`P2` | Carrier event normalization, tenant-ACL SOP RAG, and invoice-vs-quote variance checks. | Scoped carrier adapters / ACL-filtered `pgvector` / read-only finance. | **Disabled in P0**; never authorizes payments or guesses ETAs. |
+
+---
+
+## Backend & Worker Architecture
+
+FreightOps AI is engineered as a **Modular Monolith + Durable Background Workers** (`ADR-001`, `ADR-003`), avoiding premature microservice overhead while maintaining strict domain boundaries and crash-recoverable asynchronous execution.
 
 ```mermaid
 flowchart TB
-  Users["Freight Operations Staff"] -->|HTTPS| Web["Next.js 15 Workspace UI (apps/web)"]
-  Mail["Approved Forwarding Webhook"] -->|HMAC-SHA256 + Timestamp| API["FastAPI Modular Monolith (backend)"]
-  Web -->|REST JSON + Bearer + X-Tenant-ID| API
+  Client["Next.js 15 Workspace (apps/web)"] -->|HTTPS JSON + Bearer + X-Tenant-ID| API["FastAPI Modular Monolith (backend/app)"]
+  Webhook["Email Forwarding Webhook"] -->|HMAC-SHA256 + Timestamp| API
 
-  subgraph PrivateDataPlane["Private Application & Data Plane"]
-    API -->|Non-owner NOBYPASSRLS Role + SET LOCAL tenant_id| PG[("PostgreSQL 16 + pgvector\n(Authoritative State, RLS, Outbox)")]
-    API -->|Quarantine Upload / Signed Token| Obj[("Private Object Storage\n(MinIO / Quarantine Emulator)")]
-    Outbox["Outbox Relay"] -->|Poll Pending Events| PG
-    Outbox -->|Untrusted Job IDs Only| Redis[("Redis 7 Broker")]
+  subgraph AppPlane["Modular Monolith Domain Layer"]
+    API --> Core["core: Config, Security Guards, RFC 9457 Errors,\nSigned Cursor Pagination, Idempotency"]
+    API --> Auth["auth & organizations: OIDC/Mock Adapter,\nRBAC + MFA, Memberships, Aliases"]
+    API --> Intake["inbox & documents: Webhook Dedupe, Quarantine\nStorage, Magic-Byte/EICAR/PDF Scan, XSS Scrub"]
+    API --> Audit["audit: Append-Only Redacted Event Ledger"]
+    API --> WF["workflows: Job State Machine & Outbox"]
+  end
+
+  subgraph DataAndAsyncPlane["Durable Persistence & Worker Plane"]
+    WF -->|Atomic DB Commit| PG[("PostgreSQL 16 + pgvector\n(Non-Owner NOBYPASSRLS + FORCE RLS)")]
+    Intake -->|Quarantined Blobs| Storage[("Private Object Storage\n(MinIO / Local Emulator)")]
+    Relay["Outbox Relay"] -->|Poll Pending Events| PG
+    Relay -->|Untrusted Job IDs Only| Redis[("Redis 7 Broker")]
     Redis --> Workers["Celery Workers (workers/)"]
-    Workers -->|Rehydrate Tenant Context & Claim Lease| PG
-    Workers -->|Scan / Future Bounded Extraction| Obj
+    Workers -->|Rehydrate Tenant Context + Fencing-Token CAS Lease| PG
   end
 ```
 
-### 2. Modular Monolith Domain Boundaries (`backend/app/`)
-Domain services never import HTTP controllers or vendor SDKs directly; integrations sit behind typed ports (`ADR-005`).
-
-| Module | Ownership | Current State |
-|---|---|---|
-| `core` | Typed settings (`SecretStr`, P0/prod safety guards), DB engine + pool `RESET ALL` checkin hook, RFC 9457 error handlers, JSON logging with secret redaction, HMAC-signed cursor pagination, `Idempotency-Key` ledger. | Active (`M0`–`M2`) |
-| `auth` | OIDC verifier port, `MockOIDCAdapter` (`local`/`test` only), principal & active-membership tenant resolution, RBAC + MFA enforcement. | Active (`M1`) |
-| `organizations` | Organizations, users, memberships, invitations, last-admin protection, verified inbound routing aliases. | Active (`M1`) |
-| `audit` | Append-only `audit_events` (`INSERT` + `SELECT` only for runtime role), recursive sensitive-field redaction. | Active (`M1`) |
-| `inbox` | Signed webhook authentication, replay window, alias binding, event deduplication, sanitized plain-text inbox views. | Active (`M2`) |
-| `documents` | Quarantine object storage port + local emulator, magic-byte MIME/size/EICAR/encrypted-PDF scanning, HTML XSS scrubber, two-step token-bound uploads. | Active (`M2`) |
-| `workflows` | Authoritative PostgreSQL `jobs` & `outbox_events`, CAS fencing-token leases, jittered bounded retries (`max_attempts=3`), DLQ & operator replay. | Active (`M2`) |
-| `inquiries`, `rates`, `quotations`, `shipments`, `exceptions`, `approvals`, `usage`, `customers`, `integrations` | Domain package boundaries reserved for Milestones `M3`–`M6`. | Scaffolded (`M0`) |
-
-### 3. Multi-Tenant Data & Isolation Model
-- Every tenant-owned table carries `tenant_id UUID NOT NULL` and composite primary/foreign keys `(tenant_id, id)` (`ADR-002`).
-- PostgreSQL **Row-Level Security (`ENABLE` + `FORCE ROW LEVEL SECURITY`)** is enforced on all tenant-owned tables (`memberships`, `invitations`, `inbound_aliases`, `audit_events`, `idempotency_records`, `stored_objects`, `emails`, `documents`, `jobs`, `outbox_events`).
-- Database migrations run under a dedicated owner identity (`MIGRATION_DATABASE_URL`), while runtime API/worker queries execute under a separate **non-owner, `NOSUPERUSER`, `NOBYPASSRLS`** role (`freightops_app`).
-- On every transaction, tenant context is bound via parameterized `SELECT set_config('app.current_tenant_id', :tenant_id, true)` after verifying active membership; missing context returns zero rows. Connection pool `checkin` executes `rollback() -> RESET ALL -> commit()` to guarantee zero state leakage across pooled connections.
+### Core Backend Engineering Guarantees
+- **Authoritative Outbox & Lease Fencing (`ADR-003`):** Queue messages are untrusted IDs. Every job state lives in PostgreSQL (`jobs` + `outbox_events`), claimed with atomic compare-and-swap `fencing_token` leases and bounded retries (`max_attempts=3`) with jittered exponential backoff and dead-letter recovery.
+- **RFC 9457 Problem Details & Idempotency:** All errors return structured `application/problem+json` with `trace_id` correlation and zero internal stack/secret leakage. `POST` mutations honor `Idempotency-Key` with canonical payload hashing (`409` on payload mismatch).
+- **Quarantine-First Document Pipeline:** Every upload passes two-step signed-token registration, bounded 20 MB streaming checks, magic-byte sniffing, EICAR malware detection, encrypted PDF (`/Encrypt`) blocking, and HTML `<script>`/tracking-pixel scrubbing before any downstream processing.
 
 ---
 
-## Security, Trust & AI Governance Boundaries
+## Database Architecture
 
-FreightOps AI treats all external emails, attachments, OCR text, and queue messages as **untrusted data**:
+The data layer enforces **defense-in-depth multi-tenant isolation** at both the application boundary and PostgreSQL storage engine (`ADR-002`, [data-design.md](docs/03-architecture/data-design.md)).
 
-- **Zero unrestricted AI agency (`SEC-10`):** Models never receive raw shell, SQL, browser, credential, or arbitrary outbound network tools.
-- **Zero model-generated pricing (`ADR-007`):** LLMs interpret requests; deterministic `Decimal` pricing rules calculate charges from human-published rate versions.
-- **Quarantine before parsing (`SEC-06`):** Attachments exceeding 20 MB, failing magic-byte MIME validation, containing encrypted PDFs (`/Encrypt`), archives/executables, or matching malware test signatures (EICAR) are marked `blocked` and never reach parsers or models.
-- **No raw HTML rendering (`SEC-05`):** Inbound email bodies are stripped of `<script>`, `<style>`, tags, and remote tracking URLs into plain text (`sanitized_text_preview`).
-- **Fail-closed production config (`SEC-07`):** `Settings` refuses to boot in `staging`/`production` if mock OIDC, mock AI gateway, synthetic seed flags, placeholder secrets, or deferred P1/P2 flags are enabled.
-- **No unreviewed external writes in P0 (`ADR-009`):** Outbound email sending, live carrier bookings, customs filings, and payment execution are disabled.
+### Core Logical Entity-Relationship Model
+
+```mermaid
+erDiagram
+  ORGANIZATION ||--o{ MEMBERSHIP : contains
+  USER ||--o{ MEMBERSHIP : holds
+  ORGANIZATION ||--o{ INBOUND_ALIAS : routes
+  ORGANIZATION ||--o{ STORED_OBJECT : owns
+  ORGANIZATION ||--o{ EMAIL : receives
+  STORED_OBJECT ||--o{ EMAIL : backs_raw
+  EMAIL ||--o{ DOCUMENT : includes
+  STORED_OBJECT ||--o{ DOCUMENT : backs_file
+  ORGANIZATION ||--o{ JOB : schedules
+  JOB ||--o{ OUTBOX_EVENT : emits
+  ORGANIZATION ||--o{ AUDIT_EVENT : records
+  ORGANIZATION ||--o{ IDEMPOTENCY_RECORD : tracks
+
+  EMAIL ||--o| INQUIRY : originates_M3
+  INQUIRY ||--o{ QUOTE : generates_M4
+  RATE_VERSION ||--o{ RATE_ROW : defines_M4
+  QUOTE ||--o{ QUOTE_REVISION : versions_M4
+  QUOTE_REVISION ||--o{ APPROVAL : reviewed_M5
+  ORGANIZATION ||--o{ SHIPMENT : manages_M6
+  SHIPMENT ||--o{ EXCEPTION : raises_M6
+```
+
+### Database Security & Integrity Design
+1. **Non-Owner Runtime Role (`SEC-03`):** Migrations execute via a separate owner role (`MIGRATION_DATABASE_URL`), while the API and Celery workers connect as `freightops_app` (`NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOINHERIT`, `NOBYPASSRLS`).
+2. **Forced Row-Level Security (`SEC-02`):** Every tenant-owned table has `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` with policies checking parameterized transaction-local `current_setting('app.current_tenant_id', true)`. Absent context returns **zero rows**.
+3. **Composite Tenant Foreign Keys:** Tenant-owned tables use composite `(tenant_id, id)` primary and foreign keys (e.g., `documents(tenant_id, email_id)` → `emails(tenant_id, id)`), preventing cross-tenant references at the constraint level.
+4. **Connection Pool Hygiene:** PostgreSQL pool `checkin` hooks execute `rollback() -> RESET ALL -> commit()` so pooled connections always return cleanly to `IDLE` with zero residual tenant GUCs.
+5. **Append-Only Audit Ledger (`SEC-09`):** `freightops_app` holds `SELECT, INSERT` only on `audit_events` (`UPDATE`, `DELETE`, `TRUNCATE` revoked) with recursive redaction of tokens, secrets, and signed URLs.
 
 ---
 
 ## Technology Stack
 
-| Layer | Technology | Purpose |
+| Layer | Technologies | Notes |
 |---|---|---|
-| **Frontend** | Next.js 15, React 19, TypeScript (strict), Tailwind CSS v4 | Operations SaaS workspace UI with CSP & security headers |
-| **Backend API** | Python 3.12+ (3.12 container / 3.15 tested locally), FastAPI, Pydantic v2, Uvicorn | Modular monolith REST API & strict schema validation |
-| **Database & Migrations** | PostgreSQL 16 (`pgvector/pgvector:pg16`), SQLAlchemy 2, Alembic | Tenant-isolated relational storage, RLS, transactional outbox |
-| **Async Workers** | Celery 5 + Redis 7 | Non-authoritative task transport & lease-fenced job execution |
-| **Object Storage** | MinIO (S3-compatible in Compose) / `LocalQuarantineStorageAdapter` | Private quarantined raw emails and document objects |
-| **Quality & Security Tooling** | Pytest, pytest-cov, Ruff, Mypy (`strict`), Bandit, ESLint, GitHub Actions | Automated testing, typing, SAST, and secret hygiene |
+| **Frontend Workspace** | Next.js 15, React 19, TypeScript (`strict`), Tailwind CSS v4 | CSP headers, in-memory session handling, WCAG-oriented landmarks |
+| **Backend API** | Python 3.12+ (3.12 container / 3.15 verified), FastAPI, Pydantic v2 (`extra="forbid"`), Uvicorn | Typed domain modules, correlation IDs, structured JSON logging |
+| **Database & Migrations** | PostgreSQL 16 (`pgvector/pgvector:pg16`), SQLAlchemy 2, Alembic | Non-owner RLS, composite FKs, transactional outbox |
+| **Workers & Queue** | Celery 5, Redis 7 | Bounded retries, lease fencing, DLQ replay |
+| **Object Storage** | MinIO (S3-compatible in Compose) / `LocalQuarantineStorageAdapter` | Private quarantine bucket, SHA-256 verification, short-lived signed tokens |
+| **CI/CD & Quality** | GitHub Actions, Pytest, Ruff, Mypy (`strict`), Bandit, ESLint | Automated secret scan, unit/API tests, live Postgres 16 RLS integration |
 
 ---
 
@@ -131,17 +169,17 @@ FreightOps AI treats all external emails, attachments, OCR text, and queue messa
 
 ```text
 freightops-ai/
-├── AGENTS.md                       # Mandatory engineering, safety, and milestone rules
-├── README.md                       # Project overview, architecture, and setup guide
-├── compose.yaml                    # Local synthetic development stack (Postgres, Redis, MinIO, API, Worker, Web)
+├── AGENTS.md                       # Mandatory engineering, safety, and milestone governance
+├── README.md                       # Architecture, product, and setup documentation
+├── compose.yaml                    # Local stack (Postgres 16, Redis 7, MinIO, API, Worker, Web)
 ├── .env.example                    # Synthetic environment template (never commit .env)
 ├── .github/
-│   ├── PULL_REQUEST_TEMPLATE.md    # PR verification & security checklist
-│   └── workflows/ci.yml            # Hygiene, backend, live Postgres 16 RLS, and frontend CI jobs
-├── apps/web/                       # Next.js TypeScript workspace UI
+│   ├── PULL_REQUEST_TEMPLATE.md    # PR verification & security review checklist
+│   └── workflows/ci.yml            # Hygiene, backend, live Postgres 16 RLS, and frontend CI
+├── apps/web/                       # Next.js TypeScript operations workspace
 ├── backend/
 │   ├── app/                        # FastAPI modular monolith domain packages
-│   ├── migrations/versions/        # Versioned Alembic migrations (0001 M1, 0002 M2)
+│   ├── migrations/versions/        # Versioned Alembic migrations (0001_m1, 0002_m2)
 │   ├── tests/                      # Unit, API, security, and live PostgreSQL RLS tests
 │   ├── pyproject.toml              # Ruff, Mypy, Pytest configuration
 │   ├── requirements.txt            # Pinned runtime dependencies
@@ -149,21 +187,21 @@ freightops-ai/
 ├── workers/                        # Celery worker entrypoint & task handlers
 ├── infrastructure/
 │   ├── postgres/init-roles.sh      # Non-owner NOBYPASSRLS runtime role bootstrap
-│   └── terraform/                  # Placeholder for future approved IaC (not provisioned)
-├── ai-evaluations/                 # Synthetic AI evaluation harness placeholder (M3+)
-├── tests/e2e/                      # Playwright E2E placeholder (M5–M7)
-└── docs/                           # Authoritative engineering baseline (SRS, SAD, security, QA, RTM)
+│   └── terraform/                  # Future IaC placeholder (not provisioned)
+├── ai-evaluations/                 # Synthetic evaluation corpus & harness (M3+)
+├── tests/e2e/                      # Playwright E2E suite placeholder (M5–M7)
+└── docs/                           # Complete SRS, SAD, AI, security, QA & RTM baseline
 ```
 
 ---
 
-## Getting Started (Local Synthetic Environment)
+## Getting Started
 
-> **Safety rule:** Only run with synthetic data (`example.invalid` addresses). Never commit `.env`, real credentials, or customer data, and never enable synthetic seeding outside `local`/`test`.
+> **Environment & Data Policy:** Local development runs strictly with synthetic fixtures (`example.invalid` addresses) and explicitly labeled mock adapters (`MockOIDCAdapter`, `LocalQuarantineStorageAdapter`, `MockMalwareScanner`). Never commit `.env` or use real customer records.
 
-### Option A — Full Stack via Docker Compose (Recommended for PostgreSQL RLS & Services)
+### Option A — Full Stack with Docker Compose
 
-**Prerequisites:** Docker Desktop (with Docker Compose v2/v5+).
+**Prerequisites:** Docker Desktop (Docker Compose v2+).
 
 ```powershell
 # Windows PowerShell
@@ -174,24 +212,21 @@ docker-compose -f compose.yaml up --build
 ```bash
 # Linux / macOS
 cp .env.example .env
-docker compose -f compose.yaml up --build
+docker compose up --build
 ```
 
-Apply database migrations using the **migration owner identity** (separate from runtime `freightops_app`):
+Apply database migrations using the **owner migration role**:
 
 ```bash
-# Run migrations against the Compose PostgreSQL container
 MIGRATION_DATABASE_URL="postgresql+psycopg://freightops_owner:local_synthetic_owner_pw@localhost:5432/freightops" \
   python -m alembic -c backend/alembic.ini upgrade head
 ```
 
-Service endpoints once running:
-- **Frontend Workspace:** `http://localhost:3000`
-- **Backend API & Docs (local/test only):** `http://localhost:8000/api/docs`
-- **Liveness / Readiness:** `http://localhost:8000/health/live`, `http://localhost:8000/health/ready`
-- **Capabilities Manifest:** `http://localhost:8000/api/v1/system/capabilities`
+- **Workspace UI:** `http://localhost:3000`
+- **API Docs (local/test only):** `http://localhost:8000/api/docs`
+- **Health & Capabilities:** `/health/live`, `/health/ready`, `/api/v1/system/capabilities`
 
-### Option B — Local Backend & Frontend Tooling (Without Docker)
+### Option B — Local Backend & Frontend Verification
 
 **Backend (`backend/`):**
 
@@ -200,21 +235,18 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 
-# Run unit & API tests (SQLite FK-enforced synthetic mode)
+# Unit & API tests (SQLite FK-enforced synthetic suite)
 .\.venv\Scripts\python.exe -m pytest -v -m "not postgres_rls" --cov=app --cov-report=term-missing
 
-# Static analysis, strict typing & SAST
+# Lint, strict typing & SAST
 .\.venv\Scripts\python.exe -m ruff check app tests migrations ..\workers
 .\.venv\Scripts\python.exe -m mypy app
 .\.venv\Scripts\python.exe -m bandit -r app migrations ..\workers -ll
 ```
 
-*(Note on Windows hosts with Application Control policies: invoke tools via `.\.venv\Scripts\python.exe -m <tool>`, and `tests/conftest.py` automatically sets `DISABLE_SQLALCHEMY_CEXT=1` on `win32`.)*
-
-**Live PostgreSQL 16 RLS Integration Test (`TC-02`):**
+**Live PostgreSQL 16 Non-Owner RLS Integration (`TC-02`):**
 
 ```bash
-# With PostgreSQL 16 running (e.g., via compose.yaml postgres service):
 export TEST_POSTGRES_MIGRATION_URL="postgresql+psycopg://freightops_owner:local_synthetic_owner_pw@localhost:5432/freightops"
 export TEST_POSTGRES_APP_URL="postgresql+psycopg://freightops_app:local_synthetic_pw@localhost:5432/freightops"
 python -m pytest -v -m postgres_rls
@@ -232,50 +264,30 @@ pnpm run build
 
 ---
 
-## Using the Implemented M1/M2 Workflows
+## Delivery Roadmap & Verification Status
 
-All authenticated tenant routes derive workspace scope strictly from verified active memberships (`X-Tenant-ID` validated against `memberships`) and return RFC 9457 `application/problem+json` errors on failure.
+| Milestone | Scope | Status |
+|---|---|---|
+| **M0 — Engineering Foundation** | Repo scaffold, pinned deps, Compose, CI pipelines, RFC 9457 errors, JSON logging | **Complete & CI Verified** |
+| **M1 — SaaS Foundation** | Mock OIDC + MFA, memberships, RBAC, inbound aliases, audit ledger, PostgreSQL 16 RLS | **Complete & CI Verified** |
+| **M2 — Smart Logistics Inbox** | Signed email webhooks, dedupe, quarantine storage, MIME/malware/PDF scan, outbox & job leases | **Implemented & Locally Verified** |
+| **M3 — AI Intelligence** | Email/document classification, typed RFQ extraction with source evidence, correction UI | Planned |
+| **M4 — Quotation Engine** | Approved rate CSV import/publish, deterministic `Decimal` pricing, golden fixture (`1300.00 USD`) | Planned |
+| **M5 — Approval Workflows** | Distinct reviewer approval, immutable payload hash binding, manual export only | Planned |
+| **M6 — Operational Workspace** | Customers, manual shipments, exceptions, usage metering, analytics | Planned |
+| **M7 — Production Hardening** | Privacy export/deletion, load/accessibility/DR restore verification, `G1`/`G2` gates | Planned |
 
-1. **Obtain a synthetic local token (`local`/`test` mock OIDC only):**
-   - `POST /api/v1/auth/mock-token` with `subject`, `email`, `display_name`, and `mfa_verified: true`.
-2. **Inspect identity & active memberships:**
-   - `GET /api/v1/me` and `GET /api/v1/memberships` (`Cache-Control: no-store`).
-3. **Manage tenant invitations, revocations & inbound aliases (`tenant_admin` + MFA):**
-   - `POST /api/v1/memberships/invitations` (supports `Idempotency-Key`)
-   - `POST /api/v1/memberships/invitations/{id}/accept`
-   - `DELETE /api/v1/memberships/{id}` (protects last active `tenant_admin`)
-   - `POST /api/v1/inbound-aliases` / `GET /api/v1/inbound-aliases`
-   - `GET /api/v1/audit` (scoped append-only audit log with cursor pagination)
-4. **Ingest emails via signed forwarding webhook:**
-   - `POST /api/v1/webhooks/email/{provider}` with `X-Webhook-Timestamp` + `X-Webhook-Signature` (`HMAC-SHA256` over `{timestamp}.{raw_body}`).
-   - Browse sanitized queue: `GET /api/v1/emails` and `GET /api/v1/emails/{id}` (or inspect in the Next.js Workspace UI at `http://localhost:3000`).
-5. **Upload & scan documents through quarantine (`coordinator`):**
-   - `POST /api/v1/documents` → returns `document_id` and short-lived `upload_token`.
-   - `POST /api/v1/documents/{id}/complete` with `X-Upload-Token` and multipart `file` → validates size, magic-byte MIME, malware, and encrypted PDFs before queuing extraction.
-   - `GET /api/v1/documents/{id}` and `GET /api/v1/jobs/{id}` / `POST /api/v1/jobs/{id}/retry`.
+All pull requests and pushes execute four CI gates in [.github/workflows/ci.yml](.github/workflows/ci.yml): **Repository Hygiene & Secret Guard**, **Backend Lint/Typecheck/SAST/Tests**, **PostgreSQL 16 Non-Owner RLS Integration**, and **Frontend Lint/Typecheck/Build**.
 
 ---
 
-## Testing, Quality Gates & CI/CD
+## Documentation Index
 
-Every push to `main` / `feat/**` and every pull request runs four automated CI jobs in [.github/workflows/ci.yml](.github/workflows/ci.yml):
-
-1. **Repository Hygiene & Secret Guard:** Rejects committed `.env` files and scans tracked files for credential/private-key patterns.
-2. **Backend Lint, Typecheck, Security & Tests:** Runs `ruff`, `mypy --strict`, `bandit -ll`, and `pytest --cov=app`.
-3. **PostgreSQL 16 Non-Owner RLS Integration:** Spins up `pgvector/pgvector:pg16`, creates non-owner `NOBYPASSRLS` role `freightops_app`, runs Alembic migrations (`0001`–`0002`) as owner, and executes `test_m1_postgres_rls.py` (verifying absent-context denial, tenant isolation, pooled `RESET ALL` reuse, and append-only `audit_events`).
-4. **Frontend Lint, Typecheck & Build:** Runs `eslint`, `tsc --noEmit`, and `next build`.
-
----
-
-## Documentation Index & Governance
-
-The `docs/` directory is the authoritative engineering baseline maintained alongside the codebase:
-
-- **Master Documentation Index:** [docs/README.md](docs/README.md)
-- **Live Implementation Tracker:** [docs/implementation-status.md](docs/implementation-status.md)
-- **Implementation Blueprint & Milestone Plan:** [docs/10-agent-handoff/implementation-blueprint.md](docs/10-agent-handoff/implementation-blueprint.md) · [docs/10-agent-handoff/implementation-plan.md](docs/10-agent-handoff/implementation-plan.md)
-- **Product & Requirements:** [PRD](docs/01-product/prd.md) · [Domain Workflows](docs/01-product/domain-workflows.md) · [SRS](docs/02-requirements/srs.md) · [NFRs](docs/02-requirements/nonfunctional-requirements.md)
-- **Architecture & Contracts:** [SAD](docs/03-architecture/sad.md) · [Data Design](docs/03-architecture/data-design.md) · [API Contract](docs/03-architecture/api-contract.md) · [Pricing Engine](docs/03-architecture/pricing-engine.md) · [ADRs](docs/03-architecture/architecture-decisions.md)
-- **AI & Security:** [Agent Specification](docs/04-ai/agent-specification.md) · [Workflow Orchestration](docs/04-ai/workflow-orchestration.md) · [AI Security](docs/05-security/ai-security.md) · [Security Architecture](docs/05-security/security-architecture.md) · [Threat Model](docs/05-security/threat-model.md)
-- **Quality & Traceability:** [Test Strategy](docs/06-quality/test-strategy.md) · [Test Catalog](docs/06-quality/test-cases.md) · [Traceability Matrix (RTM)](docs/06-quality/traceability.md)
-- **Open Decisions & Engineering Rules:** [Open Questions](docs/10-agent-handoff/open-questions-and-assumptions.md) · [AGENTS.md](AGENTS.md)
+| Area | Authoritative Documents |
+|---|---|
+| **Governance & Planning** | [docs/README.md](docs/README.md) · [Implementation Status](docs/implementation-status.md) · [Implementation Blueprint](docs/10-agent-handoff/implementation-blueprint.md) · [Open Questions](docs/10-agent-handoff/open-questions-and-assumptions.md) |
+| **Product & Requirements** | [PRD](docs/01-product/prd.md) · [Domain Workflows](docs/01-product/domain-workflows.md) · [SRS](docs/02-requirements/srs.md) · [NFRs](docs/02-requirements/nonfunctional-requirements.md) |
+| **Architecture & Pricing** | [SAD](docs/03-architecture/sad.md) · [Data Design](docs/03-architecture/data-design.md) · [API Contract](docs/03-architecture/api-contract.md) · [Pricing Engine](docs/03-architecture/pricing-engine.md) · [ADRs](docs/03-architecture/architecture-decisions.md) |
+| **AI & Security** | [Agent Specification](docs/04-ai/agent-specification.md) · [Workflow Orchestration](docs/04-ai/workflow-orchestration.md) · [AI Security](docs/05-security/ai-security.md) · [Security Architecture](docs/05-security/security-architecture.md) · [Threat Model](docs/05-security/threat-model.md) |
+| **Quality & Testing** | [Test Strategy](docs/06-quality/test-strategy.md) · [Test Catalog](docs/06-quality/test-cases.md) · [Requirements Traceability Matrix (RTM)](docs/06-quality/traceability.md) |
+| **Agent Rules** | [AGENTS.md](AGENTS.md) |
