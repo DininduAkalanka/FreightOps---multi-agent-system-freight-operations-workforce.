@@ -43,10 +43,11 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:3000"]
     )
 
-    # Database & Queue
+    # Database & Queue (runtime role must be non-owner NOBYPASSRLS; migrations use separate URL)
     database_url: str = (
         "postgresql+psycopg://freightops_app:local_synthetic_pw@localhost:5432/freightops"
     )
+    migration_database_url: str | None = None
     redis_url: str = "redis://localhost:6379/0"
 
     # Object storage (quarantine & raw artifacts)
@@ -63,6 +64,7 @@ class Settings(BaseSettings):
     oidc_mode: Literal["mock", "oidc"] = "mock"
     oidc_issuer_url: str = "https://mock-oidc.example.invalid"
     oidc_audience: str = "freightops-local"
+    access_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
 
     # AI / Model Gateway (P0: mock or allowlisted provider only; no silent fallback)
     model_gateway_mode: Literal["mock", "disabled"] = "mock"

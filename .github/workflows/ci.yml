@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
 
 permissions:
   contents: read
@@ -69,7 +69,55 @@ jobs:
       - name: Bandit SAST check
         run: bandit -r app ../workers -ll
       - name: Pytest suite
-        run: pytest --cov=app --cov-report=term-missing
+        run: pytest --cov=app --cov-report=term-missing -m "not postgres_rls"
+
+  postgres-rls-integration:
+    name: PostgreSQL 16 Non-Owner RLS Integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: freightops_ci
+          POSTGRES_USER: freightops_owner
+          POSTGRES_PASSWORD: ci_synthetic_owner_pw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+      - name: Create non-owner NOBYPASSRLS runtime role
+        run: |
+          python - << 'EOF'
+          import psycopg
+          with psycopg.connect("postgresql://freightops_owner:ci_synthetic_owner_pw@localhost:5432/freightops_ci") as conn:
+              conn.execute("""
+                CREATE ROLE freightops_app LOGIN PASSWORD 'ci_synthetic_app_pw'
+                NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+                GRANT CONNECT ON DATABASE freightops_ci TO freightops_app;
+                GRANT USAGE ON SCHEMA public TO freightops_app;
+              """)
+              conn.commit()
+          EOF
+      - name: Run PostgreSQL RLS tests
+        env:
+          TEST_POSTGRES_MIGRATION_URL: postgresql+psycopg://freightops_owner:ci_synthetic_owner_pw@localhost:5432/freightops_ci
+          TEST_POSTGRES_APP_URL: postgresql+psycopg://freightops_app:ci_synthetic_app_pw@localhost:5432/freightops_ci
+        run: pytest -v -m postgres_rls
 
   frontend-checks:
     name: Frontend Lint, Typecheck & Build

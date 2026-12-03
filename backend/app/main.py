@@ -1,4 +1,4 @@
-"""FastAPI application factory and M0 health/capability endpoints."""
+"""FastAPI application factory and M1 modular monolith wiring."""
 
 from __future__ import annotations
 
@@ -9,16 +9,29 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.engine import Engine
 
+from app.audit.router import router as audit_router
+from app.auth.router import create_mock_auth_router
+from app.auth.router import router as auth_router
 from app.core.config import Settings, get_settings
-from app.core.database import check_database_connectivity
+from app.core.database import (
+    build_engine,
+    build_session_factory,
+    check_database_connectivity,
+)
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, trace_id_ctx
+from app.organizations.router import router as organizations_router
 
 logger = logging.getLogger("freightops.api")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    engine: Engine | None = None,
+) -> FastAPI:
     """Create and configure the FreightOps AI FastAPI modular monolith."""
     cfg = settings or get_settings()
     configure_logging(
@@ -35,7 +48,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/api/openapi.json" if cfg.app_env in {"local", "test"} else None,
     )
 
+    db_engine = engine or build_engine(cfg)
     app.state.settings = cfg
+    app.state.db_engine = db_engine
+    app.state.session_factory = build_session_factory(db_engine)
 
     app.add_middleware(
         CORSMiddleware,
@@ -48,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Idempotency-Key",
             "If-Match",
             "X-Request-ID",
+            "X-Tenant-ID",
         ],
     )
 
@@ -72,7 +89,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 request.method,
                 request.url.path,
                 response.status_code,
-                extra={"event_code": "HTTP_REQUEST", "duration_ms": elapsed_ms},
+                extra={
+                    "event_code": "HTTP_REQUEST",
+                    "duration_ms": elapsed_ms,
+                    "tenant_pseudonym": getattr(request.state, "tenant_pseudonym", "-"),
+                },
             )
             return response
         finally:
@@ -81,14 +102,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(app)
 
     @app.get("/healthz", tags=["system"])
+    @app.get("/health/live", tags=["system"])
     async def healthz() -> dict[str, str]:
         """Process liveness check (no external dependency probe)."""
         return {"status": "ok", "service": "freightops-api", "version": cfg.app_version}
 
     @app.get("/readyz", tags=["system"])
+    @app.get("/health/ready", tags=["system"])
     def readyz() -> dict[str, object]:
         """Readiness check reporting database connectivity without exposing secrets."""
-        db_ok = check_database_connectivity(cfg)
+        db_ok = check_database_connectivity(cfg, engine=db_engine)
         return {
             "status": "ready" if db_ok else "degraded",
             "environment": cfg.app_env,
@@ -105,7 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "product": cfg.app_name,
             "version": cfg.app_version,
             "environment": cfg.app_env,
-            "phase": "P0-M0",
+            "phase": "P0-M1",
             "adapters": {
                 "oidc": cfg.oidc_mode,
                 "model_gateway": gateway_mode,
@@ -117,6 +140,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "invoice_reconciliation": cfg.enable_invoice_reconciliation,
             },
         }
+
+    app.include_router(auth_router, prefix="/api/v1")
+    app.include_router(organizations_router, prefix="/api/v1")
+    app.include_router(audit_router, prefix="/api/v1")
+
+    if cfg.app_env in {"local", "test"} and cfg.oidc_mode == "mock":
+        app.include_router(create_mock_auth_router(), prefix="/api/v1")
 
     return app
 
