@@ -1,26 +1,77 @@
-"""Database engine and session helpers (RLS enforcement introduced in M1)."""
+"""Database engine, declarative Base, and parameterized PostgreSQL RLS context helpers."""
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import Generator
 from typing import Any
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import Settings
 
 
-def build_engine(settings: Settings) -> Engine:
-    """Create SQLAlchemy Engine with pre-ping and bounded connect timeout."""
+class Base(DeclarativeBase):
+    """Shared SQLAlchemy declarative base for all FreightOps AI models."""
+
+
+def build_engine(settings: Settings, *, url_override: str | None = None) -> Engine:
+    """Create SQLAlchemy Engine with pre-ping, bounded timeout, and pool reset hooks."""
+    target_url = url_override or settings.database_url
     connect_args: dict[str, Any] = {}
-    if settings.database_url.startswith("postgresql"):
+    if target_url.startswith("postgresql"):
         connect_args["connect_timeout"] = 2
-    return create_engine(
-        settings.database_url,
+
+    engine = create_engine(
+        target_url,
         pool_pre_ping=True,
         connect_args=connect_args,
         future=True,
     )
+
+    if target_url.startswith("postgresql"):
+
+        @event.listens_for(engine, "checkin")
+        def _reset_session_on_pool_checkin(dbapi_conn: Any, _conn_record: Any) -> None:
+            # Defense-in-depth: clear any session-level GUCs before returning to pool (SEC-02).
+            cursor = dbapi_conn.cursor()
+            try:
+                cursor.execute("RESET ALL")
+            finally:
+                cursor.close()
+
+    return engine
+
+
+def build_session_factory(engine: Engine) -> sessionmaker[Session]:
+    """Create a typed SQLAlchemy session factory."""
+    return sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def set_tenant_rls_context(session: Session, tenant_id: uuid.UUID) -> None:
+    """Bind transaction-local tenant_id via parameterized set_config for PostgreSQL RLS."""
+    dialect = session.bind.dialect.name if session.bind is not None else ""
+    if dialect == "postgresql":
+        session.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+            {"tenant_id": str(tenant_id)},
+        )
+    else:
+        session.info["current_tenant_id"] = tenant_id
+
+
+def set_user_lookup_rls_context(session: Session, user_id: uuid.UUID) -> None:
+    """Bind transaction-local user_id solely for active-membership discovery (/memberships)."""
+    dialect = session.bind.dialect.name if session.bind is not None else ""
+    if dialect == "postgresql":
+        session.execute(
+            text("SELECT set_config('app.current_user_id', :user_id, true)"),
+            {"user_id": str(user_id)},
+        )
+    else:
+        session.info["current_user_id"] = user_id
 
 
 def check_database_connectivity(settings: Settings, engine: Engine | None = None) -> bool:
@@ -32,3 +83,12 @@ def check_database_connectivity(settings: Settings, engine: Engine | None = None
         return True
     except Exception:
         return False
+
+
+def get_db_session(session_factory: sessionmaker[Session]) -> Generator[Session]:
+    """Yield a transactional DB session and close it deterministically."""
+    session = session_factory()
+    try:
+        yield session
+    finally:
+        session.close()

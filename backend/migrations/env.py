@@ -1,24 +1,28 @@
-"""Alembic environment configuration (separate migration identity ready for M1)."""
+"""Alembic environment configuration using dedicated migration credentials when provided."""
 
 from __future__ import annotations
 
 from logging.config import fileConfig
 
+import app.audit.models  # noqa: F401
+import app.core.idempotency  # noqa: F401
+import app.organizations.models  # noqa: F401
 from alembic import context
-from sqlalchemy import engine_from_config, pool
-
 from app.core.config import get_settings
+from app.core.database import Base
+from sqlalchemy import engine_from_config, pool
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def _database_url() -> str:
-    return get_settings().database_url
+    settings = get_settings()
+    return settings.migration_database_url or settings.database_url
 
 
 def run_migrations_offline() -> None:
