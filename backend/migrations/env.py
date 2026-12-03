@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from logging.config import fileConfig
 
+import app.approvals.models  # noqa: F401
 import app.audit.models  # noqa: F401
 import app.core.idempotency  # noqa: F401
 import app.documents.models  # noqa: F401
