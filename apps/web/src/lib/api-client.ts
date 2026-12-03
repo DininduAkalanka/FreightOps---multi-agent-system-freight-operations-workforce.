@@ -86,6 +86,102 @@ export interface CursorPage<T> {
   has_more: boolean;
 }
 
+export interface FieldEvidenceOut {
+  id: string;
+  source_type: string;
+  source_id: string;
+  field_path: string;
+  start_offset: number | null;
+  end_offset: number | null;
+  page_number: number | null;
+  raw_text: string;
+  normalized_value: string | null;
+  review_status: string;
+  created_at: string;
+}
+
+export interface InquiryRevisionOut {
+  id: string;
+  revision: number;
+  source_kind: string;
+  mode: string | null;
+  origin_code: string | null;
+  origin_namespace: string | null;
+  destination_code: string | null;
+  destination_namespace: string | null;
+  commodity: string | null;
+  package_count: number | null;
+  package_type: string | null;
+  gross_weight: string | null;
+  weight_unit: string | null;
+  volume: string | null;
+  volume_unit: string | null;
+  dimensions_text: string | null;
+  incoterm: string | null;
+  readiness_date: string | null;
+  correction_reason: string | null;
+  source_metadata: Record<string, unknown>;
+  created_by_user_id: string | null;
+  confirmed_by_user_id: string | null;
+  confirmed_at: string | null;
+  created_at: string;
+  evidence: FieldEvidenceOut[];
+}
+
+export interface InquirySummaryOut {
+  id: string;
+  email_id: string | null;
+  status: string;
+  current_revision: number;
+  classification: string;
+  classification_reason: string;
+  review_required: boolean;
+  warnings: string[];
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InquiryDetailOut {
+  id: string;
+  email_id: string | null;
+  source_subject: string | null;
+  source_sender: string | null;
+  source_text: string | null;
+  status: string;
+  current_revision: number;
+  classification: string;
+  classification_reason: string;
+  review_required: boolean;
+  warnings: string[];
+  missing_fields: string[];
+  version: number;
+  created_at: string;
+  updated_at: string;
+  revisions: InquiryRevisionOut[];
+}
+
+export interface InquiryCorrectionIn {
+  expected_version: number;
+  correction_reason: string;
+  mode?: string | null;
+  origin_code?: string | null;
+  origin_namespace?: string | null;
+  destination_code?: string | null;
+  destination_namespace?: string | null;
+  commodity?: string | null;
+  gross_weight?: string | null;
+  weight_unit?: string | null;
+  volume?: string | null;
+  volume_unit?: string | null;
+  incoterm?: string | null;
+}
+
+export interface InquiryConfirmIn {
+  revision: number;
+  expected_version: number;
+}
+
 export function getApiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 }
@@ -176,4 +272,109 @@ export async function fetchEmailDetail(
     throw new Error(`Email detail lookup failed (${response.status})`);
   }
   return (await response.json()) as EmailDetailOut;
+}
+
+export async function triggerEmailExtraction(
+  token: string,
+  tenantId: string,
+  emailId: string,
+): Promise<InquiryDetailOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/emails/${emailId}/extract`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Email extraction failed (${response.status})`);
+  }
+  return (await response.json()) as InquiryDetailOut;
+}
+
+export async function fetchInquiries(
+  token: string,
+  tenantId: string,
+): Promise<CursorPage<InquirySummaryOut>> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/inquiries`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Inquiry list failed (${response.status})`);
+  }
+  return (await response.json()) as CursorPage<InquirySummaryOut>;
+}
+
+export async function fetchInquiryDetail(
+  token: string,
+  tenantId: string,
+  inquiryId: string,
+): Promise<InquiryDetailOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/inquiries/${inquiryId}`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Inquiry detail failed (${response.status})`);
+  }
+  return (await response.json()) as InquiryDetailOut;
+}
+
+export async function correctInquiry(
+  token: string,
+  tenantId: string,
+  inquiryId: string,
+  payload: InquiryCorrectionIn,
+): Promise<InquiryDetailOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/inquiries/${inquiryId}`, {
+    method: "PATCH",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Inquiry correction failed (${response.status})`);
+  }
+  return (await response.json()) as InquiryDetailOut;
+}
+
+export async function confirmInquiry(
+  token: string,
+  tenantId: string,
+  inquiryId: string,
+  payload: InquiryConfirmIn,
+): Promise<InquiryDetailOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/inquiries/${inquiryId}/confirm`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Inquiry confirmation failed (${response.status})`);
+  }
+  return (await response.json()) as InquiryDetailOut;
 }

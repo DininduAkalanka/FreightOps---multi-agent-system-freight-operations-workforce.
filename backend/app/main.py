@@ -25,6 +25,7 @@ from app.core.logging import configure_logging, trace_id_ctx
 from app.documents.router import router as documents_router
 from app.documents.storage import LocalQuarantineStorageAdapter, ObjectStoragePort
 from app.inbox.router import router as inbox_router
+from app.inquiries.router import router as inquiries_router
 from app.organizations.router import router as organizations_router
 from app.workflows.router import router as workflows_router
 
@@ -139,7 +140,7 @@ def create_app(
             "product": cfg.app_name,
             "version": cfg.app_version,
             "environment": cfg.app_env,
-            "phase": "P0-M2",
+            "phase": "P0-M3",
             "adapters": {
                 "oidc": cfg.oidc_mode,
                 "model_gateway": gateway_mode,
@@ -155,6 +156,7 @@ def create_app(
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(organizations_router, prefix="/api/v1")
     app.include_router(inbox_router, prefix="/api/v1")
+    app.include_router(inquiries_router, prefix="/api/v1")
     app.include_router(documents_router, prefix="/api/v1")
     app.include_router(workflows_router, prefix="/api/v1")
     app.include_router(audit_router, prefix="/api/v1")

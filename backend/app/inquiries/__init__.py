@@ -1,1 +1,1 @@
-"""RFQ inquiry revisions, source evidence pointers, and human confirmation (M3)."""
+"""Inquiry classification, RFQ extraction, evidence pointers, and revision control."""

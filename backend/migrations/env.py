@@ -8,6 +8,7 @@ import app.audit.models  # noqa: F401
 import app.core.idempotency  # noqa: F401
 import app.documents.models  # noqa: F401
 import app.inbox.models  # noqa: F401
+import app.inquiries.models  # noqa: F401
 import app.organizations.models  # noqa: F401
 import app.workflows.models  # noqa: F401
 from alembic import context

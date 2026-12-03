@@ -17,6 +17,7 @@ from app.core.config import Settings
 from app.core.database import Base, build_session_factory
 from app.documents import models as _doc_models  # noqa: F401
 from app.inbox import models as _inbox_models  # noqa: F401
+from app.inquiries import models as _inq_models  # noqa: F401
 from app.main import create_app
 from app.organizations.models import Membership, Organization, User
 from app.workflows import models as _wf_models  # noqa: F401
