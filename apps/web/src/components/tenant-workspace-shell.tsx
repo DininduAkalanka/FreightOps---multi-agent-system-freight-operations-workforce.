@@ -1,14 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
 import {
   fetchEmailDetail,
   fetchInboundAliases,
   fetchInboxEmails,
+  fetchInquiries,
+  fetchInquiryDetail,
   fetchMe,
+  triggerEmailExtraction,
   type EmailDetailOut,
   type EmailSummaryOut,
   type InboundAliasOut,
+  type InquiryDetailOut,
+  type InquirySummaryOut,
   type MeResponse,
 } from "@/lib/api-client";
 
@@ -20,6 +26,8 @@ export function TenantContextPanel() {
   const [aliases, setAliases] = useState<InboundAliasOut[]>([]);
   const [emails, setEmails] = useState<EmailSummaryOut[]>([]);
   const [selectedEmail, setSelectedEmail] = useState<EmailDetailOut | null>(null);
+  const [inquiries, setInquiries] = useState<InquirySummaryOut[]>([]);
+  const [selectedInquiry, setSelectedInquiry] = useState<InquiryDetailOut | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -27,10 +35,15 @@ export function TenantContextPanel() {
     const aliasPage = await fetchInboundAliases(token, tenantId);
     setAliases(aliasPage.items);
     if (role !== "tenant_admin") {
-      const inboxPage = await fetchInboxEmails(token, tenantId);
+      const [inboxPage, inquiryPage] = await Promise.all([
+        fetchInboxEmails(token, tenantId),
+        fetchInquiries(token, tenantId),
+      ]);
       setEmails(inboxPage.items);
+      setInquiries(inquiryPage.items);
     } else {
       setEmails([]);
+      setInquiries([]);
     }
   }
 
@@ -46,6 +59,8 @@ export function TenantContextPanel() {
     setAliases([]);
     setEmails([]);
     setSelectedEmail(null);
+    setInquiries([]);
+    setSelectedInquiry(null);
     try {
       const profile = await fetchMe(tokenInput.trim());
       setMe(profile);
@@ -68,6 +83,8 @@ export function TenantContextPanel() {
     setAliases([]);
     setEmails([]);
     setSelectedEmail(null);
+    setInquiries([]);
+    setSelectedInquiry(null);
     setErrorMessage(null);
     if (!newTenantId || !tokenInput.trim() || !me) return;
     const membership = me.memberships.find((m) => m.tenant_id === newTenantId);
@@ -90,6 +107,50 @@ export function TenantContextPanel() {
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to load email detail");
     }
+  }
+
+  async function handleExtractEmail(emailId: string) {
+    if (!selectedTenantId || !tokenInput.trim()) return;
+    setErrorMessage(null);
+    try {
+      const extracted = await triggerEmailExtraction(tokenInput.trim(), selectedTenantId, emailId);
+      setSelectedInquiry(extracted);
+      const inquiryPage = await fetchInquiries(tokenInput.trim(), selectedTenantId);
+      setInquiries(inquiryPage.items);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to extract inquiry");
+    }
+  }
+
+  async function handleSelectInquiry(inquiryId: string) {
+    if (!selectedTenantId || !tokenInput.trim()) return;
+    setErrorMessage(null);
+    try {
+      const detail = await fetchInquiryDetail(tokenInput.trim(), selectedTenantId, inquiryId);
+      setSelectedInquiry(detail);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to load inquiry detail");
+    }
+  }
+
+  function handleInquiryUpdated(updated: InquiryDetailOut) {
+    setSelectedInquiry(updated);
+    setInquiries((prev) =>
+      prev.map((item) =>
+        item.id === updated.id
+          ? {
+              ...item,
+              status: updated.status,
+              current_revision: updated.current_revision,
+              classification: updated.classification,
+              review_required: updated.review_required,
+              warnings: updated.warnings,
+              version: updated.version,
+              updated_at: updated.updated_at,
+            }
+          : item,
+      ),
+    );
   }
 
   return (
@@ -225,13 +286,22 @@ export function TenantContextPanel() {
                       <td className="py-2 pr-4 font-medium text-slate-900">{email.subject}</td>
                       <td className="py-2 pr-4 text-slate-700">{email.scan_state}</td>
                       <td className="py-2">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectEmail(email.id)}
-                          className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
-                        >
-                          Inspect
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectEmail(email.id)}
+                            className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                          >
+                            Inspect
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExtractEmail(email.id)}
+                            className="rounded bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                          >
+                            Extract Inquiry
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -258,6 +328,17 @@ export function TenantContextPanel() {
             </div>
           ) : null}
         </section>
+      ) : null}
+
+      {me && selectedTenantId ? (
+        <InquiryReviewPanel
+          token={tokenInput.trim()}
+          tenantId={selectedTenantId}
+          inquiries={inquiries}
+          selectedInquiry={selectedInquiry}
+          onSelectInquiry={handleSelectInquiry}
+          onInquiryUpdated={handleInquiryUpdated}
+        />
       ) : null}
     </div>
   );

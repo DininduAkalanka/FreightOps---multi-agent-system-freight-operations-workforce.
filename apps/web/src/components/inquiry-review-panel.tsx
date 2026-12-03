@@ -1,0 +1,334 @@
+"use client";
+
+import { useState } from "react";
+import {
+  confirmInquiry,
+  correctInquiry,
+  type InquiryDetailOut,
+  type InquirySummaryOut,
+} from "@/lib/api-client";
+
+interface InquiryReviewPanelProps {
+  token: string;
+  tenantId: string;
+  inquiries: InquirySummaryOut[];
+  selectedInquiry: InquiryDetailOut | null;
+  onSelectInquiry: (inquiryId: string) => Promise<void>;
+  onInquiryUpdated: (updated: InquiryDetailOut) => void;
+}
+
+export function InquiryReviewPanel({
+  token,
+  tenantId,
+  inquiries,
+  selectedInquiry,
+  onSelectInquiry,
+  onInquiryUpdated,
+}: InquiryReviewPanelProps) {
+  const [modeInput, setModeInput] = useState("");
+  const [originInput, setOriginInput] = useState("");
+  const [destInput, setDestInput] = useState("");
+  const [weightInput, setWeightInput] = useState("");
+  const [weightUnitInput, setWeightUnitInput] = useState("kg");
+  const [reasonInput, setReasonInput] = useState("");
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const latestRevision =
+    selectedInquiry && selectedInquiry.revisions.length > 0
+      ? selectedInquiry.revisions[selectedInquiry.revisions.length - 1]
+      : null;
+
+  function syncDraftFields(detail: InquiryDetailOut) {
+    const rev = detail.revisions[detail.revisions.length - 1];
+    if (!rev) return;
+    setModeInput(rev.mode ?? "");
+    setOriginInput(rev.origin_code ?? "");
+    setDestInput(rev.destination_code ?? "");
+    setWeightInput(rev.gross_weight ?? "");
+    setWeightUnitInput(rev.weight_unit ?? "kg");
+    setReasonInput("");
+  }
+
+  async function handleInspect(inquiryId: string) {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    await onSelectInquiry(inquiryId);
+  }
+
+  async function handleSaveCorrection() {
+    if (!selectedInquiry || !reasonInput.trim()) {
+      setErrorMessage("Enter a correction reason before saving a new revision.");
+      return;
+    }
+    setSubmitting(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const updated = await correctInquiry(token, tenantId, selectedInquiry.id, {
+        expected_version: selectedInquiry.version,
+        correction_reason: reasonInput.trim(),
+        mode: modeInput.trim() || null,
+        origin_code: originInput.trim().toUpperCase() || null,
+        destination_code: destInput.trim().toUpperCase() || null,
+        gross_weight: weightInput.trim() || null,
+        weight_unit: weightInput.trim() ? weightUnitInput : null,
+      });
+      onInquiryUpdated(updated);
+      syncDraftFields(updated);
+      setStatusMessage(`Saved immutable revision ${updated.current_revision}.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to save correction");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleConfirm() {
+    if (!selectedInquiry) return;
+    setSubmitting(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const updated = await confirmInquiry(token, tenantId, selectedInquiry.id, {
+        revision: selectedInquiry.current_revision,
+        expected_version: selectedInquiry.version,
+      });
+      onInquiryUpdated(updated);
+      setStatusMessage(
+        `Confirmed revision ${updated.current_revision} (status: ${updated.status}).`,
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to confirm inquiry");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby="inquiry-review-heading"
+      className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="inquiry-review-heading" className="text-base font-semibold text-slate-900">
+          Inquiry Extraction &amp; Split-Source Review (M3)
+        </h2>
+        <span className="text-xs text-slate-600">{inquiries.length} inquiry(ies)</span>
+      </div>
+
+      {inquiries.length === 0 ? (
+        <p className="mt-2 text-sm text-slate-600">
+          No extracted inquiries yet. Run extraction on a clean email from the inbox above.
+        </p>
+      ) : (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-slate-700">
+                <th scope="col" className="py-2 pr-4 font-medium">
+                  Classification
+                </th>
+                <th scope="col" className="py-2 pr-4 font-medium">
+                  Status
+                </th>
+                <th scope="col" className="py-2 pr-4 font-medium">
+                  Revision
+                </th>
+                <th scope="col" className="py-2 pr-4 font-medium">
+                  Warnings
+                </th>
+                <th scope="col" className="py-2 font-medium">
+                  Action
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {inquiries.map((inq) => (
+                <tr key={inq.id} className="border-b border-slate-100 last:border-b-0">
+                  <td className="py-2 pr-4 font-medium text-slate-900">{inq.classification}</td>
+                  <td className="py-2 pr-4 text-slate-700">{inq.status}</td>
+                  <td className="py-2 pr-4 text-slate-700">
+                    rev {inq.current_revision} (v{inq.version})
+                  </td>
+                  <td className="py-2 pr-4 text-xs text-amber-700">
+                    {inq.warnings.length > 0 ? inq.warnings.join(", ") : "None"}
+                  </td>
+                  <td className="py-2">
+                    <button
+                      type="button"
+                      onClick={() => handleInspect(inq.id)}
+                      className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      Review
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {selectedInquiry && latestRevision ? (
+        <div className="mt-5 grid gap-5 border-t border-slate-200 pt-5 lg:grid-cols-2">
+          <div className="rounded border border-slate-200 bg-slate-50 p-4 text-sm">
+            <h3 className="font-semibold text-slate-900">Source Message &amp; Verified Evidence</h3>
+            <p className="mt-1 text-xs text-slate-600">
+              {selectedInquiry.source_subject ?? "Manual inquiry"} ·{" "}
+              {selectedInquiry.source_sender ?? "No email sender"}
+            </p>
+            <pre className="mt-3 whitespace-pre-wrap rounded border border-slate-200 bg-white p-3 font-sans text-xs text-slate-800">
+              {selectedInquiry.source_text ?? "No source email body attached."}
+            </pre>
+
+            <h4 className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-700">
+              Source Evidence Spans (Revision {latestRevision.revision})
+            </h4>
+            {latestRevision.evidence.length === 0 ? (
+              <p className="mt-1 text-xs text-slate-600">No AI source spans on this revision.</p>
+            ) : (
+              <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
+                {latestRevision.evidence.map((ev) => (
+                  <li key={ev.id} className="rounded border border-slate-200 bg-white px-2.5 py-1.5">
+                    <span className="font-semibold text-slate-900">{ev.field_path}:</span> &ldquo;
+                    {ev.raw_text}&rdquo; ({ev.source_type} [{ev.start_offset}:{ev.end_offset}])
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rounded border border-slate-200 bg-white p-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold text-slate-900">
+                Structured RFQ Fields · {selectedInquiry.status}
+              </h3>
+              <button
+                type="button"
+                onClick={() => syncDraftFields(selectedInquiry)}
+                className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50"
+              >
+                Load Current Values
+              </button>
+            </div>
+
+            {selectedInquiry.missing_fields.length > 0 ? (
+              <p className="mt-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                Missing required fields: {selectedInquiry.missing_fields.join(", ")}
+              </p>
+            ) : null}
+
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="inq-mode" className="block text-xs font-medium text-slate-700">
+                  Mode (current: {latestRevision.mode ?? "null"})
+                </label>
+                <input
+                  id="inq-mode"
+                  value={modeInput}
+                  onChange={(e) => setModeInput(e.target.value)}
+                  placeholder="air / ocean / road"
+                  className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="inq-weight" className="block text-xs font-medium text-slate-700">
+                  Gross Weight (current: {latestRevision.gross_weight ?? "null"}{" "}
+                  {latestRevision.weight_unit ?? ""})
+                </label>
+                <div className="mt-1 flex gap-2">
+                  <input
+                    id="inq-weight"
+                    value={weightInput}
+                    onChange={(e) => setWeightInput(e.target.value)}
+                    placeholder="2450"
+                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
+                  />
+                  <select
+                    aria-label="Weight Unit"
+                    value={weightUnitInput}
+                    onChange={(e) => setWeightUnitInput(e.target.value)}
+                    className="rounded border border-slate-300 bg-white px-2 py-1.5 text-sm"
+                  >
+                    <option value="kg">kg</option>
+                    <option value="lbs">lbs</option>
+                    <option value="mt">mt</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="inq-origin" className="block text-xs font-medium text-slate-700">
+                  Origin Code (current: {latestRevision.origin_code ?? "null"})
+                </label>
+                <input
+                  id="inq-origin"
+                  value={originInput}
+                  onChange={(e) => setOriginInput(e.target.value)}
+                  placeholder="CNSHA"
+                  className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="inq-dest" className="block text-xs font-medium text-slate-700">
+                  Destination Code (current: {latestRevision.destination_code ?? "null"})
+                </label>
+                <input
+                  id="inq-dest"
+                  value={destInput}
+                  onChange={(e) => setDestInput(e.target.value)}
+                  placeholder="USLAX"
+                  className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="mt-3">
+              <label htmlFor="inq-reason" className="block text-xs font-medium text-slate-700">
+                Correction Reason (required for new immutable revision)
+              </label>
+              <input
+                id="inq-reason"
+                value={reasonInput}
+                onChange={(e) => setReasonInput(e.target.value)}
+                placeholder="Verified shipper weight confirmation"
+                className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
+              />
+            </div>
+
+            {errorMessage ? (
+              <p role="alert" className="mt-3 text-xs font-medium text-red-700">
+                {errorMessage}
+              </p>
+            ) : null}
+            {statusMessage ? (
+              <p aria-live="polite" className="mt-3 text-xs font-medium text-emerald-700">
+                {statusMessage}
+              </p>
+            ) : null}
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleSaveCorrection}
+                className="rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Save New Revision
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleConfirm}
+                className="rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                Confirm Revision {selectedInquiry.current_revision}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
