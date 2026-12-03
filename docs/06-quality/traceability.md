@@ -23,10 +23,10 @@ Mapping generated from the planned test catalog; coverage means an identified te
 | FR-08 | P0 / applicable phases | TC-08 | Pass (immutable `inquiry_revisions`, optimistic concurrency `If-Match`/`expected_version`, explicit revision confirm, kill-switch manual fallback) |
 | FR-09 | P0 / applicable phases | TC-09 | Not run |
 | FR-10 | P0 / applicable phases | TC-10 | Not run |
-| FR-11 | P0 / applicable phases | TC-11 | Not run |
-| FR-12 | P0 / applicable phases | TC-12 | Not run |
-| FR-13 | P0 / applicable phases | TC-13 | Not run |
-| FR-14 | P0 / applicable phases | TC-12 | Not run |
+| FR-11 | P0 / applicable phases | TC-11 | Pass (atomic CSV import, formula/overlap/currency/date rejection, distinct-reviewer publish, self-approval blocked `403`) |
+| FR-12 | P0 / applicable phases | TC-12 | Pass (missing volume/inputs, expired rate, draft rate, missing FX blocked with reason codes; clarification draft available) |
+| FR-13 | P0 / applicable phases | TC-13 | Pass (deterministic `Decimal` pricing engine, `ROUND_HALF_UP`, FX rules, golden `1300.00 USD` fixture verified) |
+| FR-14 | P0 / applicable phases | TC-12 | Pass (factual quotation & clarification draft generation with zero fabricated rates/prices) |
 | FR-15 | P0 / applicable phases | TC-14 | Not run |
 | FR-16 | P0 / applicable phases | TC-15 | Not run |
 | FR-17 | P0 / applicable phases | TC-16 | Not run |
@@ -50,7 +50,7 @@ Mapping generated from the planned test catalog; coverage means an identified te
 | NFR-07 | P0 / applicable phases | TC-20 | Not run |
 | NFR-08 | P0 / applicable phases | TC-08, TC-19 | Partial (M1 audit + M3 TC-08 immutable revisions Pass; M5/M6 transitions & Postgres REVOKE pending) |
 | NFR-09 | P0 / applicable phases | TC-06, TC-07, TC-29 | Partial (TC-06/TC-07 & M3 eval harness Pass; p95 latency test TC-29 pending M7) |
-| NFR-10 | P0 / applicable phases | TC-13, TC-15, TC-21, TC-25 | Not run |
+| NFR-10 | P0 / applicable phases | TC-13, TC-15, TC-21, TC-25 | Partial (TC-13 `Decimal` golden pricing & TC-21 outbox/idempotency Pass; M5 export TC-15 & P1 TC-25 pending) |
 | NFR-11 | P0 / applicable phases | TC-34 | Partial (CI lint/mypy/pytest/build configured; SBOM/image scan pending M7) |
 | NFR-12 | P0 / applicable phases | TC-22, TC-29 | Not run |
 | NFR-13 | P0 / applicable phases | TC-34 | Partial (Dockerfiles & Compose configured; image build/export pending) |
@@ -62,7 +62,7 @@ Mapping generated from the planned test catalog; coverage means an identified te
 | SEC-05 | P0 / applicable phases | TC-04, TC-35 | Pass for M1/M2 (HMAC webhook, HTML XSS scrub, cursor tamper Pass; M3+ SSRF/CSRF pending) |
 | SEC-06 | P0 / applicable phases | TC-05 | Pass (quarantine, MIME/magic, EICAR malware, encrypted PDF blocked; parser sandbox M3) |
 | SEC-07 | P0 / applicable phases | TC-23, TC-33 | Partial (M0/M1 config SecretStr guards & 0-secret scan Pass; secrets manager & M2+ pending) |
-| SEC-08 | P0 / applicable phases | TC-11, TC-14, TC-25 | Not run |
+| SEC-08 | P0 / applicable phases | TC-11, TC-14, TC-25 | Partial (TC-11 rate self-publish denied `403`; M5 quote approval TC-14 & P1 TC-25 pending) |
 | SEC-09 | P0 / applicable phases | TC-03, TC-19 | Partial (TC-03 + M1 audit redaction Pass; Postgres REVOKE & M5/M6 transitions pending) |
 | SEC-10 | P0 / applicable phases | TC-07, TC-15, TC-27, TC-32 | Partial (M3 TC-07 fake-pointer rejection & TC-32 prompt-injection guards Pass; M5/M6 outbound/approval checks pending) |
 | SEC-11 | P0 / applicable phases | TC-34 | Partial (lockfiles + Ruff/Mypy/Bandit Pass; pip-audit/SBOM/container scan pending) |

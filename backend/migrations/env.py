@@ -10,6 +10,8 @@ import app.documents.models  # noqa: F401
 import app.inbox.models  # noqa: F401
 import app.inquiries.models  # noqa: F401
 import app.organizations.models  # noqa: F401
+import app.quotations.models  # noqa: F401
+import app.rates.models  # noqa: F401
 import app.workflows.models  # noqa: F401
 from alembic import context
 from app.core.config import get_settings
