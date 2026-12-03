@@ -6,6 +6,10 @@ on:
   push:
     branches: [main, "feat/**"]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -69,7 +73,7 @@ jobs:
       - name: Bandit SAST check
         run: bandit -r app ../workers -ll
       - name: Pytest suite
-        run: pytest --cov=app --cov-report=term-missing -m "not postgres_rls"
+        run: python -m pytest --cov=app --cov-report=term-missing -m "not postgres_rls"
 
   postgres-rls-integration:
     name: PostgreSQL 16 Non-Owner RLS Integration
@@ -105,19 +109,19 @@ jobs:
           python - << 'EOF'
           import psycopg
           with psycopg.connect("postgresql://freightops_owner:ci_synthetic_owner_pw@localhost:5432/freightops_ci") as conn:
-              conn.execute("""
-                CREATE ROLE freightops_app LOGIN PASSWORD 'ci_synthetic_app_pw'
-                NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
-                GRANT CONNECT ON DATABASE freightops_ci TO freightops_app;
-                GRANT USAGE ON SCHEMA public TO freightops_app;
-              """)
+              conn.execute(
+                  "CREATE ROLE freightops_app LOGIN PASSWORD 'ci_synthetic_app_pw' "
+                  "NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
+              )
+              conn.execute("GRANT CONNECT ON DATABASE freightops_ci TO freightops_app")
+              conn.execute("GRANT USAGE ON SCHEMA public TO freightops_app")
               conn.commit()
           EOF
       - name: Run PostgreSQL RLS tests
         env:
           TEST_POSTGRES_MIGRATION_URL: postgresql+psycopg://freightops_owner:ci_synthetic_owner_pw@localhost:5432/freightops_ci
           TEST_POSTGRES_APP_URL: postgresql+psycopg://freightops_app:ci_synthetic_app_pw@localhost:5432/freightops_ci
-        run: pytest -v -m postgres_rls
+        run: python -m pytest -v -m postgres_rls
 
   frontend-checks:
     name: Frontend Lint, Typecheck & Build
