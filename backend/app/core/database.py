@@ -17,18 +17,31 @@ class Base(DeclarativeBase):
     """Shared SQLAlchemy declarative base for all FreightOps AI models."""
 
 
-def build_engine(settings: Settings, *, url_override: str | None = None) -> Engine:
+def build_engine(
+    settings: Settings,
+    *,
+    url_override: str | None = None,
+    pool_size: int | None = None,
+    max_overflow: int | None = None,
+) -> Engine:
     """Create SQLAlchemy Engine with pre-ping, bounded timeout, and pool reset hooks."""
     target_url = url_override or settings.database_url
     connect_args: dict[str, Any] = {}
+    engine_kwargs: dict[str, Any] = {
+        "pool_pre_ping": True,
+        "future": True,
+    }
     if target_url.startswith("postgresql"):
         connect_args["connect_timeout"] = 2
+        if pool_size is not None:
+            engine_kwargs["pool_size"] = pool_size
+        if max_overflow is not None:
+            engine_kwargs["max_overflow"] = max_overflow
 
     engine = create_engine(
         target_url,
-        pool_pre_ping=True,
         connect_args=connect_args,
-        future=True,
+        **engine_kwargs,
     )
 
     if target_url.startswith("postgresql"):
@@ -36,11 +49,16 @@ def build_engine(settings: Settings, *, url_override: str | None = None) -> Engi
         @event.listens_for(engine, "checkin")
         def _reset_session_on_pool_checkin(dbapi_conn: Any, _conn_record: Any) -> None:
             # Defense-in-depth: clear any session-level GUCs before returning to pool (SEC-02).
+            if dbapi_conn is None or getattr(dbapi_conn, "closed", False):
+                return
+            dbapi_conn.rollback()
             cursor = dbapi_conn.cursor()
             try:
                 cursor.execute("RESET ALL")
             finally:
                 cursor.close()
+            # Commit RESET ALL so the connection stays IDLE (not INTRANS) for pool_pre_ping.
+            dbapi_conn.commit()
 
     return engine
 
