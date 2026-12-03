@@ -18,7 +18,7 @@ from app.core.database import Base, build_session_factory
 from app.main import create_app
 from app.organizations.models import Membership, Organization, User
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -59,6 +59,13 @@ def sqlite_engine() -> Generator[Engine]:
         poolclass=StaticPool,
         future=True,
     )
+
+    @event.listens_for(engine, "connect")
+    def _enable_sqlite_fk(dbapi_conn, _conn_record) -> None:  # type: ignore[no-untyped-def]
+        cursor = dbapi_conn.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
     Base.metadata.create_all(engine)
     try:
         yield engine
@@ -122,6 +129,11 @@ def seeded_tenants(test_settings: Settings, sqlite_engine: Engine) -> SeededTena
                     email="admin@beta.example.invalid",
                     display_name="Beta Admin",
                 ),
+            ]
+        )
+        session.flush()
+        session.add_all(
+            [
                 Membership(
                     tenant_id=tenant_a_id,
                     id=m_admin_a_id,

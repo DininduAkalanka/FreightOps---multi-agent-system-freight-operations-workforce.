@@ -108,11 +108,15 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
                         email=f"b-{user_b}@example.invalid",
                         display_name="PG User B",
                     ),
+                ]
+            )
+            owner_db.flush()
+
+            set_tenant_rls_context(owner_db, tenant_a)
+            owner_db.add_all(
+                [
                     Membership(
                         tenant_id=tenant_a, id=uuid.uuid4(), user_id=user_a, role="tenant_admin"
-                    ),
-                    Membership(
-                        tenant_id=tenant_b, id=uuid.uuid4(), user_id=user_b, role="tenant_admin"
                     ),
                     InboundAlias(
                         tenant_id=tenant_a,
@@ -120,13 +124,6 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
                         alias_address=f"a-{tenant_a}@example.invalid",
                         provider="mock_forwarding",
                         provider_account_binding="acct-a",
-                    ),
-                    InboundAlias(
-                        tenant_id=tenant_b,
-                        id=uuid.uuid4(),
-                        alias_address=f"b-{tenant_b}@example.invalid",
-                        provider="mock_forwarding",
-                        provider_account_binding="acct-b",
                     ),
                     AuditEvent(
                         tenant_id=tenant_a,
@@ -139,6 +136,23 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
                         correlation_id="pg-rls-test",
                         policy_result="allowed",
                         redacted_delta={},
+                    ),
+                ]
+            )
+            owner_db.flush()
+
+            set_tenant_rls_context(owner_db, tenant_b)
+            owner_db.add_all(
+                [
+                    Membership(
+                        tenant_id=tenant_b, id=uuid.uuid4(), user_id=user_b, role="tenant_admin"
+                    ),
+                    InboundAlias(
+                        tenant_id=tenant_b,
+                        id=uuid.uuid4(),
+                        alias_address=f"b-{tenant_b}@example.invalid",
+                        provider="mock_forwarding",
+                        provider_account_binding="acct-b",
                     ),
                 ]
             )
