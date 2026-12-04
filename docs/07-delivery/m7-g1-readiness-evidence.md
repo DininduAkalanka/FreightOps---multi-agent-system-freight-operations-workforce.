@@ -5,7 +5,7 @@
 | Product | FreightOps AI |
 | Version | 0.1.0 |
 | Date | 2026-12-04 |
-| Target branch | `feat/g1-containers-sbom-a11y` (from merged `main` at `4781b99`) |
+| Target branch | `feat/g1-compose-smoke-and-edge-tests` (from merged `main` at `e790b55`) |
 | Gate status | **G0–G4 Closed** (synthetic development verification complete; awaiting CTO / Security / Customer sign-off for pilot gates) |
 | Author | Implementation Agent (synthetic verification record — non-production) |
 
@@ -62,9 +62,9 @@ All migrations satisfy PostgreSQL `alembic_version.version_num` `VARCHAR(32)` co
 
 ---
 
-## 3. Observed Local Verification Results (`feat/g1-containers-sbom-a11y`)
+## 3. Observed Local Verification Results (`feat/g1-compose-smoke-and-edge-tests`)
 
-All commands below were executed locally on Windows (`Python 3.15.2` virtualenv, `Node.js` / `Next.js 15.3.1`) after final M7 + G1 supply-chain and accessibility edits:
+All commands below were executed locally on Windows (`Python 3.15.2` virtualenv, `Node.js` / `Next.js 15.3.1`, Docker Engine `29.9.3`) after final edits:
 
 | Check | Exact Command Executed | Observed Result | Scope / Caveats |
 |---|---|---|---|
@@ -72,12 +72,12 @@ All commands below were executed locally on Windows (`Python 3.15.2` virtualenv,
 | Static Typing | `backend\.venv\Scripts\python.exe -m mypy app ..\ai-evaluations scripts` | `Success: no issues found in 92 source files` (exit `0`) | `workers/` excluded cleanly (matches CI; Celery lacks full stubs) |
 | Python SAST | `backend\.venv\Scripts\python.exe -m bandit -r app ..\workers ..\ai-evaluations scripts -ll` | `No issues identified.` across `12796` lines scanned, `0` skipped (exit `0`) | Medium/High severity threshold (`-ll`, matches CI) |
 | Dependency Audit | `backend\.venv\Scripts\python.exe -m pip_audit --local` | `No known vulnerabilities found` (exit `0`) | Added `pip-audit -r requirements.txt` to CI `backend-checks` |
-| Backend Unit & API Suite | `backend\.venv\Scripts\python.exe -m pytest -v -m "not postgres_rls"` | `67 passed, 1 deselected` (exit `0`) | SQLite test harness + Alembic PostgreSQL offline DDL (`0001`–`0007`) + CycloneDX SBOM sync. `test_m1_postgres_rls.py` runs in GitHub Actions PostgreSQL 16 job |
+| Backend Unit & API Suite | `backend\.venv\Scripts\python.exe -m pytest -v -m "not postgres_rls" --cov=app --cov-report=term-missing` | `69 passed, 1 deselected`; `91%` statement coverage (`4991` stmts, `462` miss) | SQLite test harness + Alembic PostgreSQL DDL + verifier/shipment/SBOM edge cases. `test_m1_postgres_rls.py` runs in GitHub Actions PostgreSQL 16 job |
 | AI Evaluation Harness | `.\backend\.venv\Scripts\python.exe ai-evaluations\harness\run_m3_eval.py --enforce` | `total_cases: 16`, `classification_macro_f1: 1.0`, `critical_field_exact_match: 1.0`, `evidence_validity_rate: 1.0`, `unsupported_critical_values: 0`, `prompt_injection_violations: 0`, `passed: true` (exit `0`) | Runs against `MockModelGatewayAdapter` + synthetic dataset (`ai-evaluations/`); enforced in CI `backend-checks` |
 | Synthetic ASGI Baseline | `.\backend\.venv\Scripts\python.exe backend\scripts\bench_p0_latency.py` | `0` errors across `200` calls (`40`/route): `p95` `2.57ms` (`/healthz`), `5.71ms` (`/inquiries`), `10.21ms` (`/customers`), `7.81ms` (`/metrics`), `9.42ms` (`/exports`) | Local single-process ASGI baseline; NOT a substitute for managed multi-user `k6` staging load (`TC-28`) |
-| OpenAPI & SBOM Snapshots | `export_openapi.py` + `generate_sbom.py` + `pytest` assertions | `59` OpenAPI paths & `30` CycloneDX 1.5 components match committed snapshots cleanly | `docs/03-architecture/openapi.generated.json` & `sbom.cdx.json` |
+| OpenAPI & SBOM Snapshots | `export_openapi.py` + `generate_sbom.py` + `pytest` assertions | `59` OpenAPI paths & `31` CycloneDX 1.5 components match committed snapshots cleanly | `docs/03-architecture/openapi.generated.json` & `sbom.cdx.json` |
+| Live Docker Compose Stack | `docker compose up -d --build --wait` + HTTP probes + `docker compose down -v` | `postgres` + `init-roles.sh`, `migrate` (`0001`–`0007`), `redis`, `minio` (`cgr.dev/chainguard/minio:latest`), `worker` (`celery ready`), `api` (`/healthz` `ok`, `/health/ready` `database:ok`), `web` (`HTTP 200`) | Verified full container runtime with non-owner `freightops_app` role locally |
 | Frontend Typecheck, Lint, Build & A11y | `pnpm.cmd run typecheck`, `lint`, `build`, `test` (`node --test tests/*.test.mjs`) | Compiled cleanly; `/` `9.53 kB` / `111 kB`; `3/3` WCAG/DOM/CSP checks passed | Rendered HTML landmark/heading/table/keyboard checks pass; live Playwright/Axe browser run pending G2 |
-| Container & Compose Config | `PyYAML` validation + `.dockerignore` + `compose.yaml` (`migrate` owner service) | YAML valid; non-root Dockerfiles & CI 3-image build job wired in `.github/workflows/ci.yml` | Docker Engine daemon builds run in CI `ubuntu-latest` runner (`container-and-supply-chain`) |
 
 ---
 

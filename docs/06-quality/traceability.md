@@ -51,9 +51,9 @@ Mapping generated from the planned test catalog; coverage means an identified te
 | NFR-08 | P0 / applicable phases | TC-08, TC-19 | Pass (M1–M7 audit redaction, immutable inquiry/quote/tombstone records & Postgres `REVOKE UPDATE/DELETE`) |
 | NFR-09 | P0 / applicable phases | TC-06, TC-07, TC-29 | Partial (TC-06/TC-07 & M3 eval harness Pass `1.0` macro-F1; staging p95 load TC-29 pending G2) |
 | NFR-10 | P0 / applicable phases | TC-13, TC-15, TC-21, TC-25 | Partial (TC-13 `Decimal` golden pricing, TC-15 export gate, TC-21 outbox/idempotency Pass; P1 TC-25 disabled) |
-| NFR-11 | P0 / applicable phases | TC-34 | Partial (Ruff, Mypy, Bandit, `pip-audit`, AI eval CI gate, CycloneDX SBOM 30 components, OpenAPI 59-path snapshot & Next build/tests Pass; container CVE scan pending G2) |
+| NFR-11 | P0 / applicable phases | TC-34 | Partial (Ruff, Mypy, Bandit, `pip-audit`, AI eval CI gate, CycloneDX SBOM 31 components, OpenAPI 59-path snapshot & Next build/tests Pass; container CVE scan pending G2) |
 | NFR-12 | P0 / applicable phases | TC-22, TC-29 | Partial (TC-22 tenant AI quota & dedupe Pass; staging model latency/budget load TC-29 pending G2) |
-| NFR-13 | P0 / applicable phases | TC-34 | Partial (`.dockerignore`, Compose owner `migrate` service, non-root Dockerfiles & CI container build gate verified; registry release pending G2) |
+| NFR-13 | P0 / applicable phases | TC-34 | Partial (live Docker Compose `postgres`+`migrate`+`redis`+`minio`+`api`+`worker`+`web` smoke test & CI 3-image builds verified; registry push pending G2) |
 | NFR-14 | P0 / applicable phases | TC-18, TC-28, TC-36 | Partial (correlation IDs, TC-18 metrics & TC-36 kill-switch Pass; alert drill/load TC-28 pending G2) |
 | SEC-01 | P0 / applicable phases | TC-01, TC-03 | Pass (MockOIDC + MFA tests; real OIDC pending `Q-05`) |
 | SEC-02 | P0 / applicable phases | TC-02, TC-09, TC-27 | Partial (M1–M7 Postgres RLS & TC-09 tenant isolation verified on `main`; P1 RAG TC-27 disabled) |
