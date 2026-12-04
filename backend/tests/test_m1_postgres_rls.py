@@ -24,6 +24,7 @@ from app.exceptions.models import ExceptionRecord
 from app.inbox.models import Email
 from app.inquiries.models import ExtractionRun, FieldEvidence, Inquiry, InquiryRevision
 from app.organizations.models import InboundAlias, Membership, Organization, User
+from app.privacy.models import DeletionRequest, DeletionTombstone, PrivacyExport
 from app.quotations.models import Quote, QuoteLine, QuoteRevision
 from app.rates.models import PricingRule, RateRow, RateVersion
 from app.shipments.models import Shipment
@@ -195,6 +196,9 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert db.scalars(select(ExceptionRecord)).all() == []
             assert db.scalars(select(TenantQuota)).all() == []
             assert db.scalars(select(UsageEvent)).all() == []
+            assert db.scalars(select(PrivacyExport)).all() == []
+            assert db.scalars(select(DeletionRequest)).all() == []
+            assert db.scalars(select(DeletionTombstone)).all() == []
 
         # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
         with app_session_factory() as db:

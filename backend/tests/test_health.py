@@ -25,7 +25,7 @@ def test_capabilities_reports_p0_mock_adapters_and_deferred_flags_disabled(
     response = client.get("/api/v1/system/capabilities")
     assert response.status_code == 200
     body = response.json()
-    assert body["phase"] == "P0-M6"
+    assert body["phase"] == "P0-M7"
     assert body["adapters"]["oidc"] == "mock"
     assert body["adapters"]["model_gateway"] == "mock"
     assert body["deferred_features"] == {

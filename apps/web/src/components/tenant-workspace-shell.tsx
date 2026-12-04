@@ -3,12 +3,14 @@
 import { useState } from "react";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
 import { OpsWorkspacePanel } from "@/components/ops-workspace-panel";
+import { PrivacyGovernancePanel } from "@/components/privacy-governance-panel";
 import { QuoteEditorPanel } from "@/components/quote-editor-panel";
 import { ReviewQueuePanel } from "@/components/review-queue-panel";
 import {
   fetchApprovals,
   fetchCustomers,
   fetchDashboardMetrics,
+  fetchDeletionRequests,
   fetchEmailDetail,
   fetchExceptions,
   fetchInboundAliases,
@@ -16,6 +18,7 @@ import {
   fetchInquiries,
   fetchInquiryDetail,
   fetchMe,
+  fetchPrivacyExports,
   fetchQuotes,
   fetchRateVersions,
   fetchShipments,
@@ -24,6 +27,7 @@ import {
   type ApprovalOut,
   type CustomerOut,
   type DashboardMetricsOut,
+  type DeletionRequestOut,
   type EmailDetailOut,
   type EmailSummaryOut,
   type ExceptionOut,
@@ -31,6 +35,7 @@ import {
   type InquiryDetailOut,
   type InquirySummaryOut,
   type MeResponse,
+  type PrivacyExportOut,
   type QuoteSummaryOut,
   type RateVersionSummaryOut,
   type ShipmentOut,
@@ -55,10 +60,14 @@ export function TenantContextPanel() {
   const [exceptions, setExceptions] = useState<ExceptionOut[]>([]);
   const [usageSummary, setUsageSummary] = useState<UsageSummaryOut | null>(null);
   const [metricsSummary, setMetricsSummary] = useState<DashboardMetricsOut | null>(null);
+  const [privacyExports, setPrivacyExports] = useState<PrivacyExportOut[]>([]);
+  const [deletionRequests, setDeletionRequests] = useState<DeletionRequestOut[]>([]);
+  const [activeRole, setActiveRole] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   async function loadTenantData(token: string, tenantId: string, role: string) {
+    setActiveRole(role);
     const aliasPage = await fetchInboundAliases(token, tenantId);
     setAliases(aliasPage.items);
     if (role !== "tenant_admin") {
@@ -95,10 +104,14 @@ export function TenantContextPanel() {
       setExceptions(excPage.items);
       setUsageSummary(usageRes);
       setMetricsSummary(metricsRes);
+      setPrivacyExports([]);
+      setDeletionRequests([]);
     } else {
-      const [usageRes, metricsRes] = await Promise.all([
+      const [usageRes, metricsRes, expRes, delRes] = await Promise.all([
         fetchUsageSummary(token, tenantId),
         fetchDashboardMetrics(token, tenantId),
+        fetchPrivacyExports(token, tenantId),
+        fetchDeletionRequests(token, tenantId),
       ]);
       setEmails([]);
       setInquiries([]);
@@ -110,6 +123,8 @@ export function TenantContextPanel() {
       setExceptions([]);
       setUsageSummary(usageRes);
       setMetricsSummary(metricsRes);
+      setPrivacyExports(expRes);
+      setDeletionRequests(delRes);
     }
   }
 
@@ -135,6 +150,8 @@ export function TenantContextPanel() {
     setExceptions([]);
     setUsageSummary(null);
     setMetricsSummary(null);
+    setPrivacyExports([]);
+    setDeletionRequests([]);
     try {
       const profile = await fetchMe(tokenInput.trim());
       setMe(profile);
@@ -167,6 +184,8 @@ export function TenantContextPanel() {
     setExceptions([]);
     setUsageSummary(null);
     setMetricsSummary(null);
+    setPrivacyExports([]);
+    setDeletionRequests([]);
     setErrorMessage(null);
     if (!newTenantId || !tokenInput.trim() || !me) return;
     const membership = me.memberships.find((m) => m.tenant_id === newTenantId);
@@ -453,6 +472,18 @@ export function TenantContextPanel() {
             ]);
             setApprovals(appPage.items);
             setQuotes(qPage.items);
+          }}
+        />
+      ) : null}
+
+      {me && selectedTenantId && activeRole === "tenant_admin" ? (
+        <PrivacyGovernancePanel
+          token={tokenInput.trim()}
+          tenantId={selectedTenantId}
+          exportsList={privacyExports}
+          deletionRequests={deletionRequests}
+          onRefresh={async () => {
+            await loadTenantData(tokenInput.trim(), selectedTenantId, activeRole);
           }}
         />
       ) : null}
