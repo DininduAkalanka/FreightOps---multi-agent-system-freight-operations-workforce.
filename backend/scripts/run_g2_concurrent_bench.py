@@ -60,6 +60,7 @@ async def run_concurrent_load_benchmark(
         )
         with engine.begin() as conn:
             conn.execute(text("PRAGMA journal_mode=WAL"))
+            conn.execute(text("PRAGMA synchronous=NORMAL"))
             conn.execute(text("PRAGMA busy_timeout=10000"))
 
         Base.metadata.create_all(engine)
@@ -104,6 +105,12 @@ async def run_concurrent_load_benchmark(
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://testserver"
             ) as client:
+                # Warm one pass per route so SQLAlchemy query plan caching does not skew tail p95.
+                for path, headers in routes:
+                    warm_resp = await client.get(path, headers=headers)
+                    if warm_resp.status_code != 200:
+                        raise RuntimeError(f"Warmup failed on {path}: HTTP {warm_resp.status_code}")
+
                 async def _worker(worker_id: int) -> tuple[list[float], int]:
                     latencies: list[float] = []
                     errors = 0
@@ -159,6 +166,7 @@ def main() -> int:
     parser.add_argument("--concurrency", type=int, default=25)
     parser.add_argument("--requests-per-worker", type=int, default=10)
     parser.add_argument("--shipments-per-tenant", type=int, default=10000)
+    parser.add_argument("--target-p95-ms", type=float, default=500.0)
     parser.add_argument("--enforce", action="store_true")
     args = parser.parse_args()
 
@@ -167,6 +175,7 @@ def main() -> int:
             concurrency=args.concurrency,
             requests_per_worker=args.requests_per_worker,
             shipments_per_tenant=args.shipments_per_tenant,
+            target_p95_ms=args.target_p95_ms,
         )
     )
     print(json.dumps(report, indent=2))

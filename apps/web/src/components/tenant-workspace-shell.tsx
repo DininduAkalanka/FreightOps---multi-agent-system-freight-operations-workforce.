@@ -534,7 +534,12 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                   No ingested emails visible for this role/workspace.
                 </p>
               ) : (
-                <div className="mt-3 overflow-x-auto">
+                <div
+                  className="mt-3 overflow-x-auto"
+                  role="region"
+                  aria-label="Sanitized logistics inbox table"
+                  tabIndex={0}
+                >
                   <table className="w-full border-collapse text-left text-sm">
                     <thead>
                       <tr className="border-b border-slate-200 text-slate-700">

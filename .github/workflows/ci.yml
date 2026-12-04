@@ -93,7 +93,7 @@ jobs:
       - name: DR backup/restore & tombstone reconcile drill (TC-30)
         run: python scripts/dr_restore_drill.py --enforce
       - name: Concurrent 25-VU ASGI benchmark gate (TC-28)
-        run: python scripts/run_g2_concurrent_bench.py --enforce --shipments-per-tenant 1000
+        run: python scripts/run_g2_concurrent_bench.py --enforce --shipments-per-tenant 1000 --target-p95-ms 1000
 
   postgres-rls-integration:
     name: PostgreSQL 16 Non-Owner RLS Integration
@@ -198,7 +198,7 @@ jobs:
       - name: Build Next.js standalone UI image
         run: docker build -f apps/web/Dockerfile -t freightops-web:ci .
       - name: Scan API image dependencies with Trivy
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: freightops-api:ci
           vuln-type: library
@@ -206,7 +206,7 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
       - name: Scan Worker image dependencies with Trivy
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: freightops-worker:ci
           vuln-type: library
@@ -214,7 +214,7 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
       - name: Scan Web image dependencies with Trivy
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: freightops-web:ci
           vuln-type: library

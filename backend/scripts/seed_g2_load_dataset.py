@@ -198,9 +198,24 @@ def seed_synthetic_dataset(
                         rule_kind="surcharge",
                         status="approved",
                         config_json={
-                            "handling_fee": "100.00",
-                            "fuel_fee": "50.00",
-                            "markup": "100.00",
+                            "tax_rate": "0",
+                            "lines": [
+                                {
+                                    "charge_code": "HANDLING",
+                                    "calc_type": "fixed",
+                                    "amount": "100.00",
+                                },
+                                {
+                                    "charge_code": "FIXED_FUEL",
+                                    "calc_type": "fixed",
+                                    "amount": "50.00",
+                                },
+                                {
+                                    "charge_code": "MARKUP",
+                                    "calc_type": "fixed",
+                                    "amount": "100.00",
+                                },
+                            ],
                         },
                         created_by_user_id=pricing_id,
                         approved_by_user_id=reviewer_id,
@@ -212,7 +227,7 @@ def seed_synthetic_dataset(
                         rule_version="1.0.0",
                         rule_kind="volumetric",
                         status="approved",
-                        config_json={"divisor_cm3_per_kg": "6000"},
+                        config_json={"divisor_cm3_per_kg": "6000", "require_volume": True},
                         created_by_user_id=pricing_id,
                         approved_by_user_id=reviewer_id,
                     ),

@@ -67,6 +67,13 @@ test("TC-31/TC-35: frontend TSX components avoid clickable divs, untyped buttons
       /\b(?:localStorage|sessionStorage)\.(?:getItem|setItem|removeItem|clear)\b/,
       `${rel}: browser WebStorage access forbidden for session tokens (SEC-01)`,
     );
+    if (content.includes("overflow-x-auto")) {
+      assert.match(
+        content,
+        /tabIndex=\{0\}/,
+        `${rel}: scrollable overflow-x-auto container must include tabIndex={0} for keyboard access (WCAG 2.1.1)`,
+      );
+    }
   }
 });
 
