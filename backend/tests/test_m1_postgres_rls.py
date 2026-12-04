@@ -18,12 +18,16 @@ from app.approvals.models import Approval
 from app.audit.models import AuditEvent
 from app.core.config import Settings
 from app.core.database import build_engine, build_session_factory, set_tenant_rls_context
-from app.documents.models import Document, StoredObject
+from app.customers.models import Customer
+from app.documents.models import Document, DocumentExtraction, StoredObject
+from app.exceptions.models import ExceptionRecord
 from app.inbox.models import Email
 from app.inquiries.models import ExtractionRun, FieldEvidence, Inquiry, InquiryRevision
 from app.organizations.models import InboundAlias, Membership, Organization, User
 from app.quotations.models import Quote, QuoteLine, QuoteRevision
 from app.rates.models import PricingRule, RateRow, RateVersion
+from app.shipments.models import Shipment
+from app.usage.models import TenantQuota, UsageEvent
 from app.workflows.models import Job, OutboxEvent
 from sqlalchemy import select, text
 from sqlalchemy.exc import ProgrammingError
@@ -185,6 +189,12 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert db.scalars(select(QuoteRevision)).all() == []
             assert db.scalars(select(QuoteLine)).all() == []
             assert db.scalars(select(Approval)).all() == []
+            assert db.scalars(select(Customer)).all() == []
+            assert db.scalars(select(Shipment)).all() == []
+            assert db.scalars(select(DocumentExtraction)).all() == []
+            assert db.scalars(select(ExceptionRecord)).all() == []
+            assert db.scalars(select(TenantQuota)).all() == []
+            assert db.scalars(select(UsageEvent)).all() == []
 
         # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
         with app_session_factory() as db:

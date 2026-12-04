@@ -10,6 +10,16 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
 from app.core.config import Settings
 from app.core.errors import AppProblemError
+from app.documents.extraction import (
+    DocumentCompareIn,
+    DocumentCompareOut,
+    DocumentExtractIn,
+    DocumentExtractionOut,
+    DocumentLinkShipmentIn,
+    compare_extracted_documents,
+    extract_and_match_document,
+    link_document_to_shipment,
+)
 from app.documents.schemas import DocumentOut, DocumentRegisterIn, DocumentRegisterOut
 from app.documents.service import (
     complete_quarantined_document,
@@ -97,3 +107,55 @@ def get_document(
 ) -> DocumentOut:
     """Retrieve tenant-scoped document status and scan metadata."""
     return get_document_detail(db, ctx=ctx, document_id=document_id)
+
+
+@router.post("/documents/{document_id}/extract", response_model=DocumentExtractionOut)
+def extract_document_endpoint(
+    document_id: uuid.UUID,
+    payload: DocumentExtractIn,
+    request: Request,
+    ctx: TenantContext = Depends(require_roles("coordinator", "reviewer", "manager")),
+    db: Session = Depends(get_db),
+) -> DocumentExtractionOut:
+    """Extract clean document fields and run deterministic shipment matching (TC-09)."""
+    return extract_and_match_document(
+        db,
+        ctx=ctx,
+        document_id=document_id,
+        payload=payload,
+        correlation_id=getattr(request.state, "trace_id", None),
+    )
+
+
+@router.post("/documents/{document_id}/link-shipment", response_model=DocumentExtractionOut)
+def link_document_shipment_endpoint(
+    document_id: uuid.UUID,
+    payload: DocumentLinkShipmentIn,
+    request: Request,
+    ctx: TenantContext = Depends(require_roles("coordinator", "reviewer", "manager")),
+    db: Session = Depends(get_db),
+) -> DocumentExtractionOut:
+    """Manually confirm linkage between a tenant document and shipment."""
+    return link_document_to_shipment(
+        db,
+        ctx=ctx,
+        document_id=document_id,
+        shipment_id=payload.shipment_id,
+        correlation_id=getattr(request.state, "trace_id", None),
+    )
+
+
+@router.post("/documents/compare", response_model=DocumentCompareOut)
+def compare_documents_endpoint(
+    payload: DocumentCompareIn,
+    request: Request,
+    ctx: TenantContext = Depends(require_roles("coordinator", "reviewer", "manager")),
+    db: Session = Depends(get_db),
+) -> DocumentCompareOut:
+    """Compare semantically matching fields across tenant documents and flag mismatches."""
+    return compare_extracted_documents(
+        db,
+        ctx=ctx,
+        payload=payload,
+        correlation_id=getattr(request.state, "trace_id", None),
+    )

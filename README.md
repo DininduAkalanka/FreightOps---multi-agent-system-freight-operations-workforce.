@@ -273,8 +273,8 @@ pnpm run build
 | **M2 — Smart Logistics Inbox** | Signed email webhooks, dedupe, quarantine storage, MIME/malware/PDF scan, outbox & job leases | **Complete & CI Verified** |
 | **M3 — AI Intelligence** | Email classification, grounded RFQ extraction with source evidence, correction & confirm UI | **Complete & CI Verified** |
 | **M4 — Quotation Engine** | Approved rate CSV import/publish, deterministic `Decimal` pricing, golden fixture (`1300.00 USD`) | **Complete & CI Verified** |
-| **M5 — Approval Workflows** | Distinct reviewer + MFA approval, immutable payload hash binding, P0 manual export gate | **Implemented & Locally Verified** |
-| **M6 — Operational Workspace** | Customers, manual shipments, exceptions, usage metering, analytics | Planned |
+| **M5 — Approval Workflows** | Distinct reviewer + MFA approval, immutable payload hash binding, P0 manual export gate | **Complete & CI Verified** |
+| **M6 — Operational Workspace** | Doc match/compare, exceptions history, customers, manual shipments, AI quotas & analytics | **Implemented & Locally Verified** |
 | **M7 — Production Hardening** | Privacy export/deletion, load/accessibility/DR restore verification, `G1`/`G2` gates | Planned |
 
 All pull requests and pushes execute four CI gates in [.github/workflows/ci.yml](.github/workflows/ci.yml): **Repository Hygiene & Secret Guard**, **Backend Lint/Typecheck/SAST/Tests**, **PostgreSQL 16 Non-Owner RLS Integration**, and **Frontend Lint/Typecheck/Build**.

@@ -1,1 +1,1 @@
-"""Manual shipment lifecycle and optimistic concurrency management (M6)."""
+"""Manual shipment lifecycle management without external booking in P0 (M6)."""
