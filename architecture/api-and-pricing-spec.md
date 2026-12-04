@@ -1,0 +1,44 @@
+# REST API Contract & Deterministic Pricing Specification
+
+**Machine-Readable Contract:** [`specs/openapi.generated.json`](../specs/openapi.generated.json) (**59 verified paths**, diff-checked on every test run via `test_tc34_openapi_contract_matches_generated_snapshot`).
+
+---
+
+## 1. API Design & Concurrency Conventions
+
+- **Base Path & Auth:** `/api/v1` with bearer OIDC verification and `X-Tenant-ID` validated strictly against active database memberships (`403`/`404` on mismatch—never trusts unverified headers).
+- **RFC 9457 Problem Details (`core/errors.py`):** Structured `application/problem+json` error payloads include `type`, `title`, `status`, `code`, `detail`, `trace_id`, and safe `errors[]` without leaking internal paths, secrets, or cross-tenant existence.
+- **Idempotency (`core/idempotency.py`):** `POST` mutations accept `Idempotency-Key` bound to `(tenant_id, actor, route, SHA-256 request_hash)`, returning cached identical responses on replay or `409 Conflict` when reused with a different payload.
+- **Optimistic Concurrency:** Mutable workflows (`inquiries`, `quotes`, `shipments`) require `If-Match` / `expected_version` (`409` on stale concurrent update).
+- **Opaque Signed Cursor Pagination (`core/pagination.py`):** Bounds page sizes and binds pagination cursors with HMAC-SHA256 signatures pinned to active filter parameters.
+
+---
+
+## 2. Deterministic `Decimal` Pricing Engine (`quotations/pricing.py`)
+
+Financial math **never runs inside an LLM**. Every quote revision computes deterministically using Python `Decimal` (`ROUND_HALF_UP`):
+
+1. **Confirmed Inputs Only:** Requires a `confirmed` inquiry revision (mode, service, origin/destination, units, ready timestamp). Missing required dimensions/volume or unsupported units return `422` reason codes and remain available for factual clarification drafts—never guessed defaults.
+2. **Approved Rate Governance (`rates/importer.py`):**
+   - Pricing officers import tariff CSVs (`rate_ref`, `carrier_ref`, `mode`, route codes, `min_qty`/`max_qty`, `currency`, `unit_amount`, `minimum_charge`, effective window).
+   - Importer atomically rejects spreadsheet formulas (`=`, `+`, `-`, `@`), unknown currencies/units, negative amounts, and overlapping same-priority bands.
+   - Publishing a draft rate version requires a **distinct reviewer** (`403 SELF_APPROVAL_FORBIDDEN` on creator self-publish).
+3. **Golden Verification Walkthrough (`test_tc13_golden_1300_usd_air_pricing_fixture` & Live E2E):**
+   - **Input:** Confirmed Air RFQ `FRA -> ORD`, `STANDARD`, gross weight `350 kg`, volume `1.5 m³`, volumetric divisor `6000 cm³/kg`.
+   - **Chargeable Weight:** $\max(350,\; \frac{1.5 \times 1{,}000{,}000}{6000}) = \max(350, 250) = 350\text{ kg}$.
+   - **Line Items (`Decimal` quantized):**
+     - Line freight (`350 kg × 3.00 USD/kg`, min `100.00`): **`1050.00 USD`**
+     - Handling fee: **`100.00 USD`**
+     - Fixed fuel surcharge: **`50.00 USD`**
+     - Markup: **`100.00 USD`**
+     - Tax (fixture configured `0`): **`0.00 USD`**
+   - **Reproducible Quote Total:** **`1300.00 USD`**, persisted with immutable rate row snapshot and SHA-256 `payload_hash`.
+
+---
+
+## 3. Dual-Control Approval & P0 Export Boundary (`approvals/service.py`)
+
+- **Creator vs. Reviewer Separation:** Submitting a quote locks `payload_hash` and `expires_at`. Approving or rejecting requires MFA and a **different active tenant member** (`403` if creator attempts self-approval; `403` if reviewer membership is revoked before export).
+- **Automatic Stale Invalidation:** Editing inquiry inputs or recalculating a quote supersedes pending approvals cleanly (`superseded`).
+- **Pre-Approval & Expiry Enforcement:** Attempting `GET /api/v1/quotes/{id}/export` on an unapproved or expired revision fails cleanly (`422`).
+- **Explicit P0 Outbound Block:** `POST /api/v1/quotes/{id}/send` is registered solely as a fail-closed guard returning `403 FEATURE_DISABLED_IN_P0`.

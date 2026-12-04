@@ -13,7 +13,7 @@
 [![OpenAPI 3.1](https://img.shields.io/badge/API-OpenAPI%203.1-6BA539?logo=openapiinitiative&logoColor=white)](specs/openapi.generated.json)
 [![Security Policy](https://img.shields.io/badge/Security-Non--Owner%20RLS%20%2B%20HITL-6E40C9)](SECURITY.md)
 
-[What It Is](#what-is-freightops-ai) · [Problems Solved](#problems-solved--how-it-works) · [Who Uses It](#who-needs-freightops-ai) · [Why FreightOps AI](#why-use-freightops-ai) · [Architecture & Diagrams](#system-architecture) · [Database Model](#database-architecture) · [Security](#security--ai-safety-guarantees) · [Quick Start](#getting-started) · [CI & Verification](#verification--ci-gates)
+[What It Is](#what-is-freightops-ai) · [Problems Solved](#problems-solved--how-it-works) · [Who Uses It](#who-needs-freightops-ai) · [Why FreightOps AI](#why-use-freightops-ai) · [Architecture & Diagrams](#system-architecture) · [Database Model](#database-architecture) · [Security](#security--ai-safety-guarantees) · [Quick Start](#getting-started) · [Engineering Docs](#engineering--architecture-documentation) · [CI & Verification](#verification--ci-gates)
 
 </div>
 
@@ -198,6 +198,12 @@ See [SECURITY.md](SECURITY.md) for full security architecture details and respon
 ├── .env.example                    # Synthetic environment template (never commit .env)
 ├── compose.yaml                    # Multi-container stack (PG16, Redis, MinIO, API, Worker, Web)
 ├── SECURITY.md                     # Security architecture summary & vulnerability reporting policy
+├── architecture/                   # Technical architecture, RLS, AI trust, API & QA specs
+│   ├── system-architecture.md      # Modular monolith SAD, context view & ADR summary
+│   ├── database-and-rls.md         # Multi-tenant PostgreSQL 16 FORCE RLS & tombstone design
+│   ├── ai-safety-and-evals.md      # Prompt-injection defenses, span verification & eval harness
+│   ├── api-and-pricing-spec.md     # RFC 9457 REST conventions & Decimal golden fixture
+│   └── quality-and-testing.md      # CI gates, Playwright E2E, SAST & defect root-cause summary
 ├── specs/
 │   ├── openapi.generated.json      # Canonical OpenAPI 3.1 schema snapshot (59 paths)
 │   └── sbom.cdx.json               # Deterministic CycloneDX 1.5 SBOM (33 components)
@@ -307,3 +313,16 @@ Every pull request and push executes five automated CI gates in [.github/workflo
 3. **PostgreSQL 16 Non-Owner RLS Integration** — verifies cross-tenant isolation, append-only audit grants, and webhook alias policies under non-owner role `freightops_app`.
 4. **Frontend Lint, Typecheck, Build & A11y Checks** — TypeScript, ESLint, Next.js standalone production build, and DOM/CSP checks (plus local live Playwright + `@axe-core/playwright` cross-role E2E).
 5. **Container Build & SBOM Supply Chain** — Compose configuration validation, CycloneDX 1.5 SBOM verification (`specs/sbom.cdx.json`), and multi-stage Docker builds (`api`, `worker`, `web`).
+
+---
+
+## Engineering & Architecture Documentation
+
+| Area | Technical Document | Highlights Covered |
+|---|---|---|
+| **System Architecture** | [architecture/system-architecture.md](architecture/system-architecture.md) | Modular monolith boundaries, outbox/worker topology, trust boundaries & `ADR-001`–`ADR-012` |
+| **Database & Tenancy** | [architecture/database-and-rls.md](architecture/database-and-rls.md) | PostgreSQL 16 `FORCE RLS`, `freightops_app` `NOBYPASSRLS`, composite keys & deletion tombstones |
+| **AI Trust & Evals** | [architecture/ai-safety-and-evals.md](architecture/ai-safety-and-evals.md) | Zero-tool extraction, char-span verifier, kill-switch degradation & CI eval thresholds |
+| **API & Pricing Spec** | [architecture/api-and-pricing-spec.md](architecture/api-and-pricing-spec.md) | RFC 9457 errors, idempotency, `Decimal` `ROUND_HALF_UP` pricing & dual-control approvals |
+| **Quality & E2E Evidence** | [architecture/quality-and-testing.md](architecture/quality-and-testing.md) | Multi-layer test matrix, Playwright/`axe-core` role journeys & live-stack defect root causes |
+| **Contracts & Policy** | [specs/openapi.generated.json](specs/openapi.generated.json) · [specs/sbom.cdx.json](specs/sbom.cdx.json) · [SECURITY.md](SECURITY.md) | Canonical 59-path OpenAPI 3.1 schema, CycloneDX 1.5 SBOM & disclosure policy |
