@@ -245,6 +245,9 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   async function handleQuickDemoSignIn(persona: (typeof MOCK_DEMO_PERSONAS)[number]) {
     setLoading(true);
     setErrorMessage(null);
+    setMe(null);
+    setSelectedTenantId("");
+    resetTenantCollections();
     try {
       const issued = await issueMockToken({
         subject: persona.subject,

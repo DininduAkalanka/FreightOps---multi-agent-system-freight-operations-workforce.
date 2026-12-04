@@ -52,10 +52,10 @@
     },
     {
       "name": "eslint-config-next",
-      "purl": "pkg:npm/eslint-config-next@15.3.1",
+      "purl": "pkg:npm/eslint-config-next@15.5.29",
       "scope": "optional",
       "type": "library",
-      "version": "15.3.1"
+      "version": "15.5.29"
     },
     {
       "name": "eslint",
@@ -66,10 +66,10 @@
     },
     {
       "name": "next",
-      "purl": "pkg:npm/next@15.3.1",
+      "purl": "pkg:npm/next@15.5.29",
       "scope": "required",
       "type": "library",
-      "version": "15.3.1"
+      "version": "15.5.29"
     },
     {
       "name": "react-dom",
