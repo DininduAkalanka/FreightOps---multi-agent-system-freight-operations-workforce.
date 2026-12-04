@@ -1,0 +1,225 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "name": "@eslint/eslintrc",
+      "purl": "pkg:npm/%40eslint/eslintrc@3.3.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "3.3.1"
+    },
+    {
+      "name": "@tailwindcss/postcss",
+      "purl": "pkg:npm/%40tailwindcss/postcss@4.1.4",
+      "scope": "optional",
+      "type": "library",
+      "version": "4.1.4"
+    },
+    {
+      "name": "@types/node",
+      "purl": "pkg:npm/%40types/node@22.15.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "22.15.2"
+    },
+    {
+      "name": "@types/react-dom",
+      "purl": "pkg:npm/%40types/react-dom@19.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "19.1.2"
+    },
+    {
+      "name": "@types/react",
+      "purl": "pkg:npm/%40types/react@19.1.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "19.1.2"
+    },
+    {
+      "name": "eslint-config-next",
+      "purl": "pkg:npm/eslint-config-next@15.3.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "15.3.1"
+    },
+    {
+      "name": "eslint",
+      "purl": "pkg:npm/eslint@9.25.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "9.25.1"
+    },
+    {
+      "name": "next",
+      "purl": "pkg:npm/next@15.3.1",
+      "scope": "required",
+      "type": "library",
+      "version": "15.3.1"
+    },
+    {
+      "name": "react-dom",
+      "purl": "pkg:npm/react-dom@19.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "19.1.0"
+    },
+    {
+      "name": "react",
+      "purl": "pkg:npm/react@19.1.0",
+      "scope": "required",
+      "type": "library",
+      "version": "19.1.0"
+    },
+    {
+      "name": "tailwindcss",
+      "purl": "pkg:npm/tailwindcss@4.1.4",
+      "scope": "optional",
+      "type": "library",
+      "version": "4.1.4"
+    },
+    {
+      "name": "typescript",
+      "purl": "pkg:npm/typescript@5.8.3",
+      "scope": "optional",
+      "type": "library",
+      "version": "5.8.3"
+    },
+    {
+      "name": "alembic",
+      "purl": "pkg:pypi/alembic@1.20.1",
+      "scope": "required",
+      "type": "library",
+      "version": "1.20.1"
+    },
+    {
+      "name": "bandit",
+      "purl": "pkg:pypi/bandit@1.9.4",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.9.4"
+    },
+    {
+      "name": "celery",
+      "purl": "pkg:pypi/celery@5.7.0",
+      "scope": "required",
+      "type": "library",
+      "version": "5.7.0"
+    },
+    {
+      "name": "fastapi",
+      "purl": "pkg:pypi/fastapi@0.165.1",
+      "scope": "required",
+      "type": "library",
+      "version": "0.165.1"
+    },
+    {
+      "name": "httpx",
+      "purl": "pkg:pypi/httpx@0.29.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.29.0"
+    },
+    {
+      "name": "mypy",
+      "purl": "pkg:pypi/mypy@2.4.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "2.4.1"
+    },
+    {
+      "name": "pip-audit",
+      "purl": "pkg:pypi/pip-audit@2.10.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "2.10.1"
+    },
+    {
+      "name": "psycopg",
+      "purl": "pkg:pypi/psycopg@3.3.9",
+      "scope": "required",
+      "type": "library",
+      "version": "3.3.9"
+    },
+    {
+      "name": "pydantic-settings",
+      "purl": "pkg:pypi/pydantic-settings@2.16.4",
+      "scope": "required",
+      "type": "library",
+      "version": "2.16.4"
+    },
+    {
+      "name": "pydantic",
+      "purl": "pkg:pypi/pydantic@2.14.4",
+      "scope": "required",
+      "type": "library",
+      "version": "2.14.4"
+    },
+    {
+      "name": "pytest-asyncio",
+      "purl": "pkg:pypi/pytest-asyncio@1.5.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.5.0"
+    },
+    {
+      "name": "pytest-cov",
+      "purl": "pkg:pypi/pytest-cov@7.1.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "7.1.0"
+    },
+    {
+      "name": "pytest",
+      "purl": "pkg:pypi/pytest@9.2.0",
+      "scope": "optional",
+      "type": "library",
+      "version": "9.2.0"
+    },
+    {
+      "name": "python-multipart",
+      "purl": "pkg:pypi/python-multipart@0.0.34",
+      "scope": "required",
+      "type": "library",
+      "version": "0.0.34"
+    },
+    {
+      "name": "redis",
+      "purl": "pkg:pypi/redis@8.2.0",
+      "scope": "required",
+      "type": "library",
+      "version": "8.2.0"
+    },
+    {
+      "name": "ruff",
+      "purl": "pkg:pypi/ruff@0.17.6",
+      "scope": "optional",
+      "type": "library",
+      "version": "0.17.6"
+    },
+    {
+      "name": "sqlalchemy",
+      "purl": "pkg:pypi/sqlalchemy@2.1.9",
+      "scope": "required",
+      "type": "library",
+      "version": "2.1.9"
+    },
+    {
+      "name": "uvicorn",
+      "purl": "pkg:pypi/uvicorn@0.55.0",
+      "scope": "required",
+      "type": "library",
+      "version": "0.55.0"
+    }
+  ],
+  "metadata": {
+    "component": {
+      "description": "Multi-tenant FreightOps AI P0 synthetic MVP platform",
+      "name": "freightops-ai",
+      "type": "application",
+      "version": "0.1.0"
+    }
+  },
+  "specVersion": "1.5",
+  "version": 1
+}
