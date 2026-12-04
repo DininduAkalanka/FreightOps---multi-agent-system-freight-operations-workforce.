@@ -17,11 +17,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import quote_plus
 
 from pydantic import SecretStr
 from sqlalchemy import select, text
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import Engine, make_url
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _BACKEND_DIR = _REPO_ROOT / "backend"
@@ -94,6 +94,7 @@ def _run_pg_cli(
 
     native_bin = shutil.which(tool_name)
     use_docker = docker_pg_image is not None or native_bin is None
+    cmd: list[str]
     if use_docker:
         img = docker_pg_image or "pgvector/pgvector:pg16"
         if img not in _ALLOWED_PG_DOCKER_IMAGES:
@@ -168,8 +169,7 @@ def run_pg16_restore_drill(
     validate_synthetic_pg_drill_urls(migration_url=migration_url, app_url=app_url)
     started = time.perf_counter()
 
-    source_parsed = urlparse(migration_url.replace("postgresql+psycopg://", "postgresql://"))
-    source_db = source_parsed.path.lstrip("/") or "freightops_ci"
+    source_db = make_url(migration_url).database or "freightops_ci"
     target_db = f"freightops_dr_verify_{secrets.token_hex(4)}"
     if target_db == source_db:
         raise RuntimeError("Isolated DR target database must differ from source database")
@@ -199,8 +199,8 @@ def run_pg16_restore_drill(
     t_hash = hashlib.sha256(f"{tenant_id}:emails:{erased_email_id}".encode()).hexdigest()
     erased_marker = "[REDACTED_BY_DELETION_TOMBSTONE]"
 
-    target_owner_engine = None
-    target_app_engine = None
+    target_owner_engine: Engine | None = None
+    target_app_engine: Engine | None = None
     try:
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
@@ -293,21 +293,24 @@ def run_pg16_restore_drill(
             dump_sha256 = hashlib.sha256(dump_file.read_bytes()).hexdigest()
 
             # 3. Record post-backup PII deletion + immutable DeletionTombstone in source DB.
+            tombstone_applied_at = datetime.now(UTC)
             with build_session_factory(src_owner_engine)() as db:
                 set_tenant_rls_context(db, tenant_id)
                 db.add(
                     DeletionRequest(
                         tenant_id=tenant_id,
                         id=del_req_id,
-                        requested_by_user_id=admin_id,
-                        status="executed",
+                        subject_type="email",
+                        subject_id=erased_email_id,
+                        legal_basis="gdpr_erasure_request",
                         legal_hold=False,
-                        target_summary={"emails": 1},
-                        executed_at=datetime.now(UTC),
+                        status="executed",
+                        requested_by_user_id=admin_id,
+                        approved_by_user_id=admin_id,
+                        executed_at=tombstone_applied_at,
                     )
                 )
                 db.flush()
-                tombstone_created_at = datetime.now(UTC)
                 db.add(
                     DeletionTombstone(
                         tenant_id=tenant_id,
@@ -316,7 +319,7 @@ def run_pg16_restore_drill(
                         target_table="emails",
                         target_id=erased_email_id,
                         tombstone_hash=t_hash,
-                        created_at=tombstone_created_at,
+                        applied_at=tombstone_applied_at,
                     )
                 )
                 primary_email = db.scalar(
@@ -383,11 +386,14 @@ def run_pg16_restore_drill(
                     DeletionRequest(
                         tenant_id=tenant_id,
                         id=del_req_id,
-                        requested_by_user_id=admin_id,
-                        status="executed",
+                        subject_type="email",
+                        subject_id=erased_email_id,
+                        legal_basis="gdpr_erasure_request",
                         legal_hold=False,
-                        target_summary={"emails": 1},
-                        executed_at=datetime.now(UTC),
+                        status="executed",
+                        requested_by_user_id=admin_id,
+                        approved_by_user_id=admin_id,
+                        executed_at=tombstone_applied_at,
                     )
                 )
                 owner_db.flush()
@@ -399,7 +405,7 @@ def run_pg16_restore_drill(
                         target_table="emails",
                         target_id=erased_email_id,
                         tombstone_hash=t_hash,
-                        created_at=tombstone_created_at,
+                        applied_at=tombstone_applied_at,
                     )
                 )
                 owner_db.commit()
