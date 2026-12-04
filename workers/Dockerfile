@@ -3,11 +3,15 @@ FROM python:3.12-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    PYTHONPATH=/app/backend:/app
+    PYTHONPATH=/app/backend:/app \
+    QUARANTINE_STORAGE_DIR=/var/lib/freightops/quarantine
 
 WORKDIR /app
 
-RUN groupadd --system worker && useradd --system --gid worker --create-home worker
+RUN groupadd --system --gid 10001 worker \
+    && useradd --system --uid 10001 --gid worker --create-home worker \
+    && mkdir -p /var/lib/freightops/quarantine \
+    && chown -R worker:worker /var/lib/freightops
 
 COPY backend/requirements.txt /app/requirements.txt
 RUN pip install --upgrade pip==25.0.1 && pip install -r /app/requirements.txt

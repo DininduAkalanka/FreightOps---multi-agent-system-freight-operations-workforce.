@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
 from app.core.config import Settings
-from app.core.database import set_tenant_rls_context
+from app.core.database import set_inbound_alias_lookup_rls_context, set_tenant_rls_context
 from app.core.errors import AppProblemError
 from app.core.logging import trace_id_ctx
 from app.documents.models import Document, StoredObject
@@ -111,6 +111,12 @@ def ingest_signed_webhook_email(
         )
 
     normalized_alias = payload.recipient_alias.strip().lower()
+    set_inbound_alias_lookup_rls_context(
+        db,
+        alias_address=normalized_alias,
+        provider=provider,
+        account_id=payload.account_id,
+    )
     alias = db.scalar(
         select(InboundAlias).where(
             InboundAlias.alias_address == normalized_alias,

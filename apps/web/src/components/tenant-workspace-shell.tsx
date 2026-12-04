@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
 import { OpsWorkspacePanel } from "@/components/ops-workspace-panel";
 import { PrivacyGovernancePanel } from "@/components/privacy-governance-panel";
@@ -22,7 +22,9 @@ import {
   fetchQuotes,
   fetchRateVersions,
   fetchShipments,
+  fetchSystemCapabilities,
   fetchUsageSummary,
+  issueMockToken,
   triggerEmailExtraction,
   type ApprovalOut,
   type CustomerOut,
@@ -39,12 +41,64 @@ import {
   type QuoteSummaryOut,
   type RateVersionSummaryOut,
   type ShipmentOut,
+  type SystemCapabilities,
   type UsageSummaryOut,
 } from "@/lib/api-client";
 
-export function TenantContextPanel() {
+export type WorkspaceTabId =
+  | "overview"
+  | "inbox"
+  | "inquiries"
+  | "quotations"
+  | "review"
+  | "operations"
+  | "analytics"
+  | "settings";
+
+const MOCK_DEMO_PERSONAS = [
+  {
+    label: "Demo Coordinator",
+    subject: "demo-coord",
+    email: "coord@acme.example.invalid",
+    display_name: "Acme Coordinator",
+    mfa_verified: true,
+    defaultTab: "inbox" as WorkspaceTabId,
+  },
+  {
+    label: "Demo Pricing Officer",
+    subject: "demo-pricing",
+    email: "pricing@acme.example.invalid",
+    display_name: "Acme Pricing",
+    mfa_verified: true,
+    defaultTab: "quotations" as WorkspaceTabId,
+  },
+  {
+    label: "Demo Reviewer (MFA)",
+    subject: "demo-reviewer",
+    email: "reviewer@acme.example.invalid",
+    display_name: "Acme Reviewer",
+    mfa_verified: true,
+    defaultTab: "review" as WorkspaceTabId,
+  },
+  {
+    label: "Demo Admin (MFA)",
+    subject: "demo-admin",
+    email: "admin@acme.example.invalid",
+    display_name: "Acme Tenant Admin",
+    mfa_verified: true,
+    defaultTab: "settings" as WorkspaceTabId,
+  },
+] as const;
+
+interface TenantContextPanelProps {
+  overviewContent?: ReactNode;
+}
+
+export function TenantContextPanel({ overviewContent }: TenantContextPanelProps) {
   // Keep mock token purely in React memory (never persisted to localStorage per SEC-01/web baseline).
   const [tokenInput, setTokenInput] = useState("");
+  const [activeTab, setActiveTab] = useState<WorkspaceTabId>("overview");
+  const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
   const [me, setMe] = useState<MeResponse | null>(null);
   const [selectedTenantId, setSelectedTenantId] = useState<string>("");
   const [aliases, setAliases] = useState<InboundAliasOut[]>([]);
@@ -65,6 +119,34 @@ export function TenantContextPanel() {
   const [activeRole, setActiveRole] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchSystemCapabilities(controller.signal)
+      .then((caps) => setCapabilities(caps))
+      .catch(() => {
+        // Ignore probe failures during static SSR or offline inspection.
+      });
+    return () => controller.abort();
+  }, []);
+
+  function resetTenantCollections() {
+    setAliases([]);
+    setEmails([]);
+    setSelectedEmail(null);
+    setInquiries([]);
+    setSelectedInquiry(null);
+    setRateVersions([]);
+    setQuotes([]);
+    setApprovals([]);
+    setCustomers([]);
+    setShipments([]);
+    setExceptions([]);
+    setUsageSummary(null);
+    setMetricsSummary(null);
+    setPrivacyExports([]);
+    setDeletionRequests([]);
+  }
 
   async function loadTenantData(token: string, tenantId: string, role: string) {
     setActiveRole(role);
@@ -128,38 +210,30 @@ export function TenantContextPanel() {
     }
   }
 
-  async function handleLoadSession() {
-    if (!tokenInput.trim()) {
-      setErrorMessage("Paste a local synthetic mock-OIDC token to inspect memberships.");
+  async function signInWithToken(rawToken: string, targetTab?: WorkspaceTabId) {
+    const cleanToken = rawToken.trim();
+    if (!cleanToken) {
+      setErrorMessage("Paste a local synthetic mock-OIDC token or select a Demo Persona.");
       return;
     }
     setLoading(true);
     setErrorMessage(null);
-    // Clear prior tenant state whenever session reloads (use-cases-and-ux.md).
+    setMe(null);
     setSelectedTenantId("");
-    setAliases([]);
-    setEmails([]);
-    setSelectedEmail(null);
-    setInquiries([]);
-    setSelectedInquiry(null);
-    setRateVersions([]);
-    setQuotes([]);
-    setApprovals([]);
-    setCustomers([]);
-    setShipments([]);
-    setExceptions([]);
-    setUsageSummary(null);
-    setMetricsSummary(null);
-    setPrivacyExports([]);
-    setDeletionRequests([]);
+    resetTenantCollections();
     try {
-      const profile = await fetchMe(tokenInput.trim());
-      setMe(profile);
+      const profile = await fetchMe(cleanToken);
       const first = profile.memberships[0];
       if (first) {
+        await loadTenantData(cleanToken, first.tenant_id, first.role);
         setSelectedTenantId(first.tenant_id);
-        await loadTenantData(tokenInput.trim(), first.tenant_id, first.role);
+        if (targetTab) {
+          setActiveTab(targetTab);
+        } else if (activeTab === "overview") {
+          setActiveTab(first.role === "tenant_admin" ? "settings" : "inbox");
+        }
       }
+      setMe(profile);
     } catch (err) {
       setMe(null);
       setErrorMessage(err instanceof Error ? err.message : "Failed to load session");
@@ -168,24 +242,27 @@ export function TenantContextPanel() {
     }
   }
 
+  async function handleQuickDemoSignIn(persona: (typeof MOCK_DEMO_PERSONAS)[number]) {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const issued = await issueMockToken({
+        subject: persona.subject,
+        email: persona.email,
+        display_name: persona.display_name,
+        mfa_verified: persona.mfa_verified,
+      });
+      setTokenInput(issued.access_token);
+      await signInWithToken(issued.access_token, persona.defaultTab);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to issue synthetic mock token");
+      setLoading(false);
+    }
+  }
+
   async function handleSwitchTenant(newTenantId: string) {
-    // Never reuse prior tenant query cache when switching active tenant.
     setSelectedTenantId(newTenantId);
-    setAliases([]);
-    setEmails([]);
-    setSelectedEmail(null);
-    setInquiries([]);
-    setSelectedInquiry(null);
-    setRateVersions([]);
-    setQuotes([]);
-    setApprovals([]);
-    setCustomers([]);
-    setShipments([]);
-    setExceptions([]);
-    setUsageSummary(null);
-    setMetricsSummary(null);
-    setPrivacyExports([]);
-    setDeletionRequests([]);
+    resetTenantCollections();
     setErrorMessage(null);
     if (!newTenantId || !tokenInput.trim() || !me) return;
     const membership = me.memberships.find((m) => m.tenant_id === newTenantId);
@@ -218,6 +295,7 @@ export function TenantContextPanel() {
       setSelectedInquiry(extracted);
       const inquiryPage = await fetchInquiries(tokenInput.trim(), selectedTenantId);
       setInquiries(inquiryPage.items);
+      setActiveTab("inquiries");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to extract inquiry");
     }
@@ -254,259 +332,386 @@ export function TenantContextPanel() {
     );
   }
 
+  const navItems: Array<{ id: WorkspaceTabId; label: string; count?: number }> = [
+    { id: "overview", label: "Overview" },
+    { id: "inbox", label: "Inbox", count: me ? emails.length : undefined },
+    { id: "inquiries", label: "Inquiries", count: me ? inquiries.length : undefined },
+    { id: "quotations", label: "Quotations & Rates", count: me ? quotes.length : undefined },
+    { id: "review", label: "Review Queue", count: me ? approvals.length : undefined },
+    {
+      id: "operations",
+      label: "Shipments & Exceptions",
+      count: me ? shipments.length + exceptions.length : undefined,
+    },
+    { id: "analytics", label: "Analytics & Quota" },
+    {
+      id: "settings",
+      label: "Settings & Privacy",
+      count: me ? aliases.length + privacyExports.length : undefined,
+    },
+  ];
+
+  const isMockMode = capabilities === null || capabilities.adapters.oidc === "mock";
+
   return (
-    <div className="space-y-6">
-      <section
-        aria-labelledby="tenant-session-heading"
-        className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs"
+    <div className="flex min-h-screen flex-col md:flex-row">
+      <aside
+        aria-label="Primary workspace navigation"
+        className="w-full shrink-0 border-b border-slate-200 bg-slate-900 text-slate-100 md:w-64 md:border-b-0 md:border-r"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="tenant-session-heading" className="text-base font-semibold text-slate-900">
-            Workspace Session &amp; Tenant Switcher (Mock OIDC · M1/M2)
-          </h2>
-          <span className="rounded border border-slate-300 bg-slate-50 px-2.5 py-0.5 text-xs text-slate-700">
-            In-memory token only
-          </span>
+        <div className="border-b border-slate-800 px-5 py-4">
+          <p className="text-base font-semibold tracking-tight">FreightOps AI</p>
+          <p className="mt-0.5 text-xs text-slate-300">P0 Synthetic Baseline · M0–M7</p>
         </div>
+        <nav className="p-3">
+          <ul className="space-y-1">
+            {navItems.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    disabled={loading}
+                    onClick={() => setActiveTab(item.id)}
+                    className={`flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm transition disabled:opacity-60 ${
+                      active
+                        ? "bg-slate-800 font-semibold text-white"
+                        : "text-slate-200 hover:bg-slate-800/60"
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {item.count !== undefined ? (
+                      <span className="rounded bg-slate-700 px-2 py-0.5 text-xs text-slate-100">
+                        {item.count}
+                      </span>
+                    ) : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      </aside>
 
-        <div className="mt-3 flex flex-col gap-3 sm:flex-row">
-          <label htmlFor="mock-token-input" className="sr-only">
-            Mock OIDC Bearer Token
-          </label>
-          <input
-            id="mock-token-input"
-            type="password"
-            value={tokenInput}
-            onChange={(e) => setTokenInput(e.target.value)}
-            placeholder="Paste synthetic bearer token from POST /api/v1/auth/mock-token"
-            className="flex-1 rounded border border-slate-300 px-3 py-2 text-sm text-slate-900"
-          />
-          <button
-            type="button"
-            onClick={handleLoadSession}
-            disabled={loading}
-            className="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            {loading ? "Loading..." : "Verify Session"}
-          </button>
-        </div>
-
-        {errorMessage ? (
-          <p role="alert" className="mt-3 text-sm font-medium text-red-700">
-            {errorMessage}
-          </p>
-        ) : null}
-
-        {me ? (
-          <div className="mt-4 space-y-3 border-t border-slate-100 pt-4 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-slate-700">
-                Signed in as <span className="font-semibold text-slate-900">{me.display_name}</span>{" "}
-                ({me.email}) · MFA: {me.mfa_verified ? "Verified" : "Not verified"}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="border-b border-slate-200 bg-white px-6 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-xl font-semibold text-slate-900">
+                FreightOps AI — Operations Workspace
+              </h1>
+              <p className="text-sm text-slate-600">
+                P0 synthetic workspace (M0–M7) — mock OIDC + MFA auth, tenant RLS context, grounded
+                extraction, Decimal pricing, dual-control approvals &amp; privacy governance.
               </p>
-              <div>
-                <label htmlFor="tenant-switcher" className="mr-2 font-medium text-slate-700">
-                  Active Tenant:
-                </label>
-                <select
-                  id="tenant-switcher"
-                  value={selectedTenantId}
-                  onChange={(e) => handleSwitchTenant(e.target.value)}
-                  className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
-                >
-                  {me.memberships.length === 0 ? (
-                    <option value="">No active memberships</option>
-                  ) : (
-                    me.memberships.map((m) => (
-                      <option key={m.membership_id} value={m.tenant_id}>
-                        {m.organization_name} ({m.role})
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
+            </div>
+            <span className="inline-flex shrink-0 items-center rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
+              Mode: {capabilities?.adapters.oidc ?? "mock"} /{" "}
+              {capabilities?.adapters.model_gateway ?? "mock"}
+            </span>
+          </div>
+        </header>
+
+        <main id="main-content" className="min-w-0 flex-1 space-y-6 p-6">
+          <section
+            aria-labelledby="tenant-session-heading"
+            className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="tenant-session-heading" className="text-base font-semibold text-slate-900">
+                Workspace Session &amp; Tenant Switcher
+              </h2>
+              <span className="rounded border border-slate-300 bg-slate-50 px-2.5 py-0.5 text-xs text-slate-700">
+                In-memory session token only
+              </span>
             </div>
 
-            <div>
-              <p className="font-medium text-slate-800">Verified Inbound Aliases ({aliases.length})</p>
-              {aliases.length === 0 ? (
-                <p className="mt-1 text-slate-600">No inbound aliases configured for this tenant.</p>
+            {isMockMode ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-slate-700">
+                  Quick Local Sign-In (Mock OIDC):
+                </span>
+                {MOCK_DEMO_PERSONAS.map((persona) => (
+                  <button
+                    key={persona.subject}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleQuickDemoSignIn(persona)}
+                    className="rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    {persona.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <label htmlFor="mock-token-input" className="sr-only">
+                Mock OIDC Bearer Token
+              </label>
+              <input
+                id="mock-token-input"
+                type="password"
+                value={tokenInput}
+                onChange={(e) => setTokenInput(e.target.value)}
+                placeholder="Paste bearer token or click a Quick Local Sign-In persona above"
+                className="min-w-0 flex-1 rounded border border-slate-300 px-3 py-2 text-sm text-slate-900"
+              />
+              <button
+                type="button"
+                onClick={() => signInWithToken(tokenInput)}
+                disabled={loading}
+                className="shrink-0 rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {loading ? "Loading..." : "Verify Session"}
+              </button>
+            </div>
+
+            {errorMessage ? (
+              <p role="alert" className="text-sm font-medium text-red-700">
+                {errorMessage}
+              </p>
+            ) : null}
+
+            {me ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-sm">
+                <p className="text-slate-700">
+                  Signed in as <span className="font-semibold text-slate-900">{me.display_name}</span>{" "}
+                  ({me.email}) · Role:{" "}
+                  <span className="font-medium text-slate-900">{activeRole || "member"}</span> ·
+                  MFA: {me.mfa_verified ? "Verified" : "Not verified"}
+                </p>
+                <div>
+                  <label htmlFor="tenant-switcher" className="mr-2 font-medium text-slate-700">
+                    Active Tenant:
+                  </label>
+                  <select
+                    id="tenant-switcher"
+                    value={selectedTenantId}
+                    onChange={(e) => handleSwitchTenant(e.target.value)}
+                    className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+                  >
+                    {me.memberships.length === 0 ? (
+                      <option value="">No active memberships</option>
+                    ) : (
+                      me.memberships.map((m) => (
+                        <option key={m.membership_id} value={m.tenant_id}>
+                          {m.organization_name} ({m.role})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              </div>
+            ) : null}
+          </section>
+
+          {activeTab === "overview" ? overviewContent : null}
+
+          {activeTab !== "overview" && (!me || !selectedTenantId) ? (
+            <section className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+              Sign in with one of the <strong>Quick Local Sign-In</strong> personas above (or paste
+              a mock token) to inspect live <strong>{activeTab}</strong> records for{" "}
+              <em>Acme Freight Synthetic</em>.
+            </section>
+          ) : null}
+
+          {me && selectedTenantId && activeTab === "inbox" ? (
+            <section
+              aria-labelledby="smart-inbox-heading"
+              className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="smart-inbox-heading" className="text-base font-semibold text-slate-900">
+                  Smart Logistics Inbox (Sanitized Plain Text Only · M2)
+                </h2>
+                <span className="text-xs text-slate-600">{emails.length} message(s)</span>
+              </div>
+
+              {emails.length === 0 ? (
+                <p className="mt-2 text-sm text-slate-600">
+                  No ingested emails visible for this role/workspace.
+                </p>
               ) : (
-                <ul className="mt-1 list-disc pl-5 text-slate-700">
-                  {aliases.map((a) => (
-                    <li key={a.id}>
-                      {a.alias_address} ({a.provider})
-                    </li>
-                  ))}
-                </ul>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-slate-700">
+                        <th scope="col" className="py-2 pr-4 font-medium">
+                          Sender
+                        </th>
+                        <th scope="col" className="py-2 pr-4 font-medium">
+                          Subject
+                        </th>
+                        <th scope="col" className="py-2 pr-4 font-medium">
+                          Scan Status
+                        </th>
+                        <th scope="col" className="py-2 font-medium">
+                          Action
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {emails.map((email) => (
+                        <tr key={email.id} className="border-b border-slate-100 last:border-b-0">
+                          <td className="py-2 pr-4 text-slate-800">{email.sender}</td>
+                          <td className="py-2 pr-4 font-medium text-slate-900">{email.subject}</td>
+                          <td className="py-2 pr-4 text-slate-700">{email.scan_state}</td>
+                          <td className="py-2">
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectEmail(email.id)}
+                                className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                              >
+                                Inspect
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleExtractEmail(email.id)}
+                                className="rounded bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                              >
+                                Extract Inquiry
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {selectedEmail ? (
+                <div className="mt-4 rounded border border-slate-200 bg-slate-50 p-4 text-sm">
+                  <p className="font-semibold text-slate-900">{selectedEmail.subject}</p>
+                  <p className="mt-1 text-xs text-slate-600">
+                    From: {selectedEmail.sender} · To: {selectedEmail.recipient_alias}
+                  </p>
+                  <pre className="mt-3 whitespace-pre-wrap font-sans text-slate-800">
+                    {selectedEmail.sanitized_text_preview}
+                  </pre>
+                  <p className="mt-3 text-xs font-medium text-slate-700">
+                    Attachments ({selectedEmail.attachments.length}):{" "}
+                    {selectedEmail.attachments
+                      .map((a) => `${a.filename} [${a.parse_status}]`)
+                      .join(", ") || "None"}
+                  </p>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
+          {me && selectedTenantId && activeTab === "inquiries" ? (
+            <InquiryReviewPanel
+              token={tokenInput.trim()}
+              tenantId={selectedTenantId}
+              inquiries={inquiries}
+              selectedInquiry={selectedInquiry}
+              onSelectInquiry={handleSelectInquiry}
+              onInquiryUpdated={handleInquiryUpdated}
+            />
+          ) : null}
+
+          {me && selectedTenantId && activeTab === "quotations" ? (
+            <QuoteEditorPanel
+              token={tokenInput.trim()}
+              tenantId={selectedTenantId}
+              inquiries={inquiries}
+              rateVersions={rateVersions}
+              quotes={quotes}
+              onDataRefresh={(nextRates, nextQuotes) => {
+                setRateVersions(nextRates);
+                setQuotes(nextQuotes);
+              }}
+              onApprovalsChanged={async () => {
+                const page = await fetchApprovals(tokenInput.trim(), selectedTenantId);
+                setApprovals(page.items);
+              }}
+            />
+          ) : null}
+
+          {me && selectedTenantId && activeTab === "review" ? (
+            <ReviewQueuePanel
+              token={tokenInput.trim()}
+              tenantId={selectedTenantId}
+              approvals={approvals}
+              onDecisionRecorded={async () => {
+                const [appPage, qPage] = await Promise.all([
+                  fetchApprovals(tokenInput.trim(), selectedTenantId),
+                  fetchQuotes(tokenInput.trim(), selectedTenantId),
+                ]);
+                setApprovals(appPage.items);
+                setQuotes(qPage.items);
+              }}
+            />
+          ) : null}
+
+          {me && selectedTenantId && (activeTab === "operations" || activeTab === "analytics") ? (
+            <OpsWorkspacePanel
+              token={tokenInput.trim()}
+              tenantId={selectedTenantId}
+              customers={customers}
+              shipments={shipments}
+              exceptions={exceptions}
+              usage={usageSummary}
+              metrics={metricsSummary}
+              onRefresh={async () => {
+                const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
+                await loadTenantData(
+                  tokenInput.trim(),
+                  selectedTenantId,
+                  membership?.role ?? "coordinator",
+                );
+              }}
+            />
+          ) : null}
+
+          {me && selectedTenantId && activeTab === "settings" ? (
+            <div className="space-y-6">
+              <section
+                aria-labelledby="inbound-aliases-heading"
+                className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs"
+              >
+                <h2 id="inbound-aliases-heading" className="text-base font-semibold text-slate-900">
+                  Verified Inbound Forwarding Aliases ({aliases.length})
+                </h2>
+                {aliases.length === 0 ? (
+                  <p className="mt-2 text-sm text-slate-600">
+                    No inbound aliases configured for this workspace.
+                  </p>
+                ) : (
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+                    {aliases.map((a) => (
+                      <li key={a.id}>
+                        {a.alias_address} ({a.provider})
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {activeRole === "tenant_admin" ? (
+                <PrivacyGovernancePanel
+                  token={tokenInput.trim()}
+                  tenantId={selectedTenantId}
+                  exportsList={privacyExports}
+                  deletionRequests={deletionRequests}
+                  onRefresh={async () => {
+                    await loadTenantData(tokenInput.trim(), selectedTenantId, activeRole);
+                  }}
+                />
+              ) : (
+                <section className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-700 shadow-xs">
+                  Sign in with <strong>Demo Admin (MFA)</strong> (`tenant_admin`) above to manage
+                  privacy exports, deletion legal holds, and tombstone reconciliation.
+                </section>
               )}
             </div>
-          </div>
-        ) : null}
-      </section>
-
-      {me && selectedTenantId ? (
-        <section
-          aria-labelledby="smart-inbox-heading"
-          className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="smart-inbox-heading" className="text-base font-semibold text-slate-900">
-              Smart Logistics Inbox (Sanitized Plain Text Only · M2)
-            </h2>
-            <span className="text-xs text-slate-600">{emails.length} message(s)</span>
-          </div>
-
-          {emails.length === 0 ? (
-            <p className="mt-2 text-sm text-slate-600">
-              No ingested emails visible for this role/workspace.
-            </p>
-          ) : (
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-700">
-                    <th scope="col" className="py-2 pr-4 font-medium">
-                      Sender
-                    </th>
-                    <th scope="col" className="py-2 pr-4 font-medium">
-                      Subject
-                    </th>
-                    <th scope="col" className="py-2 pr-4 font-medium">
-                      Scan Status
-                    </th>
-                    <th scope="col" className="py-2 font-medium">
-                      Action
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {emails.map((email) => (
-                    <tr key={email.id} className="border-b border-slate-100 last:border-b-0">
-                      <td className="py-2 pr-4 text-slate-800">{email.sender}</td>
-                      <td className="py-2 pr-4 font-medium text-slate-900">{email.subject}</td>
-                      <td className="py-2 pr-4 text-slate-700">{email.scan_state}</td>
-                      <td className="py-2">
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleSelectEmail(email.id)}
-                            className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
-                          >
-                            Inspect
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleExtractEmail(email.id)}
-                            className="rounded bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
-                          >
-                            Extract Inquiry
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {selectedEmail ? (
-            <div className="mt-4 rounded border border-slate-200 bg-slate-50 p-4 text-sm">
-              <p className="font-semibold text-slate-900">{selectedEmail.subject}</p>
-              <p className="mt-1 text-xs text-slate-600">
-                From: {selectedEmail.sender} · To: {selectedEmail.recipient_alias}
-              </p>
-              <pre className="mt-3 whitespace-pre-wrap font-sans text-slate-800">
-                {selectedEmail.sanitized_text_preview}
-              </pre>
-              <p className="mt-3 text-xs font-medium text-slate-700">
-                Attachments ({selectedEmail.attachments.length}):{" "}
-                {selectedEmail.attachments
-                  .map((a) => `${a.filename} [${a.parse_status}]`)
-                  .join(", ") || "None"}
-              </p>
-            </div>
           ) : null}
-        </section>
-      ) : null}
-
-      {me && selectedTenantId ? (
-        <InquiryReviewPanel
-          token={tokenInput.trim()}
-          tenantId={selectedTenantId}
-          inquiries={inquiries}
-          selectedInquiry={selectedInquiry}
-          onSelectInquiry={handleSelectInquiry}
-          onInquiryUpdated={handleInquiryUpdated}
-        />
-      ) : null}
-
-      {me && selectedTenantId ? (
-        <QuoteEditorPanel
-          token={tokenInput.trim()}
-          tenantId={selectedTenantId}
-          inquiries={inquiries}
-          rateVersions={rateVersions}
-          quotes={quotes}
-          onDataRefresh={(nextRates, nextQuotes) => {
-            setRateVersions(nextRates);
-            setQuotes(nextQuotes);
-          }}
-          onApprovalsChanged={async () => {
-            const page = await fetchApprovals(tokenInput.trim(), selectedTenantId);
-            setApprovals(page.items);
-          }}
-        />
-      ) : null}
-
-      {me && selectedTenantId ? (
-        <ReviewQueuePanel
-          token={tokenInput.trim()}
-          tenantId={selectedTenantId}
-          approvals={approvals}
-          onDecisionRecorded={async () => {
-            const [appPage, qPage] = await Promise.all([
-              fetchApprovals(tokenInput.trim(), selectedTenantId),
-              fetchQuotes(tokenInput.trim(), selectedTenantId),
-            ]);
-            setApprovals(appPage.items);
-            setQuotes(qPage.items);
-          }}
-        />
-      ) : null}
-
-      {me && selectedTenantId && activeRole === "tenant_admin" ? (
-        <PrivacyGovernancePanel
-          token={tokenInput.trim()}
-          tenantId={selectedTenantId}
-          exportsList={privacyExports}
-          deletionRequests={deletionRequests}
-          onRefresh={async () => {
-            await loadTenantData(tokenInput.trim(), selectedTenantId, activeRole);
-          }}
-        />
-      ) : null}
-
-      {me && selectedTenantId ? (
-        <OpsWorkspacePanel
-          token={tokenInput.trim()}
-          tenantId={selectedTenantId}
-          customers={customers}
-          shipments={shipments}
-          exceptions={exceptions}
-          usage={usageSummary}
-          metrics={metricsSummary}
-          onRefresh={async () => {
-            const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
-            await loadTenantData(
-              tokenInput.trim(),
-              selectedTenantId,
-              membership?.role ?? "coordinator",
-            );
-          }}
-        />
-      ) : null}
+        </main>
+      </div>
     </div>
   );
 }

@@ -444,6 +444,36 @@ export async function fetchSystemCapabilities(
   return (await response.json()) as SystemCapabilities;
 }
 
+export async function issueMockToken(input: {
+  subject: string;
+  email: string;
+  display_name: string;
+  mfa_verified?: boolean;
+}): Promise<{ access_token: string; mock: boolean; warning: string }> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/auth/mock-token`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      subject: input.subject,
+      email: input.email,
+      display_name: input.display_name,
+      mfa_verified: input.mfa_verified ?? true,
+    }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Mock token issuance failed (${response.status})`);
+  }
+  return (await response.json()) as {
+    access_token: string;
+    mock: boolean;
+    warning: string;
+  };
+}
+
 export async function fetchMe(token: string): Promise<MeResponse> {
   const response = await fetch(`${getApiBaseUrl()}/api/v1/me`, {
     method: "GET",
@@ -908,6 +938,34 @@ export async function fetchShipments(
     throw new Error(`Shipment list failed (${response.status})`);
   }
   return (await response.json()) as CursorPage<ShipmentOut>;
+}
+
+export async function createShipment(
+  token: string,
+  tenantId: string,
+  payload: {
+    customer_id: string;
+    external_ref: string;
+    mode: "air" | "ocean" | "road" | "rail";
+    origin_code: string;
+    destination_code: string;
+  },
+): Promise<ShipmentOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/shipments`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Shipment creation failed (${response.status})`);
+  }
+  return (await response.json()) as ShipmentOut;
 }
 
 export async function updateShipmentStatus(

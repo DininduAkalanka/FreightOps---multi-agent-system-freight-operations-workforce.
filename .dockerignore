@@ -19,3 +19,6 @@ apps/web/out
 coverage.xml
 docs
 ai-evaluations
+**/test-results
+**/playwright-report
+**/blob-report

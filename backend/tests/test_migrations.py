@@ -19,7 +19,7 @@ def test_alembic_revisions_fit_postgres_varchar32_limit() -> None:
     cfg.set_main_option("script_location", str(backend_dir / "migrations"))
     script = ScriptDirectory.from_config(cfg)
     revisions = list(script.walk_revisions())
-    assert len(revisions) >= 7
+    assert len(revisions) >= 8
     for rev in revisions:
         assert len(rev.revision) <= 32, (
             f"Revision '{rev.revision}' exceeds VARCHAR(32) limit ({len(rev.revision)} chars)"
@@ -53,10 +53,12 @@ def test_alembic_postgres_offline_upgrade_and_downgrade_sql(
         assert "CREATE TABLE deletion_tombstones" in up_sql
         assert "FORCE ROW LEVEL SECURITY" in up_sql
 
+        assert "CREATE POLICY inbound_aliases_webhook_lookup" in up_sql
+
         cfg_down = Config(str(backend_dir / "alembic.ini"))
         cfg_down.set_main_option("path_separator", "os")
         cfg_down.set_main_option("script_location", str(backend_dir / "migrations"))
-        command.downgrade(cfg_down, "0007_m7_privacy_governance:base", sql=True)
+        command.downgrade(cfg_down, "0008_inbound_alias_webhook_rls:base", sql=True)
         down_sql = capsys.readouterr().out
         assert "DROP TABLE deletion_tombstones" in down_sql
         assert "DROP TABLE usage_events" in down_sql

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   confirmInquiry,
   correctInquiry,
@@ -39,6 +39,18 @@ export function InquiryReviewPanel({
     selectedInquiry && selectedInquiry.revisions.length > 0
       ? selectedInquiry.revisions[selectedInquiry.revisions.length - 1]
       : null;
+
+  useEffect(() => {
+    if (!selectedInquiry) return;
+    const rev = selectedInquiry.revisions[selectedInquiry.revisions.length - 1];
+    if (!rev) return;
+    setModeInput(rev.mode ?? "");
+    setOriginInput(rev.origin_code ?? "");
+    setDestInput(rev.destination_code ?? "");
+    setWeightInput(rev.gross_weight ?? "");
+    setWeightUnitInput(rev.weight_unit ?? "kg");
+    setReasonInput("");
+  }, [selectedInquiry]);
 
   function syncDraftFields(detail: InquiryDetailOut) {
     const rev = detail.revisions[detail.revisions.length - 1];
