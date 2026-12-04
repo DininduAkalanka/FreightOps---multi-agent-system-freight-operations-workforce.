@@ -8,13 +8,13 @@
 
 | Layer / Check | Tooling | Verified Result (Synthetic Baseline) |
 |---|---|---|
-| **Backend Unit & API Suite** | `pytest -v -m "not postgres_rls"` | **69 passed, 1 deselected**, **91%** statement coverage across `backend/app/` |
+| **Backend Unit & API Suite** | `pytest -v -m "not postgres_rls"` | **80 passed, 1 deselected**, **90%** statement coverage across `backend/app/` (includes `G2` OIDC JWKS, S3 SigV4, HTTP Model Gateway & SSRF tests) |
 | **Live PostgreSQL 16 Non-Owner RLS** | `pytest -v -m postgres_rls` (CI PG16 service + local Compose) | Verified cross-tenant isolation, `FORCE RLS`, append-only audit grants, and pre-tenant webhook alias lookup under `freightops_app` (`NOBYPASSRLS`) |
-| **Static Analysis & Security SAST** | `ruff check`, `mypy` (strict), `bandit -ll`, `pip-audit` | `0` Ruff errors, `0` Mypy errors across `92` files, `0` Bandit medium/high findings across `12,842` LOC, `0` known PyPI CVEs |
+| **Static Analysis & Security SAST** | `ruff check`, `mypy` (strict), `bandit -ll`, `pip-audit` | `0` Ruff errors, `0` Mypy errors across `94` files, `0` Bandit medium/high findings across `13,435` LOC, `0` known PyPI CVEs |
 | **AI Extraction & Prompt Injection** | `ai-evaluations/harness/run_m3_eval.py --enforce` | **16/16** cases passing (`1.0` macro-F1, `1.0` exact match, `1.0` evidence span validity, `0` prompt-injection violations) |
 | **Frontend Static & Security Checks** | `tsc --noEmit`, `eslint .`, `next build`, `node --test` | `0` TypeScript/ESLint errors, clean Next.js `15.3.1` production build, `3/3` DOM/CSP/in-memory token checks |
 | **Live Browser E2E + WCAG 2.2 AA** | `@playwright/test` + `@axe-core/playwright` against Docker Compose | **2/2** end-to-end specs passing (`J1` unauthenticated + `1280px`/`360px` responsive + `J2-J5` Coordinator -> Pricing Officer -> Reviewer MFA -> Admin MFA) with `0` console/page/5xx errors and `0` critical/serious `axe` violations |
-| **Supply Chain & API Contract Sync** | `export_openapi.py`, `generate_sbom.py`, multi-stage Docker builds | [`specs/openapi.generated.json`](../specs/openapi.generated.json) (`59` paths) & [`specs/sbom.cdx.json`](../specs/sbom.cdx.json) (`33` components) verified exact; `api`, `worker`, and `web` Docker images build cleanly |
+| **Supply Chain & API Contract Sync** | `export_openapi.py`, `generate_sbom.py`, multi-stage Docker builds | [`specs/openapi.generated.json`](../specs/openapi.generated.json) (`59` paths) & [`specs/sbom.cdx.json`](../specs/sbom.cdx.json) (`35` components) verified exact; `api`, `worker`, and `web` Docker images build cleanly |
 
 ---
 

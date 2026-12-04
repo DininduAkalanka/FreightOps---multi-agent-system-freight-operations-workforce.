@@ -4,9 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Any, Protocol
+
+import httpx
+from fastapi import status
+
+from app.core.config import Settings
+from app.core.errors import AppProblemError
+from app.core.network import validate_outbound_url
 
 PROMPT_ID = "P-INQ-001"
 PROMPT_VERSION = "1.0.0"
@@ -513,3 +521,148 @@ def _extract_lane_fields(
                             )
                         ],
                     }
+
+
+MAX_MODEL_GATEWAY_RESPONSE_BYTES = 512 * 1024
+
+
+class HttpModelGatewayAdapter:
+    """Allowlisted HTTPS structured JSON extraction gateway adapter (ADR-005, SEC-10)."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        if settings.model_gateway_mode != "http":
+            raise RuntimeError("HttpModelGatewayAdapter requires model_gateway_mode='http'")
+        if not settings.model_gateway_url:
+            raise ValueError("model_gateway_url must be configured when model_gateway_mode='http'")
+        if not settings.model_gateway_allowed_hosts:
+            raise ValueError(
+                "model_gateway_allowed_hosts must contain at least one explicit host"
+            )
+
+        self._endpoint_url = validate_outbound_url(
+            settings.model_gateway_url,
+            allowed_hosts=settings.model_gateway_allowed_hosts,
+            require_https=not settings.model_gateway_allow_insecure_local,
+            allow_private_ips=settings.model_gateway_allow_insecure_local,
+        )
+        self._provider_name = settings.model_gateway_provider_name
+        self._model_id = settings.model_gateway_model_id
+        self._api_key = settings.model_gateway_api_key.get_secret_value().strip()
+        self._client = http_client or httpx.Client(
+            follow_redirects=False,
+            timeout=settings.model_gateway_timeout_seconds,
+        )
+
+    def classify_and_extract_inquiry(
+        self,
+        *,
+        email_id: uuid.UUID,
+        subject: str,
+        body_text: str,
+        repair_feedback: str | None = None,
+    ) -> GatewayInvocationResult:
+        prompt, prompt_hash = build_delimited_prompt(subject, body_text)
+        headers = {"Content-Type": "application/json"}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+
+        payload: dict[str, Any] = {
+            "prompt_id": PROMPT_ID,
+            "prompt_version": PROMPT_VERSION,
+            "model_id": self._model_id,
+            "email_id": str(email_id),
+            "prompt": prompt,
+            "response_schema": "TypedInquiryProposal",
+        }
+        if repair_feedback:
+            payload["repair_feedback"] = repair_feedback[:1000]
+
+        started = time.perf_counter()
+        try:
+            resp = self._client.post(self._endpoint_url, json=payload, headers=headers)
+        except Exception as exc:
+            raise AppProblemError(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                code="MODEL_GATEWAY_UNAVAILABLE",
+                title="Model gateway unavailable",
+                detail="External extraction provider request failed or timed out.",
+            ) from exc
+
+        elapsed_ms = max(1, int((time.perf_counter() - started) * 1000))
+        if resp.status_code >= 400:
+            raise AppProblemError(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                code="MODEL_GATEWAY_UNAVAILABLE",
+                title="Model gateway error",
+                detail=f"Extraction provider rejected request ({resp.status_code}).",
+            )
+        if len(resp.content) > MAX_MODEL_GATEWAY_RESPONSE_BYTES:
+            raise AppProblemError(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                code="MODEL_GATEWAY_RESPONSE_TOO_LARGE",
+                title="Model gateway response too large",
+                detail="Extraction provider payload exceeded maximum allowed size.",
+            )
+
+        try:
+            parsed = resp.json()
+        except Exception as exc:
+            raise AppProblemError(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                code="MODEL_GATEWAY_INVALID_JSON",
+                title="Invalid model gateway payload",
+                detail="Extraction provider returned malformed JSON.",
+            ) from exc
+
+        if not isinstance(parsed, dict):
+            raise AppProblemError(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                code="MODEL_GATEWAY_INVALID_JSON",
+                title="Invalid model gateway payload",
+                detail="Extraction provider response must be a JSON object.",
+            )
+
+        raw_proposal = parsed.get("proposal") if "proposal" in parsed else parsed
+        if not isinstance(raw_proposal, dict):
+            raise AppProblemError(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                code="MODEL_GATEWAY_INVALID_JSON",
+                title="Invalid model gateway payload",
+                detail="Extraction proposal must be a JSON object.",
+            )
+
+        raw_usage = parsed.get("usage")
+        usage: dict[str, Any] = raw_usage if isinstance(raw_usage, dict) else {}
+        in_tok = int(usage.get("input_tokens") or max(1, len(prompt) // 4))
+        out_tok = int(usage.get("output_tokens") or 128)
+
+        return GatewayInvocationResult(
+            raw_payload=raw_proposal,
+            prompt_id=PROMPT_ID,
+            prompt_version=PROMPT_VERSION,
+            prompt_hash=prompt_hash,
+            model_provider=self._provider_name,
+            model_id=self._model_id,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            latency_ms=elapsed_ms,
+        )
+
+
+def build_model_gateway(settings: Settings) -> ModelGatewayPort:
+    """Resolve configured ModelGatewayPort adapter."""
+    if settings.model_gateway_mode == "http":
+        return HttpModelGatewayAdapter(settings)
+    if settings.model_gateway_mode == "mock" and settings.app_env in {"local", "test"}:
+        return MockModelGatewayAdapter()
+    raise AppProblemError(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        code="MODEL_GATEWAY_UNAVAILABLE",
+        title="Model gateway disabled",
+        detail="AI extraction is disabled in the active environment configuration.",
+    )

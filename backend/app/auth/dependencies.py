@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
 from app.auth.mock_oidc import MockOIDCAdapter
+from app.auth.oidc_jwks import JWKS_OIDCAdapter
 from app.auth.ports import OIDCVerifierPort, VerifiedIdentity
 from app.core.config import Settings
 from app.core.database import (
@@ -61,15 +62,25 @@ def get_db(request: Request) -> Generator[Session]:
         session.close()
 
 
-def get_oidc_verifier(settings: Settings = Depends(get_settings_dep)) -> OIDCVerifierPort:
-    """Resolve configured OIDC verifier (mock only in local/test)."""
+def get_oidc_verifier(
+    request: Request,
+    settings: Settings = Depends(get_settings_dep),
+) -> OIDCVerifierPort:
+    """Resolve configured OIDC verifier (mock or cached JWKS verifier)."""
     if settings.oidc_mode == "mock" and settings.app_env in {"local", "test"}:
         return MockOIDCAdapter(settings)
+    if settings.oidc_mode == "oidc" and settings.oidc_jwks_url:
+        cached = getattr(request.app.state, "oidc_verifier", None)
+        if isinstance(cached, JWKS_OIDCAdapter):
+            return cached
+        verifier = JWKS_OIDCAdapter(settings)
+        request.app.state.oidc_verifier = verifier
+        return verifier
     raise AppProblemError(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         code="OIDC_PROVIDER_UNCONFIGURED",
         title="OIDC provider not configured",
-        detail="Real OIDC verification requires approved provider configuration.",
+        detail="Real OIDC verification requires approved oidc_jwks_url configuration.",
     )
 
 

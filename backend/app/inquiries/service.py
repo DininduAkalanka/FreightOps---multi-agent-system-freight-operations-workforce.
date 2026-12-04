@@ -26,8 +26,8 @@ from app.inbox.models import Email
 from app.inquiries.gateway import (
     PROMPT_ID,
     PROMPT_VERSION,
-    MockModelGatewayAdapter,
     ModelGatewayPort,
+    build_model_gateway,
 )
 from app.inquiries.models import ExtractionRun, FieldEvidence, Inquiry, InquiryRevision
 from app.inquiries.schemas import (
@@ -400,7 +400,7 @@ def extract_inquiry_from_email(
         correlation_id=correlation_id,
     )
 
-    active_gateway: ModelGatewayPort = gateway or MockModelGatewayAdapter()
+    active_gateway: ModelGatewayPort = gateway or build_model_gateway(settings)
     body_text = email.sanitized_text_preview or ""
     verified: VerifiedProposalResult | None = None
     last_invocation = None
