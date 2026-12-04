@@ -46,12 +46,12 @@ Mapping generated from the planned test catalog; coverage means an identified te
 | NFR-03 | P0 / applicable phases | TC-29 | Not run |
 | NFR-04 | P0 / applicable phases | TC-30 | Partial (TC-30 restore tombstone reconcile Pass in synthetic tests; live DB restore drill pending G2) |
 | NFR-05 | P0 / applicable phases | TC-01, TC-02, TC-05, TC-32, TC-35 | Pass in synthetic & CI Postgres RLS tests (TC-01/02/05/32/35; M1–M7 Postgres RLS verified on `main`) |
-| NFR-06 | P0 / applicable phases | TC-31 | Partial (automated HTML landmark/heading/table/keyboard DOM checks pass; live browser Axe/screen-reader audit pending G2) |
+| NFR-06 | P0 / applicable phases | TC-31 | Partial (automated DOM + live Chrome Playwright + `@axe-core/playwright` WCAG 2.2 AA at `1280px`/`360px` Pass `0` serious/critical violations; manual screen-reader/200% zoom UAT pending G2) |
 | NFR-07 | P0 / applicable phases | TC-20 | Pass (tenant privacy export & deletion tombstone lifecycle verified in synthetic tests; legal DPA pending G2) |
 | NFR-08 | P0 / applicable phases | TC-08, TC-19 | Pass (M1–M7 audit redaction, immutable inquiry/quote/tombstone records & Postgres `REVOKE UPDATE/DELETE`) |
 | NFR-09 | P0 / applicable phases | TC-06, TC-07, TC-29 | Partial (TC-06/TC-07 & M3 eval harness Pass `1.0` macro-F1; staging p95 load TC-29 pending G2) |
 | NFR-10 | P0 / applicable phases | TC-13, TC-15, TC-21, TC-25 | Partial (TC-13 `Decimal` golden pricing, TC-15 export gate, TC-21 outbox/idempotency Pass; P1 TC-25 disabled) |
-| NFR-11 | P0 / applicable phases | TC-34 | Partial (Ruff, Mypy, Bandit, `pip-audit`, AI eval CI gate, CycloneDX SBOM 31 components, OpenAPI 59-path snapshot & Next build/tests Pass; container CVE scan pending G2) |
+| NFR-11 | P0 / applicable phases | TC-34 | Partial (Ruff, Mypy, Bandit, `pip-audit`, AI eval CI gate, CycloneDX SBOM 33 components, OpenAPI 59-path snapshot, Next build/unit & Playwright E2E Pass; container CVE scan pending G2) |
 | NFR-12 | P0 / applicable phases | TC-22, TC-29 | Partial (TC-22 tenant AI quota & dedupe Pass; staging model latency/budget load TC-29 pending G2) |
 | NFR-13 | P0 / applicable phases | TC-34 | Partial (live Docker Compose `postgres`+`migrate`+`redis`+`minio`+`api`+`worker`+`web` smoke test & CI 3-image builds verified; registry push pending G2) |
 | NFR-14 | P0 / applicable phases | TC-18, TC-28, TC-36 | Partial (correlation IDs, TC-18 metrics & TC-36 kill-switch Pass; alert drill/load TC-28 pending G2) |
@@ -70,4 +70,4 @@ Mapping generated from the planned test catalog; coverage means an identified te
 | SEC-13 | P0 / applicable phases | TC-30, TC-36 | Partial (TC-30 tombstone reconcile & TC-36 kill-switch manual P0 continuity Pass in synthetic tests; live DR/load pending G2) |
 | SEC-14 | P0 / applicable phases | TC-20 | Pass (MFA admin privacy export, legal-hold `409` block, tombstone PII scrub in synthetic tests) |
 
-Business rules BR-01–12 are verified through the linked FR/SEC cases: isolation (TC-02), source evidence (TC-07/08), missing fields (TC-12), rates/pricing (TC-11/13), approval (TC-14/15/25), lifecycle (TC-16/24), quarantine (TC-05), prohibited actions (TC-15/26/32), privacy (TC-20). Add individual rule trace links as detailed implementation evolves.
+Business rules BR-01–12 are verified through the linked FR/SEC cases: isolation (TC-02), source evidence (TC-07/08), missing fields (TC-12), rates/pricing (TC-11/13), approval (TC-14/15/25), lifecycle (TC-16/24), quarantine (TC-05), prohibited actions (TC-15/26/32), privacy (TC-20). See full evidence in [QE Production Readiness Report](qe-production-readiness-report.md). Add individual rule trace links as detailed implementation evolves.

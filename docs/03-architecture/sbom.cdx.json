@@ -2,11 +2,25 @@
   "bomFormat": "CycloneDX",
   "components": [
     {
+      "name": "@axe-core/playwright",
+      "purl": "pkg:npm/%40axe-core/playwright@4.14.1",
+      "scope": "optional",
+      "type": "library",
+      "version": "4.14.1"
+    },
+    {
       "name": "@eslint/eslintrc",
       "purl": "pkg:npm/%40eslint/eslintrc@3.3.1",
       "scope": "optional",
       "type": "library",
       "version": "3.3.1"
+    },
+    {
+      "name": "@playwright/test",
+      "purl": "pkg:npm/%40playwright/test@1.65.2",
+      "scope": "optional",
+      "type": "library",
+      "version": "1.65.2"
     },
     {
       "name": "@tailwindcss/postcss",

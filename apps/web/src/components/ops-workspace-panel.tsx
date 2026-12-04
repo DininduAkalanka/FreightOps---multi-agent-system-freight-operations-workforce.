@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   createCustomer,
+  createShipment,
   reopenException,
   resolveException,
   updateShipmentStatus,
@@ -47,10 +48,44 @@ export function OpsWorkspacePanel({
   const [custName, setCustName] = useState("");
   const [custRef, setCustRef] = useState("");
   const [custEmail, setCustEmail] = useState("");
+  const [shipCustId, setShipCustId] = useState("");
+  const [shipRef, setShipRef] = useState("");
+  const [shipMode, setShipMode] = useState<"air" | "ocean" | "road" | "rail">("air");
+  const [shipOrigin, setShipOrigin] = useState("");
+  const [shipDest, setShipDest] = useState("");
   const [excReason, setExcReason] = useState("");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  async function handleCreateShipment() {
+    const cid = shipCustId || customers[0]?.id || "";
+    if (!cid || !shipRef.trim() || !shipOrigin.trim() || !shipDest.trim()) {
+      setErrorMessage("Select customer and enter shipment reference, origin, and destination.");
+      return;
+    }
+    setSubmitting(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await createShipment(token, tenantId, {
+        customer_id: cid,
+        external_ref: shipRef.trim(),
+        mode: shipMode,
+        origin_code: shipOrigin.trim().toUpperCase(),
+        destination_code: shipDest.trim().toUpperCase(),
+      });
+      await onRefresh();
+      setShipRef("");
+      setShipOrigin("");
+      setShipDest("");
+      setStatusMessage("Created manual shipment (no carrier API booking in P0).");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to create shipment");
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleCreateCustomer() {
     if (!custName.trim() || !custRef.trim() || !custEmail.trim()) {
@@ -209,6 +244,80 @@ export function OpsWorkspacePanel({
             className="mt-2 rounded border border-slate-300 px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-50"
           >
             Add Customer
+          </button>
+
+          {customers.length > 0 ? (
+            <ul className="mt-2 flex flex-wrap gap-1.5">
+              {customers.map((c) => (
+                <li
+                  key={c.id}
+                  className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700"
+                >
+                  {c.name} ({c.external_ref})
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          <div className="mt-3 grid gap-2 border-t border-slate-100 pt-3 sm:grid-cols-5">
+            <select
+              aria-label="Shipment Customer"
+              value={shipCustId || customers[0]?.id || ""}
+              onChange={(e) => setShipCustId(e.target.value)}
+              className="rounded border border-slate-300 bg-white px-2 py-1"
+            >
+              {customers.length === 0 ? (
+                <option value="">Add customer first</option>
+              ) : (
+                customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.external_ref}
+                  </option>
+                ))
+              )}
+            </select>
+            <input
+              aria-label="Shipment Reference"
+              value={shipRef}
+              onChange={(e) => setShipRef(e.target.value)}
+              placeholder="SHP-202"
+              className="rounded border border-slate-300 px-2 py-1"
+            />
+            <select
+              aria-label="Shipment Mode"
+              value={shipMode}
+              onChange={(e) =>
+                setShipMode(e.target.value as "air" | "ocean" | "road" | "rail")
+              }
+              className="rounded border border-slate-300 bg-white px-2 py-1"
+            >
+              <option value="air">air</option>
+              <option value="ocean">ocean</option>
+              <option value="road">road</option>
+              <option value="rail">rail</option>
+            </select>
+            <input
+              aria-label="Shipment Origin"
+              value={shipOrigin}
+              onChange={(e) => setShipOrigin(e.target.value)}
+              placeholder="FRA"
+              className="rounded border border-slate-300 px-2 py-1"
+            />
+            <input
+              aria-label="Shipment Destination"
+              value={shipDest}
+              onChange={(e) => setShipDest(e.target.value)}
+              placeholder="ORD"
+              className="rounded border border-slate-300 px-2 py-1"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={submitting || customers.length === 0}
+            onClick={handleCreateShipment}
+            className="mt-2 rounded bg-slate-900 px-2.5 py-1 font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            Create Manual Shipment
           </button>
 
           <ul className="mt-3 space-y-1.5">

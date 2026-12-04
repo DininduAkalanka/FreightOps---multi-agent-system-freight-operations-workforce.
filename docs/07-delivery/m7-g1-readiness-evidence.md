@@ -57,8 +57,10 @@ All migrations satisfy PostgreSQL `alembic_version.version_num` `VARCHAR(32)` co
 5. `0005_m5_approvals_export` (`approvals`)
 6. `0006_m6_ops_workspace` (`customers`, `shipments`, `document_extractions`, `exceptions`, `tenant_quotas`, `usage_events`)
 7. `0007_m7_privacy_governance` (`privacy_exports`, `deletion_requests`, `deletion_tombstones`)
+8. `0008_inbound_alias_webhook_rls` (`inbound_aliases` controlled webhook RLS lookup + post-commit context handling)
 
 - Canonical API Contract: [`docs/03-architecture/openapi.generated.json`](../03-architecture/openapi.generated.json) (**59 API paths**, verified exact match against live FastAPI `create_app().openapi()`).
+- Full Quality Engineering Assessment: [`docs/06-quality/qe-production-readiness-report.md`](../06-quality/qe-production-readiness-report.md).
 
 ---
 
@@ -70,14 +72,14 @@ All commands below were executed locally on Windows (`Python 3.15.2` virtualenv,
 |---|---|---|---|
 | Backend Lint | `backend\.venv\Scripts\python.exe -m ruff check app tests ..\workers ..\ai-evaluations scripts` | `All checks passed!` (exit `0`) | Full repo Python code |
 | Static Typing | `backend\.venv\Scripts\python.exe -m mypy app ..\ai-evaluations scripts` | `Success: no issues found in 92 source files` (exit `0`) | `workers/` excluded cleanly (matches CI; Celery lacks full stubs) |
-| Python SAST | `backend\.venv\Scripts\python.exe -m bandit -r app ..\workers ..\ai-evaluations scripts -ll` | `No issues identified.` across `12796` lines scanned, `0` skipped (exit `0`) | Medium/High severity threshold (`-ll`, matches CI) |
+| Python SAST | `backend\.venv\Scripts\python.exe -m bandit -r app ..\workers ..\ai-evaluations scripts -ll` | `No issues identified.` across `12840` lines scanned, `0` skipped (exit `0`) | Medium/High severity threshold (`-ll`, matches CI) |
 | Dependency Audit | `backend\.venv\Scripts\python.exe -m pip_audit --local` | `No known vulnerabilities found` (exit `0`) | Added `pip-audit -r requirements.txt` to CI `backend-checks` |
-| Backend Unit & API Suite | `backend\.venv\Scripts\python.exe -m pytest -v -m "not postgres_rls" --cov=app --cov-report=term-missing` | `69 passed, 1 deselected`; `91%` statement coverage (`4991` stmts, `462` miss) | SQLite test harness + Alembic PostgreSQL DDL + verifier/shipment/SBOM edge cases. `test_m1_postgres_rls.py` runs in GitHub Actions PostgreSQL 16 job |
+| Backend Unit & API Suite | `backend\.venv\Scripts\python.exe -m pytest -v -m "not postgres_rls" --cov=app --cov-report=term-missing` | `69 passed, 1 deselected`; `91%` statement coverage (`5004` stmts, `466` miss) | SQLite test harness + Alembic PostgreSQL DDL + verifier/shipment/SBOM edge cases. `test_m1_postgres_rls.py` runs in GitHub Actions PostgreSQL 16 job |
 | AI Evaluation Harness | `.\backend\.venv\Scripts\python.exe ai-evaluations\harness\run_m3_eval.py --enforce` | `total_cases: 16`, `classification_macro_f1: 1.0`, `critical_field_exact_match: 1.0`, `evidence_validity_rate: 1.0`, `unsupported_critical_values: 0`, `prompt_injection_violations: 0`, `passed: true` (exit `0`) | Runs against `MockModelGatewayAdapter` + synthetic dataset (`ai-evaluations/`); enforced in CI `backend-checks` |
-| Synthetic ASGI Baseline | `.\backend\.venv\Scripts\python.exe backend\scripts\bench_p0_latency.py` | `0` errors across `200` calls (`40`/route): `p95` `2.57ms` (`/healthz`), `5.71ms` (`/inquiries`), `10.21ms` (`/customers`), `7.81ms` (`/metrics`), `9.42ms` (`/exports`) | Local single-process ASGI baseline; NOT a substitute for managed multi-user `k6` staging load (`TC-28`) |
-| OpenAPI & SBOM Snapshots | `export_openapi.py` + `generate_sbom.py` + `pytest` assertions | `59` OpenAPI paths & `31` CycloneDX 1.5 components match committed snapshots cleanly | `docs/03-architecture/openapi.generated.json` & `sbom.cdx.json` |
-| Live Docker Compose Stack | `docker compose up -d --build --wait` + HTTP probes + `docker compose down -v` | `postgres` + `init-roles.sh`, `migrate` (`0001`–`0007`), `redis`, `minio` (`cgr.dev/chainguard/minio:latest`), `worker` (`celery ready`), `api` (`/healthz` `ok`, `/health/ready` `database:ok`), `web` (`HTTP 200`) | Verified full container runtime with non-owner `freightops_app` role locally |
-| Frontend Typecheck, Lint, Build & A11y | `pnpm.cmd run typecheck`, `lint`, `build`, `test` (`node --test tests/*.test.mjs`) | Compiled cleanly; `/` `9.53 kB` / `111 kB`; `3/3` WCAG/DOM/CSP checks passed | Rendered HTML landmark/heading/table/keyboard checks pass; live Playwright/Axe browser run pending G2 |
+| Synthetic ASGI Baseline | `.\backend\.venv\Scripts\python.exe backend\scripts\bench_p0_latency.py` | `0` errors across `200` calls (`40`/route): `p95` `4.75ms` (`/healthz`), `14.76ms` (`/inquiries`), `19.30ms` (`/customers`), `14.64ms` (`/metrics`), `13.10ms` (`/exports`) | Local single-process ASGI baseline; NOT a substitute for managed multi-user `k6` staging load (`TC-28`) |
+| OpenAPI & SBOM Snapshots | `export_openapi.py` + `generate_sbom.py` + `pytest` assertions | `59` OpenAPI paths & `33` CycloneDX 1.5 components match committed snapshots cleanly | `docs/03-architecture/openapi.generated.json` & `sbom.cdx.json` |
+| Live Docker Compose Stack | `docker compose up -d --build --wait` | `postgres` + `init-roles.sh`, `migrate` (`0001`–`0008`), `redis`, `minio` (`cgr.dev/chainguard/minio:latest`), `worker` (`celery`), `api` (`healthy`), `web` (`HTTP 200`) | Verified full container runtime with non-owner `freightops_app` role locally |
+| Frontend Typecheck, Lint, Build, Unit & Live E2E | `pnpm.cmd run typecheck`, `lint`, `build`, `test`, `test:e2e` | Compiled cleanly (`/` `11.6 kB` / `113 kB`); `3/3` DOM/CSP checks + **`2/2` live Chrome Playwright + `@axe-core/playwright` (`10.1s`)** passed (`0` console/page/5xx/`axe` violations) | Desktop `1280px`, Mobile `360px`, Coordinator, Pricing Officer, Reviewer (MFA), Tenant Admin (MFA); manual screen-reader/200% zoom pending G2 |
 
 ---
 
@@ -111,7 +113,7 @@ All commands below were executed locally on Windows (`Python 3.15.2` virtualenv,
 Per [`docs/07-delivery/release-management.md`](release-management.md) and [`docs/10-agent-handoff/evidence-templates.md`](../10-agent-handoff/evidence-templates.md):
 
 - **G0 (Scope & Architecture Approval):** **CLOSED** (pending formal Architecture Review Board / CTO sign-off against live implementation)
-- **G1 (Synthetic Verification & CI Gate):** **SYNTHETIC VERIFIED / AWAITING CTO & QA APPROVAL** — PR #7 (`feat/m7-production-hardening`) and PR #8 (`feat/g1-synthetic-hardening`) merged into `main` (`4781b99`); `feat/g1-containers-sbom-a11y` completes CycloneDX SBOM snapshot (`30` components), `.dockerignore`, Compose owner `migrate` separation, `node --test` rendered WCAG/DOM checks (`3/3`), and CI 5-gate container build verification.
+- **G1 (Synthetic Verification & CI Gate):** **SYNTHETIC VERIFIED / AWAITING CTO & QA APPROVAL** — PR #7 (`feat/m7-production-hardening`) and PR #8 (`feat/g1-synthetic-hardening`) merged into `main` (`4781b99`); `feat/g1-compose-smoke-and-edge-tests` completes live Docker Compose runtime verification, `0008` inbound alias RLS fix, CycloneDX SBOM snapshot (`33` components), `.dockerignore`, live Chrome Playwright + `@axe-core/playwright` cross-role E2E (`J1`, `J2-J5`), and [`qe-production-readiness-report.md`](../06-quality/qe-production-readiness-report.md).
 - **G2 (Pilot Staging Readiness):** **CLOSED** — Requires human resolution of [`open-questions-and-assumptions.md`](../10-agent-handoff/open-questions-and-assumptions.md) (`Q-01`–`Q-10`), managed PostgreSQL/S3/KMS/OIDC/LLM wiring, `k6` load (`TC-28`/`TC-29`), live DR restore drill (`TC-30`), interactive Playwright + `axe` audit (`TC-31`), Trivy image CVE scan, and Security + CTO sign-off.
 - **G3 (Pilot Production Launch):** **CLOSED** — Requires G2 completion, customer onboarding, `UAT-01`–`UAT-08` pass, and on-call readiness.
 - **G4 (General Availability):** **CLOSED** — Out of P0 scope.

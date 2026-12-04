@@ -940,6 +940,34 @@ export async function fetchShipments(
   return (await response.json()) as CursorPage<ShipmentOut>;
 }
 
+export async function createShipment(
+  token: string,
+  tenantId: string,
+  payload: {
+    customer_id: string;
+    external_ref: string;
+    mode: "air" | "ocean" | "road" | "rail";
+    origin_code: string;
+    destination_code: string;
+  },
+): Promise<ShipmentOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/shipments`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Shipment creation failed (${response.status})`);
+  }
+  return (await response.json()) as ShipmentOut;
+}
+
 export async function updateShipmentStatus(
   token: string,
   tenantId: string,
