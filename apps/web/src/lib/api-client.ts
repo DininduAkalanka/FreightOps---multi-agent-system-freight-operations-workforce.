@@ -332,6 +332,74 @@ export interface QuoteExportOut {
   outbound_send_enabled: boolean;
 }
 
+export interface CustomerOut {
+  id: string;
+  name: string;
+  external_ref: string;
+  contact_email: string;
+  contact_name: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface ShipmentOut {
+  id: string;
+  customer_id: string;
+  quote_id: string | null;
+  external_ref: string;
+  mode: string;
+  origin_code: string;
+  destination_code: string;
+  status: string;
+  current_eta: string | null;
+  owner_user_id: string;
+  cancellation_reason: string | null;
+  linked_document_ids: string[];
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface ExceptionOut {
+  id: string;
+  linked_type: string;
+  linked_id: string;
+  kind: string;
+  severity: string;
+  state: string;
+  assigned_to_user_id: string | null;
+  summary: string;
+  evidence_json: Record<string, unknown>;
+  history_json: Array<Record<string, unknown>>;
+  resolution_reason: string | null;
+  resolved_by_user_id: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface UsageSummaryOut {
+  period_ym: string;
+  monthly_ai_limit: number;
+  used_this_period: number;
+  remaining_this_period: number;
+  quota_exceeded: boolean;
+}
+
+export interface DashboardMetricsOut {
+  emails_total: number;
+  inquiries_by_status: Record<string, number>;
+  quotes_by_status: Record<string, number>;
+  shipments_by_status: Record<string, number>;
+  open_exceptions: number;
+  avg_inquiry_to_quote_seconds: number | null;
+  usage_period_ym: string;
+  usage_period_total: number;
+}
+
 export function getApiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 }
@@ -755,4 +823,201 @@ export async function exportApprovedQuote(
     throw new Error(`Quote export failed (${response.status})`);
   }
   return (await response.json()) as QuoteExportOut;
+}
+
+export async function fetchCustomers(
+  token: string,
+  tenantId: string,
+): Promise<CursorPage<CustomerOut>> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/customers`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Customer list failed (${response.status})`);
+  }
+  return (await response.json()) as CursorPage<CustomerOut>;
+}
+
+export async function createCustomer(
+  token: string,
+  tenantId: string,
+  payload: { name: string; external_ref: string; contact_email: string },
+): Promise<CustomerOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/customers`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Customer creation failed (${response.status})`);
+  }
+  return (await response.json()) as CustomerOut;
+}
+
+export async function fetchShipments(
+  token: string,
+  tenantId: string,
+): Promise<CursorPage<ShipmentOut>> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/shipments`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Shipment list failed (${response.status})`);
+  }
+  return (await response.json()) as CursorPage<ShipmentOut>;
+}
+
+export async function updateShipmentStatus(
+  token: string,
+  tenantId: string,
+  shipmentId: string,
+  status: string,
+  expectedVersion: number,
+  cancellationReason?: string,
+): Promise<ShipmentOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/shipments/${shipmentId}`, {
+    method: "PATCH",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({
+      status,
+      expected_version: expectedVersion,
+      ...(cancellationReason ? { cancellation_reason: cancellationReason } : {}),
+    }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Shipment update failed (${response.status})`);
+  }
+  return (await response.json()) as ShipmentOut;
+}
+
+export async function fetchExceptions(
+  token: string,
+  tenantId: string,
+): Promise<CursorPage<ExceptionOut>> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/exceptions`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Exception list failed (${response.status})`);
+  }
+  return (await response.json()) as CursorPage<ExceptionOut>;
+}
+
+export async function resolveException(
+  token: string,
+  tenantId: string,
+  exceptionId: string,
+  resolutionReason: string,
+  expectedVersion: number,
+): Promise<ExceptionOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/exceptions/${exceptionId}/resolve`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({
+      resolution_reason: resolutionReason,
+      expected_version: expectedVersion,
+    }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Exception resolve failed (${response.status})`);
+  }
+  return (await response.json()) as ExceptionOut;
+}
+
+export async function reopenException(
+  token: string,
+  tenantId: string,
+  exceptionId: string,
+  reason: string,
+  expectedVersion: number,
+): Promise<ExceptionOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/exceptions/${exceptionId}/reopen`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ reason, expected_version: expectedVersion }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Exception reopen failed (${response.status})`);
+  }
+  return (await response.json()) as ExceptionOut;
+}
+
+export async function fetchUsageSummary(
+  token: string,
+  tenantId: string,
+): Promise<UsageSummaryOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/usage`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Usage lookup failed (${response.status})`);
+  }
+  return (await response.json()) as UsageSummaryOut;
+}
+
+export async function fetchDashboardMetrics(
+  token: string,
+  tenantId: string,
+): Promise<DashboardMetricsOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/metrics`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Metrics lookup failed (${response.status})`);
+  }
+  return (await response.json()) as DashboardMetricsOut;
 }

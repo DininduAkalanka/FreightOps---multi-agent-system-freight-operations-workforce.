@@ -1,1 +1,1 @@
-"""Tenant-scoped customer directory and contacts (M1/M6)."""
+"""Tenant-scoped customer directory and contacts (M6)."""

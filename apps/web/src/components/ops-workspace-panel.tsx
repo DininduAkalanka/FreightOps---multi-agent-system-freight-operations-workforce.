@@ -1,0 +1,296 @@
+"use client";
+
+import { useState } from "react";
+import {
+  createCustomer,
+  reopenException,
+  resolveException,
+  updateShipmentStatus,
+  type CustomerOut,
+  type DashboardMetricsOut,
+  type ExceptionOut,
+  type ShipmentOut,
+  type UsageSummaryOut,
+} from "@/lib/api-client";
+
+interface OpsWorkspacePanelProps {
+  token: string;
+  tenantId: string;
+  customers: CustomerOut[];
+  shipments: ShipmentOut[];
+  exceptions: ExceptionOut[];
+  usage: UsageSummaryOut | null;
+  metrics: DashboardMetricsOut | null;
+  onRefresh: () => Promise<void>;
+}
+
+const NEXT_STAGE_MAP: Record<string, string | null> = {
+  planned: "booked",
+  booked: "in_transit",
+  in_transit: "arrived",
+  arrived: "delivered",
+  delivered: "closed",
+  closed: null,
+  cancelled: null,
+};
+
+export function OpsWorkspacePanel({
+  token,
+  tenantId,
+  customers,
+  shipments,
+  exceptions,
+  usage,
+  metrics,
+  onRefresh,
+}: OpsWorkspacePanelProps) {
+  const [custName, setCustName] = useState("");
+  const [custRef, setCustRef] = useState("");
+  const [custEmail, setCustEmail] = useState("");
+  const [excReason, setExcReason] = useState("");
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleCreateCustomer() {
+    if (!custName.trim() || !custRef.trim() || !custEmail.trim()) {
+      setErrorMessage("Provide customer name, external_ref, and synthetic contact email.");
+      return;
+    }
+    setSubmitting(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await createCustomer(token, tenantId, {
+        name: custName.trim(),
+        external_ref: custRef.trim(),
+        contact_email: custEmail.trim(),
+      });
+      await onRefresh();
+      setCustName("");
+      setCustRef("");
+      setCustEmail("");
+      setStatusMessage("Created tenant-scoped customer record.");
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Failed to create customer");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleAdvanceShipment(sh: ShipmentOut) {
+    const nextStatus = NEXT_STAGE_MAP[sh.status];
+    if (!nextStatus) return;
+    setSubmitting(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      await updateShipmentStatus(token, tenantId, sh.id, nextStatus, sh.version);
+      await onRefresh();
+      setStatusMessage(`Transitioned ${sh.external_ref} to ${nextStatus} (manual P0 milestone).`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Shipment transition failed");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleExceptionAction(exc: ExceptionOut, action: "resolve" | "reopen") {
+    if (excReason.trim().length < 3) {
+      setErrorMessage("Provide an exception reason (minimum 3 characters).");
+      return;
+    }
+    setSubmitting(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      if (action === "resolve") {
+        await resolveException(token, tenantId, exc.id, excReason.trim(), exc.version);
+      } else {
+        await reopenException(token, tenantId, exc.id, excReason.trim(), exc.version);
+      }
+      await onRefresh();
+      setExcReason("");
+      setStatusMessage(`Recorded exception ${action} transition.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : `Exception ${action} failed`);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby="ops-workspace-heading"
+      className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs space-y-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="ops-workspace-heading" className="text-base font-semibold text-slate-900">
+          Operational Workspace, Exceptions &amp; Analytics (M6)
+        </h2>
+        <span className="text-xs text-slate-600">
+          {customers.length} customer(s) · {shipments.length} shipment(s) · {exceptions.length}{" "}
+          exception(s)
+        </span>
+      </div>
+
+      {errorMessage ? (
+        <p role="alert" className="text-xs font-medium text-red-700">
+          {errorMessage}
+        </p>
+      ) : null}
+      {statusMessage ? (
+        <p aria-live="polite" className="text-xs font-medium text-emerald-700">
+          {statusMessage}
+        </p>
+      ) : null}
+
+      {metrics && usage ? (
+        <div className="grid gap-3 sm:grid-cols-4 rounded border border-slate-200 bg-slate-50 p-3 text-xs">
+          <div>
+            <p className="font-medium text-slate-600">Ingested Emails</p>
+            <p className="mt-0.5 text-base font-semibold text-slate-900">{metrics.emails_total}</p>
+          </div>
+          <div>
+            <p className="font-medium text-slate-600">Open Exceptions</p>
+            <p className="mt-0.5 text-base font-semibold text-slate-900">
+              {metrics.open_exceptions}
+            </p>
+          </div>
+          <div>
+            <p className="font-medium text-slate-600">Avg Inquiry-to-Quote</p>
+            <p className="mt-0.5 text-base font-semibold text-slate-900">
+              {metrics.avg_inquiry_to_quote_seconds !== null
+                ? `${metrics.avg_inquiry_to_quote_seconds}s`
+                : "N/A"}
+            </p>
+          </div>
+          <div>
+            <p className="font-medium text-slate-600">AI Quota ({usage.period_ym})</p>
+            <p className="mt-0.5 text-base font-semibold text-slate-900">
+              {usage.used_this_period} / {usage.monthly_ai_limit}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="rounded border border-slate-200 p-4 text-xs">
+          <h3 className="text-sm font-semibold text-slate-900">
+            Customers &amp; Manual Shipments (No Carrier Booking)
+          </h3>
+          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+            <input
+              aria-label="Customer Name"
+              value={custName}
+              onChange={(e) => setCustName(e.target.value)}
+              placeholder="Acme Freight Ltd"
+              className="rounded border border-slate-300 px-2 py-1"
+            />
+            <input
+              aria-label="Customer Reference"
+              value={custRef}
+              onChange={(e) => setCustRef(e.target.value)}
+              placeholder="CUST-101"
+              className="rounded border border-slate-300 px-2 py-1"
+            />
+            <input
+              aria-label="Customer Email"
+              value={custEmail}
+              onChange={(e) => setCustEmail(e.target.value)}
+              placeholder="ops@acme.example.invalid"
+              className="rounded border border-slate-300 px-2 py-1"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={handleCreateCustomer}
+            className="mt-2 rounded border border-slate-300 px-2.5 py-1 font-medium text-slate-800 hover:bg-slate-50"
+          >
+            Add Customer
+          </button>
+
+          <ul className="mt-3 space-y-1.5">
+            {shipments.map((sh) => {
+              const nextSt = NEXT_STAGE_MAP[sh.status];
+              return (
+                <li
+                  key={sh.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 px-2.5 py-1.5"
+                >
+                  <span>
+                    <strong className="text-slate-900">{sh.external_ref}</strong> ({sh.mode}{" "}
+                    {sh.origin_code}→{sh.destination_code}) · {sh.status} (v{sh.version})
+                  </span>
+                  {nextSt ? (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleAdvanceShipment(sh)}
+                      className="rounded bg-slate-900 px-2 py-0.5 text-white hover:bg-slate-800"
+                    >
+                      Mark {nextSt}
+                    </button>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        <div className="rounded border border-slate-200 p-4 text-xs">
+          <h3 className="text-sm font-semibold text-slate-900">
+            Exceptions &amp; Discrepancy Queue
+          </h3>
+          <input
+            aria-label="Exception Transition Reason"
+            value={excReason}
+            onChange={(e) => setExcReason(e.target.value)}
+            placeholder="Confirmed actual gross weight 380 kg via shipper packing list"
+            className="mt-2 w-full rounded border border-slate-300 px-2.5 py-1.5"
+          />
+          <ul className="mt-3 space-y-1.5">
+            {exceptions.map((exc) => (
+              <li
+                key={exc.id}
+                className="rounded border border-slate-200 px-2.5 py-2 space-y-1"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900">
+                    {exc.kind} [{exc.state}]
+                  </span>
+                  <span className="text-slate-500">
+                    history: {exc.history_json.length} · v{exc.version}
+                  </span>
+                </div>
+                <p className="text-slate-700">{exc.summary}</p>
+                <div className="flex gap-2">
+                  {exc.state !== "resolved" ? (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleExceptionAction(exc, "resolve")}
+                      className="rounded bg-slate-900 px-2 py-0.5 text-white hover:bg-slate-800"
+                    >
+                      Resolve
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleExceptionAction(exc, "reopen")}
+                      className="rounded border border-slate-300 px-2 py-0.5 text-slate-800 hover:bg-slate-50"
+                    >
+                      Reopen
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
