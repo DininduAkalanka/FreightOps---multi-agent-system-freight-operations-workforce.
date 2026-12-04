@@ -23,13 +23,17 @@ from app.core.database import (
 )
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, trace_id_ctx
+from app.customers.router import router as customers_router
 from app.documents.router import router as documents_router
 from app.documents.storage import LocalQuarantineStorageAdapter, ObjectStoragePort
+from app.exceptions.router import router as exceptions_router
 from app.inbox.router import router as inbox_router
 from app.inquiries.router import router as inquiries_router
 from app.organizations.router import router as organizations_router
 from app.quotations.router import router as quotations_router
 from app.rates.router import router as rates_router
+from app.shipments.router import router as shipments_router
+from app.usage.router import router as usage_router
 from app.workflows.router import router as workflows_router
 
 logger = logging.getLogger("freightops.api")
@@ -143,7 +147,7 @@ def create_app(
             "product": cfg.app_name,
             "version": cfg.app_version,
             "environment": cfg.app_env,
-            "phase": "P0-M5",
+            "phase": "P0-M6",
             "adapters": {
                 "oidc": cfg.oidc_mode,
                 "model_gateway": gateway_mode,
@@ -163,6 +167,10 @@ def create_app(
     app.include_router(rates_router, prefix="/api/v1")
     app.include_router(quotations_router, prefix="/api/v1")
     app.include_router(approvals_router, prefix="/api/v1")
+    app.include_router(customers_router, prefix="/api/v1")
+    app.include_router(shipments_router, prefix="/api/v1")
+    app.include_router(exceptions_router, prefix="/api/v1")
+    app.include_router(usage_router, prefix="/api/v1")
     app.include_router(documents_router, prefix="/api/v1")
     app.include_router(workflows_router, prefix="/api/v1")
     app.include_router(audit_router, prefix="/api/v1")

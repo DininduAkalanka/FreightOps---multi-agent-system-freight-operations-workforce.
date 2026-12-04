@@ -2,11 +2,15 @@
 
 import { useState } from "react";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
+import { OpsWorkspacePanel } from "@/components/ops-workspace-panel";
 import { QuoteEditorPanel } from "@/components/quote-editor-panel";
 import { ReviewQueuePanel } from "@/components/review-queue-panel";
 import {
   fetchApprovals,
+  fetchCustomers,
+  fetchDashboardMetrics,
   fetchEmailDetail,
+  fetchExceptions,
   fetchInboundAliases,
   fetchInboxEmails,
   fetchInquiries,
@@ -14,16 +18,23 @@ import {
   fetchMe,
   fetchQuotes,
   fetchRateVersions,
+  fetchShipments,
+  fetchUsageSummary,
   triggerEmailExtraction,
   type ApprovalOut,
+  type CustomerOut,
+  type DashboardMetricsOut,
   type EmailDetailOut,
   type EmailSummaryOut,
+  type ExceptionOut,
   type InboundAliasOut,
   type InquiryDetailOut,
   type InquirySummaryOut,
   type MeResponse,
   type QuoteSummaryOut,
   type RateVersionSummaryOut,
+  type ShipmentOut,
+  type UsageSummaryOut,
 } from "@/lib/api-client";
 
 export function TenantContextPanel() {
@@ -39,6 +50,11 @@ export function TenantContextPanel() {
   const [rateVersions, setRateVersions] = useState<RateVersionSummaryOut[]>([]);
   const [quotes, setQuotes] = useState<QuoteSummaryOut[]>([]);
   const [approvals, setApprovals] = useState<ApprovalOut[]>([]);
+  const [customers, setCustomers] = useState<CustomerOut[]>([]);
+  const [shipments, setShipments] = useState<ShipmentOut[]>([]);
+  const [exceptions, setExceptions] = useState<ExceptionOut[]>([]);
+  const [usageSummary, setUsageSummary] = useState<UsageSummaryOut | null>(null);
+  const [metricsSummary, setMetricsSummary] = useState<DashboardMetricsOut | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -46,24 +62,54 @@ export function TenantContextPanel() {
     const aliasPage = await fetchInboundAliases(token, tenantId);
     setAliases(aliasPage.items);
     if (role !== "tenant_admin") {
-      const [inboxPage, inquiryPage, ratesPage, quotesPage, approvalsPage] = await Promise.all([
+      const [
+        inboxPage,
+        inquiryPage,
+        ratesPage,
+        quotesPage,
+        approvalsPage,
+        custPage,
+        shipPage,
+        excPage,
+        usageRes,
+        metricsRes,
+      ] = await Promise.all([
         fetchInboxEmails(token, tenantId),
         fetchInquiries(token, tenantId),
         fetchRateVersions(token, tenantId),
         fetchQuotes(token, tenantId),
         fetchApprovals(token, tenantId),
+        fetchCustomers(token, tenantId),
+        fetchShipments(token, tenantId),
+        fetchExceptions(token, tenantId),
+        fetchUsageSummary(token, tenantId),
+        fetchDashboardMetrics(token, tenantId),
       ]);
       setEmails(inboxPage.items);
       setInquiries(inquiryPage.items);
       setRateVersions(ratesPage.items);
       setQuotes(quotesPage.items);
       setApprovals(approvalsPage.items);
+      setCustomers(custPage.items);
+      setShipments(shipPage.items);
+      setExceptions(excPage.items);
+      setUsageSummary(usageRes);
+      setMetricsSummary(metricsRes);
     } else {
+      const [usageRes, metricsRes] = await Promise.all([
+        fetchUsageSummary(token, tenantId),
+        fetchDashboardMetrics(token, tenantId),
+      ]);
       setEmails([]);
       setInquiries([]);
       setRateVersions([]);
       setQuotes([]);
       setApprovals([]);
+      setCustomers([]);
+      setShipments([]);
+      setExceptions([]);
+      setUsageSummary(usageRes);
+      setMetricsSummary(metricsRes);
     }
   }
 
@@ -84,6 +130,11 @@ export function TenantContextPanel() {
     setRateVersions([]);
     setQuotes([]);
     setApprovals([]);
+    setCustomers([]);
+    setShipments([]);
+    setExceptions([]);
+    setUsageSummary(null);
+    setMetricsSummary(null);
     try {
       const profile = await fetchMe(tokenInput.trim());
       setMe(profile);
@@ -111,6 +162,11 @@ export function TenantContextPanel() {
     setRateVersions([]);
     setQuotes([]);
     setApprovals([]);
+    setCustomers([]);
+    setShipments([]);
+    setExceptions([]);
+    setUsageSummary(null);
+    setMetricsSummary(null);
     setErrorMessage(null);
     if (!newTenantId || !tokenInput.trim() || !me) return;
     const membership = me.memberships.find((m) => m.tenant_id === newTenantId);
@@ -397,6 +453,26 @@ export function TenantContextPanel() {
             ]);
             setApprovals(appPage.items);
             setQuotes(qPage.items);
+          }}
+        />
+      ) : null}
+
+      {me && selectedTenantId ? (
+        <OpsWorkspacePanel
+          token={tokenInput.trim()}
+          tenantId={selectedTenantId}
+          customers={customers}
+          shipments={shipments}
+          exceptions={exceptions}
+          usage={usageSummary}
+          metrics={metricsSummary}
+          onRefresh={async () => {
+            const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
+            await loadTenantData(
+              tokenInput.trim(),
+              selectedTenantId,
+              membership?.role ?? "coordinator",
+            );
           }}
         />
       ) : null}

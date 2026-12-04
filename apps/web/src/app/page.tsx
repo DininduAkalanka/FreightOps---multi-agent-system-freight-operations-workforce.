@@ -1,14 +1,14 @@
 import { TenantContextPanel } from "@/components/tenant-workspace-shell";
 
 const WORKSPACE_MODULES = [
-  { name: "Overview", milestone: "M0/M6", status: "Active (M0–M5 shell)" },
+  { name: "Overview", milestone: "M0/M6", status: "Active (M0–M6 workspace)" },
   { name: "Inbox", milestone: "M2", status: "Active (signed webhook + sanitized queue)" },
   { name: "Inquiries", milestone: "M3", status: "Active M3 (evidence-backed RFQ extraction)" },
   { name: "Quotations", milestone: "M4/M5", status: "Active M4/M5 (Decimal pricing + approval)" },
-  { name: "Shipments", milestone: "M6", status: "Planned (manual lifecycle)" },
-  { name: "Documents", milestone: "M2/M6", status: "Active M2 quarantine (scan + MIME/malware)" },
+  { name: "Shipments", milestone: "M6", status: "Active M6 (manual lifecycle)" },
+  { name: "Documents", milestone: "M2/M6", status: "Active M2/M6 (quarantine + match/compare)" },
   { name: "Review Queue", milestone: "M5", status: "Active M5 (distinct reviewer gate)" },
-  { name: "Analytics", milestone: "M6", status: "Planned (handling time + usage)" },
+  { name: "Analytics", milestone: "M6", status: "Active M6 (usage quota + handling metrics)" },
   { name: "Settings", milestone: "M1", status: "Active API (memberships + inbound aliases)" },
 ] as const;
 
@@ -28,7 +28,7 @@ export default function HomePage() {
       >
         <div className="border-b border-slate-800 px-5 py-4">
           <p className="text-base font-semibold tracking-tight">FreightOps AI</p>
-          <p className="mt-0.5 text-xs text-slate-300">P0 Synthetic Baseline · M5</p>
+          <p className="mt-0.5 text-xs text-slate-300">P0 Synthetic Baseline · M6</p>
         </div>
         <nav className="p-3">
           <ul className="space-y-1">

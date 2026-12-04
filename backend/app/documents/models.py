@@ -4,18 +4,23 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
+    Numeric,
     PrimaryKeyConstraint,
     String,
     UniqueConstraint,
     Uuid,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -99,5 +104,48 @@ class Document(Base):
             ["emails.tenant_id", "emails.id"],
             name="fk_documents_email",
             ondelete="RESTRICT",
+        ),
+    )
+
+
+class DocumentExtraction(Base):
+    """Structured logistics document extraction record with page/quote evidence (FR-09)."""
+
+    __tablename__ = "document_extractions"
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), default=uuid.uuid4, nullable=False)
+    document_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    doc_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    external_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    origin_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    destination_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    gross_weight: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    net_weight: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
+    weight_unit: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    package_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    total_amount: Mapped[Decimal | None] = mapped_column(Numeric(20, 6), nullable=True)
+    match_status: Mapped[str] = mapped_column(String(32), nullable=False, default="unmatched")
+    evidence_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=False,
+        default=list,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(tz=UTC), nullable=False
+    )
+
+    __table_args__ = (
+        PrimaryKeyConstraint("tenant_id", "id", name="pk_document_extractions"),
+        ForeignKeyConstraint(
+            ["tenant_id", "document_id"],
+            ["documents.tenant_id", "documents.id"],
+            name="fk_doc_extractions_doc",
+            ondelete="CASCADE",
         ),
     )

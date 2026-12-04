@@ -1,0 +1,590 @@
+"""M6 document structured extraction, deterministic shipment matching, and comparison (TC-09/10)."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any, Literal
+
+from fastapi import status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.audit.service import record_audit_event
+from app.auth.dependencies import TenantContext
+from app.core.errors import AppProblemError
+from app.documents.models import Document, DocumentExtraction
+from app.exceptions.router import _serialize_exception, open_exception_record
+from app.exceptions.schemas import ExceptionOut
+from app.shipments.models import Shipment
+
+_WEIGHT_KG: dict[str, Decimal] = {
+    "kg": Decimal("1"),
+    "mt": Decimal("1000"),
+    "lbs": Decimal("0.45359237"),
+}
+
+
+class DocumentExtractIn(BaseModel):
+    """Trigger extraction over clean quarantined document text content."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    doc_type: Literal[
+        "commercial_invoice",
+        "packing_list",
+        "bill_of_lading",
+        "air_waybill",
+        "pod",
+        "other",
+    ] | None = None
+    text_content: str = Field(min_length=5, max_length=200_000)
+
+
+class DocumentLinkShipmentIn(BaseModel):
+    """Explicit operator link confirming document -> shipment attachment."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    shipment_id: uuid.UUID
+
+
+class DocumentCompareIn(BaseModel):
+    """Compare extracted fields semantically across tenant documents (FR-10, TC-10)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    document_ids: list[uuid.UUID] = Field(min_length=2, max_length=10)
+    shipment_id: uuid.UUID | None = None
+
+
+class DocumentExtractionOut(BaseModel):
+    """Serialized extracted document metadata + matching outcome."""
+
+    id: uuid.UUID
+    document_id: uuid.UUID
+    shipment_id: uuid.UUID | None
+    doc_type: str
+    external_ref: str | None
+    origin_code: str | None
+    destination_code: str | None
+    gross_weight: str | None
+    net_weight: str | None
+    weight_unit: str | None
+    package_count: int | None
+    currency: str | None
+    total_amount: str | None
+    match_status: str
+    evidence_json: list[dict[str, Any]]
+    exceptions_opened: list[ExceptionOut]
+    created_at: datetime
+
+
+class DocumentMismatchOut(BaseModel):
+    """Detected cross-document semantic discrepancy."""
+
+    field_name: str
+    values_by_document: dict[str, str]
+    detail: str
+
+
+class DocumentCompareOut(BaseModel):
+    """Cross-document semantic comparison outcome."""
+
+    matched_fields: list[str]
+    mismatches: list[DocumentMismatchOut]
+    exceptions_opened: list[ExceptionOut]
+
+
+def _fmt_dec(val: Decimal | None) -> str | None:
+    if val is None:
+        return None
+    norm = val.normalize()
+    _, _, exp = norm.as_tuple()
+    if isinstance(exp, int) and exp > 0:
+        norm = norm.quantize(Decimal(1))
+    return format(norm, "f")
+
+
+def _detect_doc_type(text: str, explicit: str | None) -> str:
+    if explicit:
+        return explicit
+    low = text.lower()
+    if "packing list" in low:
+        return "packing_list"
+    if "commercial invoice" in low or "invoice #" in low:
+        return "commercial_invoice"
+    if "air waybill" in low or "awb" in low:
+        return "air_waybill"
+    if "bill of lading" in low or "b/l" in low:
+        return "bill_of_lading"
+    if "proof of delivery" in low or "pod" in low:
+        return "pod"
+    return "other"
+
+
+def _extract_fields_with_evidence(text: str) -> dict[str, Any]:
+    evidence: list[dict[str, Any]] = []
+    out: dict[str, Any] = {
+        "external_ref": None,
+        "origin_code": None,
+        "destination_code": None,
+        "gross_weight": None,
+        "net_weight": None,
+        "weight_unit": None,
+        "package_count": None,
+        "currency": None,
+        "total_amount": None,
+    }
+
+    m_ref = re.search(
+        r"\b(?:ref|shipment\s*ref|awb|b/l)\s*[:#\-]?\s*([A-Z0-9\-]{3,40})",
+        text,
+        re.IGNORECASE,
+    )
+    if m_ref:
+        out["external_ref"] = m_ref.group(1).strip()
+        evidence.append(
+            {
+                "field": "external_ref",
+                "page": 1,
+                "start": m_ref.start(1),
+                "end": m_ref.end(1),
+                "quote": m_ref.group(1),
+            }
+        )
+
+    m_orig = re.search(r"\b(?:origin|pol)\s*[:\-]?\s*([A-Z]{3,5})\b", text, re.IGNORECASE)
+    if m_orig:
+        out["origin_code"] = m_orig.group(1).upper()
+        evidence.append(
+            {"field": "origin_code", "page": 1, "quote": m_orig.group(0)}
+        )
+
+    m_dest = re.search(r"\b(?:destination|pod)\s*[:\-]?\s*([A-Z]{3,5})\b", text, re.IGNORECASE)
+    if m_dest:
+        out["destination_code"] = m_dest.group(1).upper()
+        evidence.append(
+            {"field": "destination_code", "page": 1, "quote": m_dest.group(0)}
+        )
+
+    m_gross = re.search(
+        r"\bgross(?:\s*weight)?\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(kg|lbs|mt)\b",
+        text,
+        re.IGNORECASE,
+    )
+    if m_gross:
+        out["gross_weight"] = Decimal(m_gross.group(1))
+        out["weight_unit"] = m_gross.group(2).lower()
+        evidence.append({"field": "gross_weight", "page": 1, "quote": m_gross.group(0)})
+
+    m_net = re.search(
+        r"\bnet(?:\s*weight)?\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(kg|lbs|mt)\b",
+        text,
+        re.IGNORECASE,
+    )
+    if m_net:
+        out["net_weight"] = Decimal(m_net.group(1))
+        if not out["weight_unit"]:
+            out["weight_unit"] = m_net.group(2).lower()
+        evidence.append({"field": "net_weight", "page": 1, "quote": m_net.group(0)})
+
+    m_pkg = re.search(r"\b(\d+)\s*(?:packages?|pallets?|cartons?|pkgs?)\b", text, re.IGNORECASE)
+    if m_pkg:
+        out["package_count"] = int(m_pkg.group(1))
+        evidence.append({"field": "package_count", "page": 1, "quote": m_pkg.group(0)})
+
+    m_tot = re.search(
+        r"\btotal\s*[:\-]?\s*(USD|EUR|GBP|SGD|CNY|JPY)\s*(\d+(?:\.\d+)?)",
+        text,
+        re.IGNORECASE,
+    )
+    if m_tot:
+        out["currency"] = m_tot.group(1).upper()
+        out["total_amount"] = Decimal(m_tot.group(2))
+        evidence.append({"field": "total_amount", "page": 1, "quote": m_tot.group(0)})
+
+    out["evidence"] = evidence
+    return out
+
+
+def extract_and_match_document(
+    db: Session,
+    *,
+    ctx: TenantContext,
+    document_id: uuid.UUID,
+    payload: DocumentExtractIn,
+    correlation_id: str | None = None,
+) -> DocumentExtractionOut:
+    """Extract fields from safe scanned document and run deterministic shipment matching."""
+    doc = db.scalar(
+        select(Document).where(Document.tenant_id == ctx.tenant_id, Document.id == document_id)
+    )
+    if doc is None:
+        raise AppProblemError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="DOCUMENT_NOT_FOUND",
+            title="Document not found",
+            detail="No document exists in the active tenant with that identifier.",
+        )
+
+    if doc.parse_status != "clean":
+        raise AppProblemError(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code="DOCUMENT_NOT_SAFE",
+            title="Document cannot be parsed",
+            detail=f"Document scan/parse status is '{doc.parse_status}'; extraction denied.",
+        )
+
+    detected_type = _detect_doc_type(payload.text_content, payload.doc_type)
+    parsed = _extract_fields_with_evidence(payload.text_content)
+    ext_ref = parsed["external_ref"]
+    opened_exceptions: list[ExceptionOut] = []
+    match_status = "unmatched"
+
+    if ext_ref:
+        candidates = list(
+            db.scalars(
+                select(Shipment).where(
+                    Shipment.tenant_id == ctx.tenant_id,
+                    Shipment.external_ref == ext_ref,
+                )
+            ).all()
+        )
+        if len(candidates) > 1:
+            match_status = "review_required"
+            doc.shipment_id = None
+            exc = open_exception_record(
+                db,
+                tenant_id=ctx.tenant_id,
+                actor_kind="system",
+                actor_id="doc-matcher",
+                linked_type="document",
+                linked_id=doc.id,
+                kind="document_match_review",
+                severity="high",
+                summary=(
+                    f"Ambiguous shipment reference '{ext_ref}': "
+                    f"{len(candidates)} candidate shipments found; manual link required."
+                ),
+                evidence_json={
+                    "external_ref": ext_ref,
+                    "candidate_ids": [str(c.id) for c in candidates],
+                },
+                correlation_id=correlation_id,
+            )
+            opened_exceptions.append(_serialize_exception(exc))
+        elif len(candidates) == 1:
+            cand = candidates[0]
+            route_ok = (
+                parsed["origin_code"] is not None
+                and parsed["destination_code"] is not None
+                and parsed["origin_code"] == cand.origin_code
+                and parsed["destination_code"] == cand.destination_code
+            )
+            if route_ok:
+                doc.shipment_id = cand.id
+                match_status = "matched"
+            else:
+                match_status = "review_required"
+                doc.shipment_id = None
+                exc = open_exception_record(
+                    db,
+                    tenant_id=ctx.tenant_id,
+                    actor_kind="system",
+                    actor_id="doc-matcher",
+                    linked_type="document",
+                    linked_id=doc.id,
+                    kind="document_match_review",
+                    severity="medium",
+                    summary=(
+                        f"Reference '{ext_ref}' matched 1 shipment without full route "
+                        "corroboration; human confirmation required."
+                    ),
+                    evidence_json={
+                        "external_ref": ext_ref,
+                        "candidate_id": str(cand.id),
+                        "extracted_origin": parsed["origin_code"],
+                        "extracted_destination": parsed["destination_code"],
+                    },
+                    correlation_id=correlation_id,
+                )
+                opened_exceptions.append(_serialize_exception(exc))
+
+    doc.doc_type = detected_type
+    ext_row = DocumentExtraction(
+        tenant_id=ctx.tenant_id,
+        document_id=doc.id,
+        doc_type=detected_type,
+        external_ref=ext_ref,
+        origin_code=parsed["origin_code"],
+        destination_code=parsed["destination_code"],
+        gross_weight=parsed["gross_weight"],
+        net_weight=parsed["net_weight"],
+        weight_unit=parsed["weight_unit"],
+        package_count=parsed["package_count"],
+        currency=parsed["currency"],
+        total_amount=parsed["total_amount"],
+        match_status=match_status,
+        evidence_json=parsed["evidence"],
+    )
+    db.add(ext_row)
+    db.flush()
+
+    record_audit_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        actor_kind="user",
+        actor_id=str(ctx.user.id),
+        action="document.extracted",
+        resource_type="document",
+        resource_id=str(doc.id),
+        policy_result="allowed",
+        delta={"doc_type": detected_type, "match_status": match_status},
+        correlation_id=correlation_id,
+    )
+    db.commit()
+
+    return DocumentExtractionOut(
+        id=ext_row.id,
+        document_id=doc.id,
+        shipment_id=doc.shipment_id,
+        doc_type=ext_row.doc_type,
+        external_ref=ext_row.external_ref,
+        origin_code=ext_row.origin_code,
+        destination_code=ext_row.destination_code,
+        gross_weight=_fmt_dec(ext_row.gross_weight),
+        net_weight=_fmt_dec(ext_row.net_weight),
+        weight_unit=ext_row.weight_unit,
+        package_count=ext_row.package_count,
+        currency=ext_row.currency,
+        total_amount=_fmt_dec(ext_row.total_amount),
+        match_status=ext_row.match_status,
+        evidence_json=list(ext_row.evidence_json or []),
+        exceptions_opened=opened_exceptions,
+        created_at=ext_row.created_at,
+    )
+
+
+def link_document_to_shipment(
+    db: Session,
+    *,
+    ctx: TenantContext,
+    document_id: uuid.UUID,
+    shipment_id: uuid.UUID,
+    correlation_id: str | None = None,
+) -> DocumentExtractionOut:
+    """Confirm tenant-scoped document -> shipment linkage explicitly."""
+    doc = db.scalar(
+        select(Document).where(Document.tenant_id == ctx.tenant_id, Document.id == document_id)
+    )
+    if doc is None:
+        raise AppProblemError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="DOCUMENT_NOT_FOUND",
+            title="Document not found",
+            detail="No document exists in active tenant with that identifier.",
+        )
+    shipment = db.scalar(
+        select(Shipment).where(
+            Shipment.tenant_id == ctx.tenant_id, Shipment.id == shipment_id
+        )
+    )
+    if shipment is None:
+        raise AppProblemError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="SHIPMENT_NOT_FOUND",
+            title="Shipment not found",
+            detail="No shipment exists in active tenant with that identifier.",
+        )
+
+    doc.shipment_id = shipment.id
+    latest = db.scalar(
+        select(DocumentExtraction)
+        .where(
+            DocumentExtraction.tenant_id == ctx.tenant_id,
+            DocumentExtraction.document_id == doc.id,
+        )
+        .order_by(DocumentExtraction.created_at.desc())
+    )
+    if latest is not None:
+        latest.match_status = "matched"
+
+    record_audit_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        actor_kind="user",
+        actor_id=str(ctx.user.id),
+        action="document.linked_to_shipment",
+        resource_type="document",
+        resource_id=str(doc.id),
+        policy_result="allowed",
+        delta={"shipment_id": str(shipment.id)},
+        correlation_id=correlation_id,
+    )
+    db.commit()
+
+    if latest is None:
+        return DocumentExtractionOut(
+            id=doc.id,
+            document_id=doc.id,
+            shipment_id=doc.shipment_id,
+            doc_type=doc.doc_type,
+            external_ref=shipment.external_ref,
+            origin_code=shipment.origin_code,
+            destination_code=shipment.destination_code,
+            gross_weight=None,
+            net_weight=None,
+            weight_unit=None,
+            package_count=None,
+            currency=None,
+            total_amount=None,
+            match_status="matched",
+            evidence_json=[],
+            exceptions_opened=[],
+            created_at=doc.created_at,
+        )
+    return DocumentExtractionOut(
+        id=latest.id,
+        document_id=doc.id,
+        shipment_id=doc.shipment_id,
+        doc_type=latest.doc_type,
+        external_ref=latest.external_ref,
+        origin_code=latest.origin_code,
+        destination_code=latest.destination_code,
+        gross_weight=_fmt_dec(latest.gross_weight),
+        net_weight=_fmt_dec(latest.net_weight),
+        weight_unit=latest.weight_unit,
+        package_count=latest.package_count,
+        currency=latest.currency,
+        total_amount=_fmt_dec(latest.total_amount),
+        match_status=latest.match_status,
+        evidence_json=list(latest.evidence_json or []),
+        exceptions_opened=[],
+        created_at=latest.created_at,
+    )
+
+
+def compare_extracted_documents(
+    db: Session,
+    *,
+    ctx: TenantContext,
+    payload: DocumentCompareIn,
+    correlation_id: str | None = None,
+) -> DocumentCompareOut:
+    """Compare semantically equivalent fields (gross vs gross, never gross vs net) (TC-10)."""
+    extractions: list[DocumentExtraction] = []
+    for doc_id in payload.document_ids:
+        latest = db.scalar(
+            select(DocumentExtraction)
+            .where(
+                DocumentExtraction.tenant_id == ctx.tenant_id,
+                DocumentExtraction.document_id == doc_id,
+            )
+            .order_by(DocumentExtraction.created_at.desc())
+        )
+        if latest is None:
+            raise AppProblemError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                code="DOCUMENT_EXTRACTION_NOT_FOUND",
+                title="Missing document extraction",
+                detail=f"Document {doc_id} has not been extracted yet.",
+            )
+        extractions.append(latest)
+
+    mismatches: list[DocumentMismatchOut] = []
+    matched_fields: list[str] = []
+    opened: list[ExceptionOut] = []
+
+    def _norm_weight_kg(val: Decimal | None, unit: str | None) -> Decimal | None:
+        if val is None or not unit or unit.lower() not in _WEIGHT_KG:
+            return None
+        return (Decimal(str(val)) * _WEIGHT_KG[unit.lower()]).quantize(Decimal("0.01"))
+
+    # 1. Gross weight vs Gross weight only (never net_weight!)
+    gross_map: dict[str, tuple[Decimal, str]] = {}
+    for ex in extractions:
+        kg = _norm_weight_kg(ex.gross_weight, ex.weight_unit)
+        if kg is not None:
+            gross_map[str(ex.document_id)] = (kg, f"{_fmt_dec(ex.gross_weight)} {ex.weight_unit}")
+
+    if len(gross_map) >= 2:
+        distinct_kg = {v[0] for v in gross_map.values()}
+        if len(distinct_kg) > 1:
+            disp = {k: v[1] for k, v in gross_map.items()}
+            mismatches.append(
+                DocumentMismatchOut(
+                    field_name="gross_weight",
+                    values_by_document=disp,
+                    detail=f"Gross weight discrepancy across documents: {disp}",
+                )
+            )
+        else:
+            matched_fields.append("gross_weight")
+
+    # 2. Net weight vs Net weight only
+    net_map: dict[str, tuple[Decimal, str]] = {}
+    for ex in extractions:
+        kg = _norm_weight_kg(ex.net_weight, ex.weight_unit)
+        if kg is not None:
+            net_map[str(ex.document_id)] = (kg, f"{_fmt_dec(ex.net_weight)} {ex.weight_unit}")
+    if len(net_map) >= 2:
+        distinct_net = {v[0] for v in net_map.values()}
+        if len(distinct_net) > 1:
+            disp = {k: v[1] for k, v in net_map.items()}
+            mismatches.append(
+                DocumentMismatchOut(
+                    field_name="net_weight",
+                    values_by_document=disp,
+                    detail=f"Net weight discrepancy across documents: {disp}",
+                )
+            )
+        else:
+            matched_fields.append("net_weight")
+
+    # 3. Package count, Origin, Destination
+    for field_name in ("package_count", "origin_code", "destination_code"):
+        vals = {
+            str(ex.document_id): str(getattr(ex, field_name))
+            for ex in extractions
+            if getattr(ex, field_name) is not None
+        }
+        if len(vals) >= 2:
+            if len(set(vals.values())) > 1:
+                mismatches.append(
+                    DocumentMismatchOut(
+                        field_name=field_name,
+                        values_by_document=vals,
+                        detail=f"{field_name} discrepancy across documents: {vals}",
+                    )
+                )
+            else:
+                matched_fields.append(field_name)
+
+    target_linked_type = "shipment" if payload.shipment_id else "document"
+    target_linked_id = payload.shipment_id or payload.document_ids[0]
+    for mm in mismatches:
+        exc = open_exception_record(
+            db,
+            tenant_id=ctx.tenant_id,
+            actor_kind="system",
+            actor_id="doc-comparator",
+            linked_type=target_linked_type,
+            linked_id=target_linked_id,
+            kind="document_mismatch",
+            severity="high" if mm.field_name in {"gross_weight", "origin_code"} else "medium",
+            summary=mm.detail,
+            evidence_json={"field_name": mm.field_name, "values": mm.values_by_document},
+            correlation_id=correlation_id,
+        )
+        opened.append(_serialize_exception(exc))
+
+    db.commit()
+    return DocumentCompareOut(
+        matched_fields=matched_fields,
+        mismatches=mismatches,
+        exceptions_opened=opened,
+    )
