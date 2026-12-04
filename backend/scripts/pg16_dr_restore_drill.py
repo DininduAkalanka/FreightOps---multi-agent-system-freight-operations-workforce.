@@ -152,9 +152,14 @@ def _run_pg_cli(
             *host_args,
         ]
 
-    subprocess.run(  # noqa: S603  # nosec B603
-        cmd, check=True, env=env, capture_output=True, text=True
-    )
+    try:
+        subprocess.run(  # noqa: S603  # nosec B603
+            cmd, check=True, env=env, capture_output=True, text=True
+        )
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(
+            f"{tool_name} failed (exit {exc.returncode}): {exc.stderr.strip()}"
+        ) from exc
 
 
 def run_pg16_restore_drill(
@@ -238,10 +243,11 @@ def run_pg16_restore_drill(
                 )
                 db.flush()
                 set_tenant_rls_context(db, tenant_id)
+                membership_id = uuid.uuid4()
                 db.add(
                     Membership(
                         tenant_id=tenant_id,
-                        id=uuid.uuid4(),
+                        id=membership_id,
                         user_id=admin_id,
                         role="tenant_admin",
                         status="active",
@@ -345,23 +351,25 @@ def run_pg16_restore_drill(
                 docker_pg_image=docker_pg_image,
             )
 
-            target_owner_engine = build_engine(
+            t_owner_eng = build_engine(
                 Settings(app_env="test", database_url=target_migration_url)
             )
+            target_owner_engine = t_owner_eng
             if not _SAFE_DB_NAME_RX.match(app_user):
                 raise ValueError(f"Unsafe app_user identifier: {app_user!r}")
-            with target_owner_engine.begin() as owner_conn:
+            with t_owner_eng.begin() as owner_conn:
                 owner_conn.execute(text(f'GRANT USAGE ON SCHEMA public TO "{app_user}"'))
-            target_app_engine = build_engine(
+            t_app_eng = build_engine(
                 Settings(
                     app_env="test",
                     database_url=target_app_url,
                     secret_key=SecretStr(secrets.token_urlsafe(32)),
                 )
             )
+            target_app_engine = t_app_eng
 
             # 5. Verify resurrected PII exists in restored PG16 DB BEFORE tombstone reconcile.
-            with build_session_factory(target_app_engine)() as app_db:
+            with build_session_factory(t_app_eng)() as app_db:
                 set_tenant_rls_context(app_db, tenant_id)
                 resurrected = app_db.scalar(
                     select(Email).where(Email.tenant_id == tenant_id, Email.id == erased_email_id)
@@ -380,7 +388,7 @@ def run_pg16_restore_drill(
                 rls_isolated_after_restore = cross_tenant_email is None
 
             # 6. Replay immutable DeletionTombstone record & reconcile under non-owner app role.
-            with build_session_factory(target_owner_engine)() as owner_db:
+            with build_session_factory(t_owner_eng)() as owner_db:
                 set_tenant_rls_context(owner_db, tenant_id)
                 owner_db.add(
                     DeletionRequest(
@@ -410,15 +418,23 @@ def run_pg16_restore_drill(
                 )
                 owner_db.commit()
 
-            with build_session_factory(target_app_engine)() as app_db:
+            with build_session_factory(t_app_eng)() as app_db:
                 set_tenant_rls_context(app_db, tenant_id)
-                user = app_db.scalar(select(User).where(User.id == admin_id))
-                if user is None:
-                    raise RuntimeError("Admin user missing in restored database")
+                org_row = app_db.scalar(select(Organization).where(Organization.id == tenant_id))
+                user_row = app_db.scalar(select(User).where(User.id == admin_id))
+                mem_row = app_db.scalar(
+                    select(Membership).where(
+                        Membership.tenant_id == tenant_id,
+                        Membership.id == membership_id,
+                    )
+                )
+                if org_row is None or user_row is None or mem_row is None:
+                    raise RuntimeError("Tenant identity records missing in restored database")
                 ctx = TenantContext(
                     tenant_id=tenant_id,
-                    user=user,
-                    role="tenant_admin",
+                    organization=org_row,
+                    user=user_row,
+                    membership=mem_row,
                     mfa_verified=True,
                 )
                 reconcile = reapply_deletion_tombstones(
