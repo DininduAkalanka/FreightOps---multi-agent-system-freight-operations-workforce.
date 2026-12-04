@@ -30,6 +30,7 @@ from app.exceptions.router import router as exceptions_router
 from app.inbox.router import router as inbox_router
 from app.inquiries.router import router as inquiries_router
 from app.organizations.router import router as organizations_router
+from app.privacy.router import router as privacy_router
 from app.quotations.router import router as quotations_router
 from app.rates.router import router as rates_router
 from app.shipments.router import router as shipments_router
@@ -147,7 +148,7 @@ def create_app(
             "product": cfg.app_name,
             "version": cfg.app_version,
             "environment": cfg.app_env,
-            "phase": "P0-M6",
+            "phase": "P0-M7",
             "adapters": {
                 "oidc": cfg.oidc_mode,
                 "model_gateway": gateway_mode,
@@ -171,6 +172,7 @@ def create_app(
     app.include_router(shipments_router, prefix="/api/v1")
     app.include_router(exceptions_router, prefix="/api/v1")
     app.include_router(usage_router, prefix="/api/v1")
+    app.include_router(privacy_router, prefix="/api/v1")
     app.include_router(documents_router, prefix="/api/v1")
     app.include_router(workflows_router, prefix="/api/v1")
     app.include_router(audit_router, prefix="/api/v1")
