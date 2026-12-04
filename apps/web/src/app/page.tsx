@@ -21,54 +21,9 @@ const P0_SAFETY_CONTROLS = [
 
 export default function HomePage() {
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
-      <aside
-        aria-label="Primary workspace navigation"
-        className="w-full border-b border-slate-200 bg-slate-900 text-slate-100 md:w-64 md:border-b-0 md:border-r"
-      >
-        <div className="border-b border-slate-800 px-5 py-4">
-          <p className="text-base font-semibold tracking-tight">FreightOps AI</p>
-          <p className="mt-0.5 text-xs text-slate-300">P0 Synthetic Baseline · M7</p>
-        </div>
-        <nav className="p-3">
-          <ul className="space-y-1">
-            {WORKSPACE_MODULES.map((mod) => (
-              <li
-                key={mod.name}
-                className="flex items-center justify-between rounded px-3 py-2 text-sm text-slate-200"
-              >
-                <span>{mod.name}</span>
-                <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
-                  {mod.milestone}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </nav>
-      </aside>
-
-      <div className="flex flex-1 flex-col">
-        <header className="border-b border-slate-200 bg-white px-6 py-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-semibold text-slate-900">
-                FreightOps AI — Operations Workspace
-              </h1>
-              <p className="text-sm text-slate-600">
-                P0 synthetic workspace (M0–M7) — mock OIDC + MFA auth, tenant RLS context,
-                grounded extraction, Decimal pricing, dual-control approvals &amp; privacy
-                governance.
-              </p>
-            </div>
-            <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
-              Mode: Synthetic P0 / Mock Adapters
-            </span>
-          </div>
-        </header>
-
-        <main id="main-content" className="flex-1 space-y-6 p-6">
-          <TenantContextPanel />
-
+    <TenantContextPanel
+      overviewContent={
+        <>
           <section
             aria-labelledby="roadmap-status-heading"
             className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs"
@@ -77,7 +32,8 @@ export default function HomePage() {
               Module Implementation Status
             </h2>
             <p className="mt-1 text-sm text-slate-600">
-              Modules unlock incrementally across Milestones M0–M7 with verification evidence.
+              Select a workspace role above or click any section in the left navigation bar to test
+              live synthetic P0 workflows.
             </p>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full border-collapse text-left text-sm">
@@ -120,8 +76,8 @@ export default function HomePage() {
               ))}
             </ul>
           </section>
-        </main>
-      </div>
-    </div>
+        </>
+      }
+    />
   );
 }
