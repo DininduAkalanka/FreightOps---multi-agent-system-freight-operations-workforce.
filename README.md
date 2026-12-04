@@ -4,95 +4,125 @@
 
 ### Multi-Agent AI Operations Platform for Freight Forwarding & Logistics
 
-**An intelligent, tenant-isolated operations layer that connects with existing shared inboxes, shipping paperwork, and carrier rate sheets—turning unstructured RFQs and logistics documents into evidence-backed data, deterministic Decimal quotations, and dual-control human-approved workflows.**
+**A tenant-isolated, bounded multi-agent SaaS architecture built with FastAPI, PostgreSQL 16 Row-Level Security, Celery/Redis workers, and Next.js 15 TypeScript—turning unstructured freight RFQs and shipping paperwork into evidence-backed data, deterministic `Decimal` quotations, and dual-control human-approved workflows.**
 
 [![CI Pipeline](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![Backend](https://img.shields.io/badge/Backend-FastAPI%20%7C%20Python%203.12%2B-009688?logo=fastapi&logoColor=white)](backend/requirements.txt)
 [![Frontend](https://img.shields.io/badge/Frontend-Next.js%2015%20%7C%20TypeScript-000000?logo=nextdotjs&logoColor=white)](apps/web/package.json)
-[![Database](https://img.shields.io/badge/Database-PostgreSQL%2016%20%2B%20RLS-336791?logo=postgresql&logoColor=white)](backend/migrations/versions)
+[![Database](https://img.shields.io/badge/Database-PostgreSQL%2016%20%2B%20RLS-336791?logo=postgresql&logoColor=white)](docs/database-and-rls.md)
 [![OpenAPI 3.1](https://img.shields.io/badge/API-OpenAPI%203.1-6BA539?logo=openapiinitiative&logoColor=white)](specs/openapi.generated.json)
 [![Security Policy](https://img.shields.io/badge/Security-Non--Owner%20RLS%20%2B%20HITL-6E40C9)](SECURITY.md)
 
-[What It Is](#what-is-freightops-ai) · [Problems Solved](#problems-solved--how-it-works) · [Who Uses It](#who-needs-freightops-ai) · [Why FreightOps AI](#why-use-freightops-ai) · [Architecture & Diagrams](#system-architecture) · [Database Model](#database-architecture) · [Security](#security--ai-safety-guarantees) · [Quick Start](#getting-started) · [Engineering Docs](#engineering--architecture-documentation) · [CI & Verification](#verification--ci-gates)
+[What It Is](#what-is-freightops-ai) · [Problems Solved](#problems-solved--how-it-works) · [Who Uses It](#who-needs-freightops-ai) · [Multi-Agent System](#multi-agent-architecture) · [System Topology](#system-architecture) · [Database & RLS](#database-architecture) · [Resilience & Observability](#resilience-failure-modes--observability) · [Quick Start](#getting-started) · [Docs](#engineering-documentation)
 
 </div>
 
 ---
 
-> **Engineering Scope Notice:** This repository hosts the full-stack FreightOps AI synthetic baseline (`apps/web`, `backend`, `workers`, `ai-evaluations`, `specs`). Local execution uses explicitly labeled mock adapters (`MockOIDCAdapter`, `MockModelGatewayAdapter`, `LocalQuarantineStorageAdapter`) and synthetic `.invalid` test fixtures. Outbound email dispatch (`POST /api/v1/quotes/{quote_id}/send`), live carrier bookings, customs submissions, and payment execution remain explicitly disabled (`403 FEATURE_DISABLED_IN_P0`).
+> **Engineering Scope & Safety Boundary:** This repository provides the full-stack FreightOps AI synthetic development baseline (`apps/web`, `backend`, `workers`, `ai-evaluations`, `specs`, `docs`). Local execution uses explicitly labeled mock adapters (`MockOIDCAdapter`, `MockModelGatewayAdapter`, `LocalQuarantineStorageAdapter`) and synthetic `.invalid` test fixtures. Outbound email dispatch (`POST /api/v1/quotes/{quote_id}/send`), live carrier bookings, customs submissions, and payment execution remain explicitly disabled (`403 FEATURE_DISABLED_IN_P0`).
 
 ---
 
 ## What Is FreightOps AI?
 
-International freight forwarders run high-stakes commercial operations across unstructured email threads, PDF attachments, packing lists, commercial invoices, bills of lading, air waybills, and multi-tab carrier rate spreadsheets. **FreightOps AI** does not force forwarders to replace their existing ERP or TMS—instead, it provides a **multi-tenant, bounded multi-agent AI operations workforce** that automates intake triage, document verification, and quotation preparation while enforcing strict financial precision, multi-tenant database isolation, and human-in-the-loop governance.
+International freight forwarders run mission-critical trade operations across unstructured email threads, PDF attachments, commercial invoices, packing lists, bills of lading, air waybills, and multi-tier carrier rate sheets. **FreightOps AI** complements an organization's existing ERP or TMS—providing a **multi-tenant, bounded multi-agent AI operations workforce** that automates intake triage, cross-document verification, and quotation preparation while guaranteeing deterministic `Decimal` math, PostgreSQL engine-enforced tenant isolation, and human-in-the-loop accountability.
 
 ---
 
 ## Problems Solved & How It Works
 
-| Freight Industry Problem | Operational Bottleneck | How FreightOps AI Solves It |
+| Industry Problem | Operational Bottleneck | How FreightOps AI Solves It |
 |---|---|---|
-| **1. Unstructured Email & RFQ Overload** | Operations teams read hundreds of daily emails across shared inboxes and manually copy mode, origin, destination, cargo weight, and service levels into spreadsheets or TMS tools. | **Signed Intake & Bounded Inquiry Agent:** Ingests forwarded operations mail via HMAC-SHA256 verified webhooks, scrubs unsafe HTML/tracking pixels, deduplicates deliveries, and extracts typed RFQ fields with exact character-span source evidence—leaving missing fields `null` instead of guessing. |
-| **2. Slow & Error-Prone Quotation Turnaround** | Delayed quote replies lose deals; manual rate lookups, volumetric weight conversions, rounding errors, and ad-hoc formulas cause margin leakage. | **Rate Governance & Deterministic `Decimal` Engine:** Pricing officers import and validate carrier rate CSVs (with spreadsheet formula-injection protection) and require a separate reviewer to publish immutable rate versions. All quote totals compute deterministically with Python `Decimal` (`ROUND_HALF_UP`), never LLM arithmetic. |
-| **3. Cross-Document Discrepancies & Compliance Risk** | Catching mismatched weights (`gross_weight` vs. `net_weight`), package counts, or route details across Commercial Invoices, Packing Lists, and Waybills wastes hours and risks customs holds. | **Quarantine-First Document Pipeline & Exception Engine:** Scans attachments (size, magic bytes, EICAR malware, encrypted PDFs) before parsing, matches documents to shipments only on corroborated criteria, compares semantic fields without conflating gross/net weights, and routes mismatches to an audited exception queue. |
-| **4. Fragmented Legacy Tooling** | Small and mid-sized forwarders rely on legacy systems and spreadsheets that lack structured review queues, approval histories, or handling-time analytics. | **Role-Based Operations Workspace:** Provides a clean Next.js TypeScript workspace with split source-to-field review, immutable inquiry/quote revisions (`If-Match` concurrency), manual shipment lifecycle tracking, and tenant-scoped operational metrics. |
-| **5. Uncontrolled AI & Multi-Tenant Leakage Risk** | General autonomous AI agents can hallucinate prices, obey prompt injections hidden in vendor PDFs, execute unintended writes, or expose one shipper's rates to another tenant. | **Zero-Tool Extraction, Policy Gateways & Non-Owner RLS:** Replaces unbounded loops with deterministic state machines, isolates runtime queries behind PostgreSQL `FORCE ROW LEVEL SECURITY` (`NOBYPASSRLS`), requires distinct MFA-verified reviewers bound to immutable payload hashes, and isolates bearer tokens in memory. |
+| **1. Unstructured Email & RFQ Overload** | Operations staff read hundreds of daily emails across shared inboxes and manually rekey origin, destination, mode, commodity, weight, and cargo volume into spreadsheets or TMS screens. | **Signed Intake & Inquiry Extraction Agent:** Ingests forwarded mail via HMAC-SHA256 webhooks, scrubs unsafe HTML/tracking pixels, deduplicates deliveries, and extracts typed RFQ fields pinned to exact character-offset source spans—leaving missing values `null`. |
+| **2. Slow & Error-Prone Quotation Turnaround** | Delayed quotes lose shipments; manual carrier tariff lookups, volumetric divisors, currency checks, and ad-hoc formulas cause costly margin leakage. | **Rate Governance & Deterministic `Decimal` Engine:** Pricing officers import tariff CSVs (with formula-injection validation) and require a separate reviewer to publish immutable rate versions. Every quote computes strictly via Python `Decimal` (`ROUND_HALF_UP`), never LLM math. |
+| **3. Cross-Document Discrepancies & Customs Delays** | Manually spotting weight (`gross_weight` vs. `net_weight`), package count, or route mismatches across invoices, packing lists, and waybills is slow and error-prone. | **Quarantined Document & Exception Pipeline:** Scans uploads (20 MB limit, magic bytes, EICAR malware, encrypted PDF check) before parsing, holds ambiguous shipment matches for review, compares semantic fields accurately, and logs audited exceptions. |
+| **4. Fragmented Legacy Tooling & Zero Auditability** | Legacy workflows lack revision history, review queues, or measurable inquiry-to-quote handling times. | **Role-Based Operations Workspace:** Next.js TypeScript UI with split source-to-field verification, immutable `inquiry_revisions`/`quote_revisions` (`If-Match` concurrency), manual shipment lifecycles, and tenant analytics. |
+| **5. Autonomous Agent & Cross-Tenant Data Risk** | Open-loop AI agents can follow prompt injections hidden in vendor PDFs, execute rogue API calls, fabricate rates, or leak confidential tariffs across organizations. | **Zero-Tool Extraction & Non-Owner PostgreSQL RLS:** Replaces unbounded loops with deterministic state machines, isolates runtime DB sessions under `freightops_app` (`FORCE ROW LEVEL SECURITY`, `NOBYPASSRLS`), enforces distinct MFA approvals pinned to SHA-256 `payload_hash`, and stores auth tokens solely in memory. |
 
 ---
 
 ## Who Needs FreightOps AI?
 
-| Role / Persona | Operational Responsibilities in FreightOps AI | Built-In Guardrails |
+| Role | Daily Workflow in FreightOps AI | Built-In Controls & Boundaries |
 |---|---|---|
-| **Operations Coordinator** | Triages sanitized inbox messages, reviews AI-extracted RFQ fields against highlighted source text, corrects missing cargo details with audit rationale, generates draft quotes, and tracks manual shipments & exceptions. | Cannot self-approve quotes or import/publish carrier tariffs; stale concurrent edits rejected cleanly (`409`). |
-| **Pricing Officer** | Imports carrier rate sheets from CSV, validates overlaps, currencies, and validity windows, and manages rate drafts. | Formula-injection characters (`=`, `+`, `-`, `@`) rejected; cannot self-publish their own imported rate sheets (`403`). |
-| **Approver / Reviewer (MFA)** | Publishes validated rate tariffs and approves or rejects submitted quote revisions after inspecting deterministic charge breakdowns. | Mandatory MFA, active tenant membership verification, distinct-actor rule (`403` self-approval block), and exact `payload_hash` + `expires_at` validation. |
-| **Tenant Administrator (MFA)** | Manages tenant organization memberships, revokes access immediately, configures signed inbound aliases, exports tenant privacy records, and reconciles legal-hold deletion tombstones. | Last-admin protection prevents lockout; legal holds block premature erasure (`409`), and restore reconciliation reapplies deletion tombstones automatically. |
+| **Operations Coordinator** | Inspects sanitized inbox mail, verifies highlighted RFQ extractions, records corrections with mandatory rationale, generates deterministic quote drafts, and tracks manual shipments & exceptions. | Cannot import/publish carrier tariffs or self-approve quotes; stale concurrent updates blocked cleanly (`409`). |
+| **Pricing Officer** | Imports carrier rate sheets from CSV, previews validation checks (overlaps, currency, dates, formula guards), and prepares tariff versions. | Cannot self-publish imported draft rate sheets (`403 SELF_APPROVAL_FORBIDDEN`). |
+| **Reviewer / Approver (MFA)** | Publishes validated rate tariffs and approves or rejects submitted quote revisions against exact charge breakdowns and payload hashes. | Mandatory MFA, verified active tenant membership, distinct actor enforcement (`403` self-approval block), and expiry checks (`422`). |
+| **Tenant Administrator (MFA)** | Invites/revokes organization memberships, configures signed inbound routing aliases, generates tenant privacy exports, and reconciles legal-hold deletion tombstones. | Last-admin protection prevents lockout; active legal holds block premature erasure (`409 LEGAL_HOLD_ACTIVE`). |
 
 ---
 
 ## Why Use FreightOps AI?
 
-1. **Zero LLM Financial Hallucinations:** LLMs extract candidate shipment facts only; all monetary math runs in pure deterministic `Decimal` rules pinned to approved rate versions.
-2. **Evidence Over Guesswork:** Every extracted field carries an exact character-span pointer to the sanitized source message, allowing coordinators to verify in seconds. Unresolved fields remain explicitly `null`.
-3. **Graceful Continuity Under AI Outage (`AI_KILL_SWITCH_ENABLED`):** Disabling model calls or hitting per-tenant AI quotas (`429`) pauses automated extraction cleanly while keeping manual RFQ entry, rate publishing, deterministic quoting, approvals, and manual export 100% operational.
-4. **Hardened Multi-Tenancy at the Database Engine:** Tenant isolation is enforced by PostgreSQL 16 itself under a non-owner, `NOBYPASSRLS` runtime role—never trusting `WHERE tenant_id = ...` filters alone.
-5. **Dual-Control Everything That Matters:** Both tariff publication and customer quotation export require a separate human reviewer, cryptographic payload hash matching, and full append-only audit trails.
+1. **Deterministic Financial Integrity (`Decimal` Only):** LLMs never compute prices, surcharges, or taxes. Monetary math executes solely from distinct-reviewer published rate snapshots (`ROUND_HALF_UP`).
+2. **Verifiable Source Grounding:** Every extracted field links directly to exact character offsets inside sanitized source text—missing facts stay explicitly `null`, never hallucinated.
+3. **Engine-Enforced Tenant Isolation:** Isolation lives inside PostgreSQL 16 (`FORCE ROW LEVEL SECURITY` + composite `(tenant_id, id)` keys + `NOBYPASSRLS`), not fragile application `WHERE` clauses.
+4. **Resilient Under AI Outage (`AI_KILL_SWITCH_ENABLED`):** Pausing AI extraction—via kill switch or tenant quota caps (`429`)—never blocks manual RFQ entry, quoting, approvals, or export.
+5. **Dual-Control Approval Gate:** Both rate publishing and quote export enforce distinct reviewers, MFA, cryptographic `payload_hash` pinning, and full append-only audit trails.
+
+---
+
+## Multi-Agent Architecture
+
+FreightOps AI implements **bounded, stateful multi-agent orchestration** ([docs/multi-agent-architecture.md](docs/multi-agent-architecture.md)): a deterministic PostgreSQL state machine orchestrates specialized, zero-tool extraction and verification agents under strict policy gates.
+
+### Multi-Agent Execution Sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Op as Coordinator / Shipper
+    participant Mail as Inbound Webhook / Upload
+    participant API as FastAPI Policy Gateway
+    participant Orch as Outbox & Worker Orchestrator
+    participant PG as PostgreSQL 16 (FORCE RLS)
+    participant Agents as Bounded Inquiry & Doc Agents
+    participant Verifier as Deterministic Verifier
+    participant Engine as Decimal Pricing Engine
+    actor Rev as Distinct Reviewer (MFA)
+
+    Mail->>API: POST signed webhook / upload attachment
+    API->>API: Verify HMAC, replay window, MIME, EICAR, PDF encryption, XSS scrub
+    API->>PG: Persist payload + transactional outbox event (Atomic Commit)
+    Orch->>PG: Claim CAS lease (fencing_token) + bind app.current_tenant_id
+    Orch->>Agents: Pass delimited untrusted text to ModelGatewayPort (Zero raw tools)
+    Agents-->>Verifier: Typed JSON proposal + char-offset source spans
+    Verifier->>Verifier: Validate substring match, units & Pydantic extra="forbid"
+    alt Uncorroborated or Cross-Doc Mismatch
+        Verifier->>PG: Keep field NULL + raise audited Review Exception
+    else Validated Extraction
+        Verifier->>PG: Persist immutable Revision + FieldEvidence
+    end
+    Op->>API: Review split source highlights, correct & confirm revision
+    Op->>Engine: Calculate quote against published RateVersion
+    Engine-->>PG: Store ROUND_HALF_UP Decimal lines + SHA-256 payload_hash
+    Op->>API: Submit quote revision for dual-control review
+    Rev->>API: Approve/Reject (MFA + distinct reviewer + hash check)
+    API->>PG: Persist immutable Approval + AuditEvent
+    API-->>Op: Authorized Manual Export Bundle (POST /send disabled in P0)
+```
+
+### Bounded Agent Topology & Trust Contracts
+
+| Agent / Component | Primary Role | Tool & Egress Access | Abstention / Escalation Rule |
+|---|---|---|---|
+| **Workflow Orchestrator** | Drives durable job states (`pending` -> `running` -> `succeeded`/`dead_letter`) via transactional outbox & CAS `fencing_token` leases. | Authoritative PostgreSQL state; Redis carries untrusted job IDs only. | Bounded retries (`max_attempts=3`) with jittered exponential backoff and DLQ replay. |
+| **Inquiry Agent** | Classifies inbound freight mail and extracts structured RFQ requirements with exact source spans. | **Zero external tools;** structured JSON via `ModelGatewayPort` (`P-INQ-001` delimiters). | Leaves uncorroborated values `null`; rejects fabricated evidence offsets (`1` bounded repair max). |
+| **Document Agent** | Extracts fields from Commercial Invoices, Packing Lists, B/Ls, and AWBs; links shipments strictly on verified matches. | Scoped read of quarantined clean object only; zero network egress. | Holds multi-shipment ambiguity or uncorroborated routes as `review_required`. |
+| **Exception Agent** | Compares semantically equivalent cargo attributes across documents and emails. | Read-only tenant-scoped document snapshots. | Keeps `gross_weight` and `net_weight` distinct; opens audited exception history records. |
+| **Pricing & Draft Engine** | Selects eligible approved rate rows, computes `Decimal` breakdowns, and builds factual drafts. | Read-only published `rate_versions` + pure Python `Decimal` math; zero send tools. | Blocks firm quote (`422`) when dimensions, valid rates, or FX rules are missing; generates factual clarification draft. |
+| **Deterministic Verifier** | Enforces schemas, source offsets, CSV formula safety, `payload_hash` integrity, and distinct MFA approval gates. | Pure deterministic validation logic & DB gates. | Fails closed (`403` / `409` / `422`) on self-approval, tampered hash, expired quote, or revoked reviewer. |
 
 ---
 
 ## System Architecture
 
-### 1. Bounded Multi-Agent & Human-in-the-Loop Workflow
-
-FreightOps AI rejects unconstrained, free-looping autonomous agents in favor of **deterministic workflow state machines orchestrating specialized, tightly bounded agents**:
-
-```mermaid
-flowchart LR
-  Inbound["Forwarded Email / Manual Upload"] --> Gate0["Quarantine & Security Scan\n(MIME, 20 MB Cap, EICAR, PDF Decrypt Check, HTML Scrub)"]
-  Gate0 -->|Clean| Orch["Deterministic Workflow Orchestrator\n(PostgreSQL State Machine + Outbox)"]
-
-  Orch --> InqAgent["Inquiry Extraction Adapter\n(Typed JSON + Exact Char-Span Evidence)"]
-  Orch --> DocAgent["Document Extraction & Matcher\n(Semantic Field Compare)"]
-
-  InqAgent --> Verify["Deterministic Verifier\n(Strict Pydantic Schema, Null if Unresolved)"]
-  DocAgent --> Verify
-
-  Verify -->|Missing / Mismatch| ExcQueue["Exception & Human Review Queue\n(Mandatory Rationale + Full History)"]
-  Verify -->|Human Confirmed Revision| QuoteAgent["Rate Selector & Decimal Engine\n(Immutable Rate Snapshot + ROUND_HALF_UP)"]
-
-  QuoteAgent --> Draft["Factual Draft / Clarification Generator\n(Zero Fabricated Rates or ETAs)"]
-  Draft --> Approval["Distinct Reviewer Gate (MFA)\n(Payload Hash + Expiry + RBAC Check)"]
-  Approval -->|Approved Revision| Export["Authorized Manual Export Bundle\n(Live Outbound Send Disabled)"]
-```
-
-### 2. Modular Monolith, Storage & Async Worker Plane
+### Control, Application & Worker Plane
 
 ```mermaid
 flowchart TB
   Client["Next.js 15 Workspace (apps/web)"] -->|HTTPS JSON + Bearer + X-Tenant-ID| API["FastAPI Modular Monolith (backend/app)"]
-  Webhook["Email Forwarding Webhook"] -->|HMAC-SHA256 + Timestamp Replay Check| API
+  Webhook["Inbound Forwarding Webhook"] -->|HMAC-SHA256 + Timestamp Replay Check| API
 
   subgraph AppModules["Modular Monolith Domain Layer"]
     API --> Core["core: Config, Security Headers, RFC 9457 Errors,\nHMAC Cursors, Idempotency Keys"]
@@ -108,25 +138,15 @@ flowchart TB
     PG -->|Poll Pending Events| Relay["Transactional Outbox Relay"]
     Relay -->|Untrusted Job IDs Only| Redis[("Redis 7 Broker")]
     Redis --> Workers["Celery Workers (workers/)"]
-    Workers -->|Rehydrate Tenant RLS + CAS Fencing Lease| PG
+    Workers -->|Rehydrate Tenant RLS + CAS Lease| PG
   end
 ```
-
-### Agent & Component Trust Boundaries
-
-| Component | Responsibility | Tool & Network Boundary | Abstention / Safety Behavior |
-|---|---|---|---|
-| **Workflow Orchestrator** | Drives durable job states, retries (`max_attempts=3`), exponential backoff, and DLQ replay. | Authoritative PostgreSQL state & outbox (non-LLM). | Moves exhausted jobs to `dead_letter` queue for operator inspection. |
-| **Inquiry Extractor** | Classifies inbound mail and extracts RFQ requirements with character-offset pointers. | **Zero external tools**; Pydantic `extra="forbid"` schema parsing only. | Leaves uncorroborated fields `null`; rejects invalid evidence pointers (`1` bounded repair max). |
-| **Document Verifier** | Extracts structured shipping doc fields and cross-checks semantic equivalents. | Scoped clean-object read only; no network egress. | Marks ambiguous shipment matches as `review_required`; keeps `gross_weight` vs `net_weight` separate. |
-| **Decimal Pricing Engine** | Selects approved rates and calculates charges, volumetric weights, minimums, and FX rules. | Pure deterministic Python `Decimal` math (`ROUND_HALF_UP`). | Blocks firm quote with explicit reason codes when inputs, valid rates, or FX rules are missing. |
-| **Approval & Export Gate** | Enforces submission, MFA decision, and manual bundle export. | Server-computed canonical SHA-256 `payload_hash`. | Blocks self-approval (`403`), stale hash (`409`), expired quote (`422`), and outbound `/send` (`403`). |
 
 ---
 
 ## Database Architecture
 
-The data layer enforces **defense-in-depth multi-tenant isolation** directly inside PostgreSQL 16 across migrations `0001`–`0008`:
+The persistence tier enforces **four layers of tenant isolation** inside PostgreSQL 16 ([docs/database-and-rls.md](docs/database-and-rls.md)):
 
 ```mermaid
 erDiagram
@@ -158,21 +178,21 @@ erDiagram
   ORGANIZATION ||--o{ DELETION_TOMBSTONE : retains
 ```
 
-### Database Integrity Controls
-1. **Non-Owner Runtime Privilege Separation:** Alembic migrations execute via `MIGRATION_DATABASE_URL`, while API/Celery runtime queries connect as `freightops_app` (`NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOINHERIT`, `NOBYPASSRLS`) with DDL blocked.
-2. **Forced Row-Level Security (`FORCE ROW LEVEL SECURITY`):** Every tenant-owned table enforces transaction-local `current_setting('app.current_tenant_id', true)`. Unbound sessions return **zero rows**, and post-commit/pool `checkin` hooks execute `rollback() -> RESET ALL -> commit()` so connections return cleanly to `IDLE`.
-3. **Composite Tenant Foreign Keys:** Child tables reference `(tenant_id, id)` compound keys (e.g., `documents(tenant_id, email_id)` -> `emails(tenant_id, id)`), preventing cross-tenant object linking at the SQL constraint level.
-4. **Append-Only Audit & Deletion Ledger:** `freightops_app` holds `SELECT, INSERT` only on `audit_events` and `deletion_tombstones` (`UPDATE`, `DELETE`, `TRUNCATE` revoked), with recursive secret/URL redaction and backup-restore tombstone reapplication (`POST /api/v1/privacy/restore-reconcile`).
+- **Non-Owner Runtime Role:** Migrations run via `MIGRATION_DATABASE_URL`, while API/Celery runtime sessions connect as `freightops_app` (`NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOINHERIT`, `NOBYPASSRLS`).
+- **Forced Row-Level Security (`FORCE ROW LEVEL SECURITY`):** Every tenant table checks `current_setting('app.current_tenant_id', true)`. Absent context returns zero rows; pool `checkin` executes `rollback() -> RESET ALL -> commit()`, and an `after_begin` hook rebinds tenant GUCs cleanly across sequential transactions (`0008`).
+- **Composite `(tenant_id, id)` Keys & Append-Only Ledgers:** Foreign keys prevent cross-tenant references at the SQL constraint level, and `audit_events` + `deletion_tombstones` grant `SELECT, INSERT` only (`UPDATE`, `DELETE`, `TRUNCATE` revoked in PostgreSQL).
 
 ---
 
-## Security & AI Safety Guarantees
+## Resilience, Failure Modes & Observability
 
-- **Inbound & Attachment Defense:** Signed webhooks (`HMAC-SHA256` + timestamp replay window), bounded `20 MB` streaming uploads, magic-byte sniffing, EICAR malware blocking, encrypted PDF rejection, HTML XSS/SSRF sanitization, and spreadsheet formula injection checks.
-- **Prompt-Injection Isolation:** Untrusted text is wrapped in explicit delimiters; extraction outputs undergo deterministic schema and substring/offset verification with zero arbitrary tool calls or URL fetches.
-- **UI Security & Accessibility:** Next.js sets strict CSP/frame/content-type headers, keeps bearer tokens **exclusively in React memory** (`0` `localStorage` / `sessionStorage` writes), and passes `@axe-core/playwright` WCAG 2.2 AA checks across desktop (`1280px`) and mobile (`360px`) viewports.
-
-See [SECURITY.md](SECURITY.md) for full security architecture details and responsible vulnerability reporting.
+| Failure Scenario | Built-In Engineering Safeguard |
+|---|---|
+| **Prompt Injection in Untrusted Email / PDF** | Delimiter isolation (`P-INQ-001`), zero raw tools, exact character-offset check against sanitized text, HTML script/pixel stripping. |
+| **Model Provider Outage or Usage Cap** | `AI_KILL_SWITCH_ENABLED=true` or `429 AI_QUOTA_EXCEEDED` pauses automated extraction cleanly while keeping manual workflows 100% operational. |
+| **Worker Crash After DB Commit** | Transactional outbox replays missed queue publishes; CAS `fencing_token` prevents split-brain duplicate jobs; `Idempotency-Key` deduplicates retries. |
+| **Backup Restore Resurrecting Erased PII** | `POST /api/v1/privacy/restore-reconcile` replays immutable `deletion_tombstones` after restore so redacted personal data stays scrubbed. |
+| **Observability & Redacted Auditing** | Correlation IDs (`trace_id`) attach to RFC 9457 error responses and single-line JSON structured logs (`core/logging.py`), recursively redacting tokens, passwords, and signed URLs. |
 
 ---
 
@@ -180,11 +200,11 @@ See [SECURITY.md](SECURITY.md) for full security architecture details and respon
 
 | Layer | Technologies | Notes |
 |---|---|---|
-| **Frontend Workspace** | Next.js 15, React 19, TypeScript (`strict`), Tailwind CSS v4 | In-memory auth, CSP headers, Playwright + `@axe-core/playwright` E2E |
-| **Backend API** | Python 3.12+ (FastAPI), Pydantic v2 (`extra="forbid"`), Uvicorn | Modular monolith, RFC 9457 errors, correlation IDs, JSON logging |
+| **Frontend Workspace** | Next.js 15, React 19, TypeScript (`strict`), Tailwind CSS v4 | In-memory bearer state (`0` WebStorage writes), CSP headers, Playwright + `@axe-core/playwright` E2E |
+| **Backend API** | Python 3.12+ (FastAPI), Pydantic v2 (`extra="forbid"`), Uvicorn | Modular monolith, RFC 9457 errors, correlation IDs, structured JSON logging |
 | **Database & Migrations** | PostgreSQL 16 (`pgvector/pgvector:pg16`), SQLAlchemy 2, Alembic | Non-owner `FORCE RLS` (`0001`–`0008`), composite keys, outbox pattern |
 | **Workers & Queue** | Celery 5, Redis 7 | Lease fencing, bounded retries (`max_attempts=3`), DLQ replay |
-| **Object Storage** | MinIO (`cgr.dev/chainguard/minio`) / Local Quarantine Emulator | Private quarantine buckets, SHA-256 verification, signed upload tokens |
+| **Object Storage** | MinIO (`cgr.dev/chainguard/minio`) / Local Quarantine Emulator | Private quarantine buckets, SHA-256 checksums, signed upload tokens |
 | **Contracts & Quality** | OpenAPI 3.1, CycloneDX 1.5 SBOM, Pytest, Ruff, Mypy, Bandit, ESLint | Automated secret/hygiene CI guard, `pip-audit`, AI evaluation harness |
 
 ---
@@ -197,13 +217,15 @@ See [SECURITY.md](SECURITY.md) for full security architecture details and respon
 ├── .githooks/pre-commit            # Local commit guard (blocks protected paths & personal emails)
 ├── .env.example                    # Synthetic environment template (never commit .env)
 ├── compose.yaml                    # Multi-container stack (PG16, Redis, MinIO, API, Worker, Web)
-├── SECURITY.md                     # Security architecture summary & vulnerability reporting policy
-├── architecture/                   # Technical architecture, RLS, AI trust, API & QA specs
+├── SECURITY.md                     # Security policy, built-in controls & responsible disclosure
+├── docs/                           # Technical architecture, multi-agent, RLS, AI trust, API & QA specs
+│   ├── README.md                   # Engineering documentation index
 │   ├── system-architecture.md      # Modular monolith SAD, context view & ADR summary
+│   ├── multi-agent-architecture.md # Agent topology, sequence flow, tool boundaries & failure modes
 │   ├── database-and-rls.md         # Multi-tenant PostgreSQL 16 FORCE RLS & tombstone design
 │   ├── ai-safety-and-evals.md      # Prompt-injection defenses, span verification & eval harness
 │   ├── api-and-pricing-spec.md     # RFC 9457 REST conventions & Decimal golden fixture
-│   └── quality-and-testing.md      # CI gates, Playwright E2E, SAST & defect root-cause summary
+│   └── quality-and-testing.md      # CI gates, Playwright E2E, SAST & live-stack defect root causes
 ├── specs/
 │   ├── openapi.generated.json      # Canonical OpenAPI 3.1 schema snapshot (59 paths)
 │   └── sbom.cdx.json               # Deterministic CycloneDX 1.5 SBOM (33 components)
@@ -221,14 +243,14 @@ See [SECURITY.md](SECURITY.md) for full security architecture details and respon
 │   ├── postgres/init-roles.sh      # Non-owner NOBYPASSRLS runtime role bootstrap
 │   └── terraform/                  # Future IaC placeholder (not provisioned)
 ├── ai-evaluations/                 # Synthetic RFQ classification/extraction & injection eval harness
-└── tests/e2e/                      # Playwright role-journey test documentation
+└── tests/e2e/                      # Playwright role-journey test overview
 ```
 
 ---
 
 ## Getting Started
 
-> **Synthetic Environment Only:** Local development uses `.env.example` and synthetic `.invalid` fixtures. Never commit `.env`, credentials, or real customer data.
+> **Synthetic Environment Only:** Local execution uses `.env.example` and synthetic `.invalid` fixtures. Never commit `.env`, credentials, or real customer data.
 
 ### Option A — Full Stack with Docker Compose
 
@@ -308,7 +330,7 @@ pnpm run test:e2e
 ## Verification & CI Gates
 
 Every pull request and push executes five automated CI gates in [.github/workflows/ci.yml](.github/workflows/ci.yml):
-1. **Repository Hygiene & Secret Guard** — blocks `.env`, secret patterns, private doc directories, and exposed personal emails in commit metadata.
+1. **Repository Hygiene & Secret Guard** — blocks `.env`, secret patterns, protected internal directories/files, and exposed personal emails in commit metadata.
 2. **Backend Lint, Typecheck, Security & Tests** — Ruff, strict Mypy, Bandit SAST, `pip-audit`, Pytest suite (`91%` coverage baseline), OpenAPI contract diff (`specs/openapi.generated.json`), and AI extraction/prompt-injection evaluation gate.
 3. **PostgreSQL 16 Non-Owner RLS Integration** — verifies cross-tenant isolation, append-only audit grants, and webhook alias policies under non-owner role `freightops_app`.
 4. **Frontend Lint, Typecheck, Build & A11y Checks** — TypeScript, ESLint, Next.js standalone production build, and DOM/CSP checks (plus local live Playwright + `@axe-core/playwright` cross-role E2E).
@@ -316,13 +338,15 @@ Every pull request and push executes five automated CI gates in [.github/workflo
 
 ---
 
-## Engineering & Architecture Documentation
+## Engineering Documentation
 
-| Area | Technical Document | Highlights Covered |
+| Area | Document | Focus |
 |---|---|---|
-| **System Architecture** | [architecture/system-architecture.md](architecture/system-architecture.md) | Modular monolith boundaries, outbox/worker topology, trust boundaries & `ADR-001`–`ADR-012` |
-| **Database & Tenancy** | [architecture/database-and-rls.md](architecture/database-and-rls.md) | PostgreSQL 16 `FORCE RLS`, `freightops_app` `NOBYPASSRLS`, composite keys & deletion tombstones |
-| **AI Trust & Evals** | [architecture/ai-safety-and-evals.md](architecture/ai-safety-and-evals.md) | Zero-tool extraction, char-span verifier, kill-switch degradation & CI eval thresholds |
-| **API & Pricing Spec** | [architecture/api-and-pricing-spec.md](architecture/api-and-pricing-spec.md) | RFC 9457 errors, idempotency, `Decimal` `ROUND_HALF_UP` pricing & dual-control approvals |
-| **Quality & E2E Evidence** | [architecture/quality-and-testing.md](architecture/quality-and-testing.md) | Multi-layer test matrix, Playwright/`axe-core` role journeys & live-stack defect root causes |
-| **Contracts & Policy** | [specs/openapi.generated.json](specs/openapi.generated.json) · [specs/sbom.cdx.json](specs/sbom.cdx.json) · [SECURITY.md](SECURITY.md) | Canonical 59-path OpenAPI 3.1 schema, CycloneDX 1.5 SBOM & disclosure policy |
+| **Docs Index** | [docs/README.md](docs/README.md) | Architecture & specification hub |
+| **System Architecture** | [docs/system-architecture.md](docs/system-architecture.md) | Modular monolith boundaries, outbox/worker topology & `ADR-001`–`ADR-012` |
+| **Multi-Agent Design** | [docs/multi-agent-architecture.md](docs/multi-agent-architecture.md) | Bounded agent topology, sequence diagram, tool contracts & failure modes |
+| **Database & Tenancy** | [docs/database-and-rls.md](docs/database-and-rls.md) | PostgreSQL 16 `FORCE RLS`, `freightops_app` `NOBYPASSRLS`, composite keys & tombstones |
+| **AI Trust & Evals** | [docs/ai-safety-and-evals.md](docs/ai-safety-and-evals.md) | Zero-tool extraction, char-span verifier, kill switch & CI eval thresholds |
+| **API & Pricing Spec** | [docs/api-and-pricing-spec.md](docs/api-and-pricing-spec.md) | RFC 9457 errors, idempotency, `Decimal` `ROUND_HALF_UP` pricing & dual-control approvals |
+| **Quality & E2E Evidence** | [docs/quality-and-testing.md](docs/quality-and-testing.md) | Verification matrix, Playwright/`axe-core` role journeys & live-stack defect root causes |
+| **Contracts & Policy** | [specs/openapi.generated.json](specs/openapi.generated.json) · [specs/sbom.cdx.json](specs/sbom.cdx.json) · [SECURITY.md](SECURITY.md) | OpenAPI 3.1 schema (59 paths), CycloneDX 1.5 SBOM (33 components) & disclosure policy |

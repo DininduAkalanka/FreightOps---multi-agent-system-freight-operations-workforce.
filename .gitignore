@@ -45,14 +45,19 @@ infrastructure/terraform/.terraform/
 *.tfvars
 
 # Private internal company & governance documentation (local-only, never commit to public repo)
-/docs/
-docs/
+/company-docs/
 company-docs/
 /AGENTS.md
 *.private.md
 *.local.md
 *.backup
 *.bundle
+commercial-model.md
+discovery-and-market-validation.md
+pilot-agreement-checklist.md
+open-questions-and-assumptions.md
+charter.md
+threat-model.md
 
 # OS / IDE
 .DS_Store

@@ -3,7 +3,7 @@
 
 set -e
 
-forbidden=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^(docs/|company-docs/|AGENTS\.md$|\.env($|\.))' | grep -vE '^\.env\.example$' || true)
+forbidden=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '(^company-docs/|^AGENTS\.md$|^\.env($|\.)|(^|/)(commercial-model|discovery-and-market-validation|pilot-agreement-checklist|open-questions-and-assumptions|charter|threat-model)\.md$)' | grep -vE '^\.env\.example$' || true)
 if [ -n "$forbidden" ]; then
   echo "ERROR: Refusing to commit private/protected files to public repository:" >&2
   echo "$forbidden" >&2

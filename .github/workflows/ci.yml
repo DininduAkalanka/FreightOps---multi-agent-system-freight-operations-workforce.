@@ -27,7 +27,7 @@ jobs:
             echo "ERROR: Environment file must not be committed."
             exit 1
           fi
-          if git ls-files | grep -E '^(docs/|company-docs/|AGENTS\.md$)'; then
+          if git ls-files | grep -E '(^company-docs/|^AGENTS\.md$|(^|/)(commercial-model|discovery-and-market-validation|pilot-agreement-checklist|open-questions-and-assumptions|charter|threat-model)\.md$)'; then
             echo "ERROR: Private company documentation must never be committed to public repository."
             exit 1
           fi
