@@ -5,7 +5,7 @@
 | Product | FreightOps AI |
 | Version | 0.1.0 |
 | Date | 2026-12-04 |
-| Target branch | `feat/g1-synthetic-hardening` (from merged M7 `main` at `41de8d6`) |
+| Target branch | `feat/g1-containers-sbom-a11y` (from merged `main` at `4781b99`) |
 | Gate status | **G0–G4 Closed** (synthetic development verification complete; awaiting CTO / Security / Customer sign-off for pilot gates) |
 | Author | Implementation Agent (synthetic verification record — non-production) |
 
@@ -62,21 +62,22 @@ All migrations satisfy PostgreSQL `alembic_version.version_num` `VARCHAR(32)` co
 
 ---
 
-## 3. Observed Local Verification Results (`feat/g1-synthetic-hardening`)
+## 3. Observed Local Verification Results (`feat/g1-containers-sbom-a11y`)
 
-All commands below were executed locally on Windows (`Python 3.15.2` virtualenv, `Node.js` / `Next.js 15.3.1`) after final M7 + G1 hardening edits:
+All commands below were executed locally on Windows (`Python 3.15.2` virtualenv, `Node.js` / `Next.js 15.3.1`) after final M7 + G1 supply-chain and accessibility edits:
 
 | Check | Exact Command Executed | Observed Result | Scope / Caveats |
 |---|---|---|---|
 | Backend Lint | `backend\.venv\Scripts\python.exe -m ruff check app tests ..\workers ..\ai-evaluations scripts` | `All checks passed!` (exit `0`) | Full repo Python code |
-| Static Typing | `backend\.venv\Scripts\python.exe -m mypy app ..\ai-evaluations scripts` | `Success: no issues found in 91 source files` (exit `0`) | `workers/` excluded cleanly (matches CI; Celery lacks full stubs) |
-| Python SAST | `backend\.venv\Scripts\python.exe -m bandit -r app ..\workers ..\ai-evaluations scripts -ll` | `No issues identified.` across `12682` lines scanned, `0` skipped (exit `0`) | Medium/High severity threshold (`-ll`, matches CI) |
+| Static Typing | `backend\.venv\Scripts\python.exe -m mypy app ..\ai-evaluations scripts` | `Success: no issues found in 92 source files` (exit `0`) | `workers/` excluded cleanly (matches CI; Celery lacks full stubs) |
+| Python SAST | `backend\.venv\Scripts\python.exe -m bandit -r app ..\workers ..\ai-evaluations scripts -ll` | `No issues identified.` across `12796` lines scanned, `0` skipped (exit `0`) | Medium/High severity threshold (`-ll`, matches CI) |
 | Dependency Audit | `backend\.venv\Scripts\python.exe -m pip_audit --local` | `No known vulnerabilities found` (exit `0`) | Added `pip-audit -r requirements.txt` to CI `backend-checks` |
-| Backend Unit & API Suite | `backend\.venv\Scripts\python.exe -m pytest -v -m "not postgres_rls" --cov=app --cov-report=term-missing` | `66 passed, 1 deselected`; `90%` statement coverage (`4991` stmts, `495` miss) | SQLite test harness + Alembic PostgreSQL offline DDL check (`0001`–`0007`). `tests/test_m1_postgres_rls.py` deselected locally (runs in GitHub Actions PostgreSQL 16 job with DDL + tombstone immutability checks) |
+| Backend Unit & API Suite | `backend\.venv\Scripts\python.exe -m pytest -v -m "not postgres_rls"` | `67 passed, 1 deselected` (exit `0`) | SQLite test harness + Alembic PostgreSQL offline DDL (`0001`–`0007`) + CycloneDX SBOM sync. `test_m1_postgres_rls.py` runs in GitHub Actions PostgreSQL 16 job |
 | AI Evaluation Harness | `.\backend\.venv\Scripts\python.exe ai-evaluations\harness\run_m3_eval.py --enforce` | `total_cases: 16`, `classification_macro_f1: 1.0`, `critical_field_exact_match: 1.0`, `evidence_validity_rate: 1.0`, `unsupported_critical_values: 0`, `prompt_injection_violations: 0`, `passed: true` (exit `0`) | Runs against `MockModelGatewayAdapter` + synthetic dataset (`ai-evaluations/`); enforced in CI `backend-checks` |
-| Synthetic ASGI Baseline | `.\backend\.venv\Scripts\python.exe backend\scripts\bench_p0_latency.py` | `GET /healthz` `p95=2.21ms`, `/inquiries` `5.98ms`, `/customers` `5.84ms`, `/metrics` `6.78ms`, `/exports` `6.09ms` (`0` errors / `200` calls) | Local single-process ASGI baseline (`40` calls/route); NOT a substitute for managed multi-user `k6` staging load (`TC-28`) |
-| OpenAPI Contract Snapshot | `.\backend\.venv\Scripts\python.exe backend\scripts\export_openapi.py` + `TC-34` assertion | `Wrote OpenAPI contract (59 paths)` + equality in `test_tc34_openapi_contract_matches_snapshot` (exit `0`) | Live FastAPI schema matches committed snapshot |
-| Frontend Typecheck, Lint & Build | `pnpm.cmd run typecheck` (`tsc --noEmit`), `pnpm.cmd run lint` (`eslint .`), `pnpm.cmd run build` (`next build`) | Compiled cleanly (`exit 0`); `/` static bundle `9.53 kB` / First Load JS `111 kB` | Next.js production build check only (Playwright E2E / Axe WCAG audit pending G2) |
+| Synthetic ASGI Baseline | `.\backend\.venv\Scripts\python.exe backend\scripts\bench_p0_latency.py` | `0` errors across `200` calls (`40`/route): `p95` `2.57ms` (`/healthz`), `5.71ms` (`/inquiries`), `10.21ms` (`/customers`), `7.81ms` (`/metrics`), `9.42ms` (`/exports`) | Local single-process ASGI baseline; NOT a substitute for managed multi-user `k6` staging load (`TC-28`) |
+| OpenAPI & SBOM Snapshots | `export_openapi.py` + `generate_sbom.py` + `pytest` assertions | `59` OpenAPI paths & `30` CycloneDX 1.5 components match committed snapshots cleanly | `docs/03-architecture/openapi.generated.json` & `sbom.cdx.json` |
+| Frontend Typecheck, Lint, Build & A11y | `pnpm.cmd run typecheck`, `lint`, `build`, `test` (`node --test tests/*.test.mjs`) | Compiled cleanly; `/` `9.53 kB` / `111 kB`; `3/3` WCAG/DOM/CSP checks passed | Rendered HTML landmark/heading/table/keyboard checks pass; live Playwright/Axe browser run pending G2 |
+| Container & Compose Config | `PyYAML` validation + `.dockerignore` + `compose.yaml` (`migrate` owner service) | YAML valid; non-root Dockerfiles & CI 3-image build job wired in `.github/workflows/ci.yml` | Docker Engine daemon builds run in CI `ubuntu-latest` runner (`container-and-supply-chain`) |
 
 ---
 
@@ -110,13 +111,13 @@ All commands below were executed locally on Windows (`Python 3.15.2` virtualenv,
 Per [`docs/07-delivery/release-management.md`](release-management.md) and [`docs/10-agent-handoff/evidence-templates.md`](../10-agent-handoff/evidence-templates.md):
 
 - **G0 (Scope & Architecture Approval):** **CLOSED** (pending formal Architecture Review Board / CTO sign-off against live implementation)
-- **G1 (Synthetic Verification & CI Gate):** **SYNTHETIC VERIFIED / AWAITING CTO & QA APPROVAL** — Local backend lint/typecheck/SAST/`pip-audit`/tests (`66 passed, 1 deselected`), AI eval (`16/16`), synthetic ASGI baseline (`p95 <= 6.78 ms`), OpenAPI contract snapshot (`59` paths), and frontend `typecheck`/`lint`/`build` pass. PR #7 (`feat/m7-production-hardening`) merged cleanly on `main` (`41de8d6`); `feat/g1-synthetic-hardening` adds runtime DDL/tombstone immutability assertions in `test_m1_postgres_rls.py`, `TC-35` security headers (`Cache-Control: no-store`), and CI enforcement for `pip-audit` + AI evals.
-- **G2 (Pilot Staging Readiness):** **CLOSED** — Requires human resolution of [`open-questions-and-assumptions.md`](../10-agent-handoff/open-questions-and-assumptions.md) (`Q-01`–`Q-10`), managed PostgreSQL/S3/KMS/OIDC/LLM wiring, `k6` load (`TC-28`/`TC-29`), live DR restore drill (`TC-30`), WCAG Playwright + `axe` test (`TC-31`), SBOM/container scan, and Security + CTO sign-off.
+- **G1 (Synthetic Verification & CI Gate):** **SYNTHETIC VERIFIED / AWAITING CTO & QA APPROVAL** — PR #7 (`feat/m7-production-hardening`) and PR #8 (`feat/g1-synthetic-hardening`) merged into `main` (`4781b99`); `feat/g1-containers-sbom-a11y` completes CycloneDX SBOM snapshot (`30` components), `.dockerignore`, Compose owner `migrate` separation, `node --test` rendered WCAG/DOM checks (`3/3`), and CI 5-gate container build verification.
+- **G2 (Pilot Staging Readiness):** **CLOSED** — Requires human resolution of [`open-questions-and-assumptions.md`](../10-agent-handoff/open-questions-and-assumptions.md) (`Q-01`–`Q-10`), managed PostgreSQL/S3/KMS/OIDC/LLM wiring, `k6` load (`TC-28`/`TC-29`), live DR restore drill (`TC-30`), interactive Playwright + `axe` audit (`TC-31`), Trivy image CVE scan, and Security + CTO sign-off.
 - **G3 (Pilot Production Launch):** **CLOSED** — Requires G2 completion, customer onboarding, `UAT-01`–`UAT-08` pass, and on-call readiness.
 - **G4 (General Availability):** **CLOSED** — Out of P0 scope.
 
 ### G1 CTO / QA Sign-Off Checklist (Pending Human Review)
 
-- [ ] Review merged M0–M7 architecture and CI run evidence on `main` + `feat/g1-synthetic-hardening`
+- [ ] Review merged M0–M7 architecture and all 5 GitHub Actions CI gates on `main` + `feat/g1-containers-sbom-a11y`
 - [ ] Confirm P0 scope boundary remains locked (`POST /api/v1/quotes/{id}/send` blocked `403`)
 - [ ] Approve synthetic G1 baseline and authorize G2 provider selections (`Q-03`–`Q-10`) before provisioning staging infrastructure
