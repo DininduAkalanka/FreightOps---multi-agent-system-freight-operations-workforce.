@@ -41,6 +41,7 @@ from app.inquiries.schemas import (
     ManualInquiryCreateIn,
 )
 from app.inquiries.verifier import VerifiedProposalResult, verify_and_sanitize_proposal
+from app.usage.service import reserve_usage_event
 
 _EDITABLE_REVISION_FIELDS = (
     "mode",
@@ -388,6 +389,16 @@ def extract_inquiry_from_email(
         else:
             db.flush()
         return get_inquiry_detail(db, tenant_id=tenant_id, inquiry_id=inquiry.id)
+
+    # Meter usage deduplicated by email ID and enforce tenant AI quota (FR-23, TC-22).
+    reserve_usage_event(
+        db,
+        tenant_id=tenant_id,
+        source_event_id=f"email:{email.id}",
+        metric="ai_extraction",
+        amount=1,
+        correlation_id=correlation_id,
+    )
 
     active_gateway: ModelGatewayPort = gateway or MockModelGatewayAdapter()
     body_text = email.sanitized_text_preview or ""

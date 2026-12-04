@@ -1,1 +1,1 @@
-"""Operational exception tracking, assignment, and evidence-backed resolution (M6)."""
+"""Operational exception handling with immutable transition history (M6)."""
