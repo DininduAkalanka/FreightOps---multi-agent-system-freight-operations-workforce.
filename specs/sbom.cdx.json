@@ -149,6 +149,13 @@
       "version": "2.4.1"
     },
     {
+      "name": "opentelemetry-api",
+      "purl": "pkg:pypi/opentelemetry-api@1.45.3",
+      "scope": "required",
+      "type": "library",
+      "version": "1.45.3"
+    },
+    {
       "name": "packaging",
       "purl": "pkg:pypi/packaging@26.4",
       "scope": "required",
