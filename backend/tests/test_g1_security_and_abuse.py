@@ -217,7 +217,7 @@ def test_tc34_cyclonedx_sbom_matches_manifests() -> None:
         sys.path.insert(0, str(scripts_dir))
     from generate_sbom import build_sbom_dict
 
-    sbom_path = repo_root / "docs" / "03-architecture" / "sbom.cdx.json"
+    sbom_path = repo_root / "specs" / "sbom.cdx.json"
     committed = json.loads(sbom_path.read_text(encoding="utf-8"))
     assert build_sbom_dict() == committed
     assert committed["bomFormat"] == "CycloneDX"

@@ -18,7 +18,7 @@ _SECRET_PATTERN = re.compile(
 
 
 class StructuredJsonFormatter(logging.Formatter):
-    """Emit single-line JSON logs aligned with docs/08-operations/sre-and-observability.md."""
+    """Emit single-line JSON logs with secret redaction and correlation IDs."""
 
     def __init__(self, *, service_name: str, environment: str) -> None:
         super().__init__()

@@ -87,7 +87,8 @@ def build_sbom_dict() -> dict[str, Any]:
 
 
 def main() -> int:
-    out_path = _REPO_ROOT / "docs" / "03-architecture" / "sbom.cdx.json"
+    out_path = _REPO_ROOT / "specs" / "sbom.cdx.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     sbom = build_sbom_dict()
     out_path.write_text(json.dumps(sbom, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"Wrote CycloneDX SBOM ({len(sbom['components'])} components) to {out_path}")

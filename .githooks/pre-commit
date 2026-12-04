@@ -1,0 +1,20 @@
+#!/bin/sh
+# Block accidental commits of private company documentation, .env files, or personal email headers.
+
+set -e
+
+forbidden=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^(docs/|company-docs/|AGENTS\.md$|\.env($|\.))' | grep -vE '^\.env\.example$' || true)
+if [ -n "$forbidden" ]; then
+  echo "ERROR: Refusing to commit private/protected files to public repository:" >&2
+  echo "$forbidden" >&2
+  exit 1
+fi
+
+author_email=$(git var GIT_AUTHOR_IDENT | sed -n 's/.*<\(.*\)>.*/\1/p')
+case "$author_email" in
+  *@gmail.com|*@yahoo.com|*@outlook.com|*@hotmail.com)
+    echo "ERROR: Personal author email '$author_email' detected. Set your GitHub noreply email:" >&2
+    echo '  git config user.email "<id>+<username>@users.noreply.github.com"' >&2
+    exit 1
+    ;;
+esac

@@ -152,7 +152,7 @@ def _make_golden_fixtures(
 
 
 def test_tc13_golden_1300_usd_air_pricing_fixture() -> None:
-    """Reproduce exact 1300.00 USD fixture from docs/03-architecture/pricing-engine.md."""
+    """Reproduce exact 1300.00 USD deterministic air-freight pricing golden fixture."""
     inquiry_id, inq_rev, rv, rows, rules = _make_golden_fixtures()
     fixed_now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 

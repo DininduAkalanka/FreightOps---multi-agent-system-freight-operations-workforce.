@@ -24,7 +24,7 @@ DEFAULT_DATASET_PATH = _REPO_ROOT / "ai-evaluations" / "datasets" / "m3_syntheti
 
 @dataclass(slots=True)
 class EvaluationReport:
-    """Computed metrics matching docs/04-ai/evaluation-plan.md release gates."""
+    """Computed extraction and prompt-injection release gate metrics."""
 
     total_cases: int
     classification_macro_f1: float

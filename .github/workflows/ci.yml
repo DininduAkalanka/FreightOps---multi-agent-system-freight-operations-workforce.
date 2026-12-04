@@ -19,10 +19,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Reject committed .env files
+        with:
+          fetch-depth: 25
+      - name: Reject committed .env and private company documentation
         run: |
           if git ls-files | grep -E '(^|/)\.env(\.|$)' | grep -vE '\.env\.example$'; then
             echo "ERROR: Environment file must not be committed."
+            exit 1
+          fi
+          if git ls-files | grep -E '^(docs/|company-docs/|AGENTS\.md$)'; then
+            echo "ERROR: Private company documentation must never be committed to public repository."
+            exit 1
+          fi
+      - name: Enforce privacy-safe commit emails
+        run: |
+          if git log -n 25 --format="%ae%n%ce" | grep -iE '@(gmail|yahoo|outlook|hotmail)\.com$'; then
+            echo "ERROR: Personal email address detected in commit metadata. Use GitHub noreply email."
             exit 1
           fi
       - name: Scan tracked files for high-risk secret patterns
@@ -171,7 +183,7 @@ jobs:
           import json, pathlib, sys
           sys.path.insert(0, "backend/scripts")
           from generate_sbom import build_sbom_dict
-          committed = json.loads(pathlib.Path("docs/03-architecture/sbom.cdx.json").read_text(encoding="utf-8"))
+          committed = json.loads(pathlib.Path("specs/sbom.cdx.json").read_text(encoding="utf-8"))
           assert build_sbom_dict() == committed, "SBOM snapshot is out of date; run python backend/scripts/generate_sbom.py"
           print(f"Verified CycloneDX SBOM ({len(committed['components'])} components).")
           EOF

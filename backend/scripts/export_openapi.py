@@ -27,7 +27,8 @@ def generate_openapi_dict() -> dict[str, object]:
 
 
 def main() -> int:
-    out_path = _REPO_ROOT / "docs" / "03-architecture" / "openapi.generated.json"
+    out_path = _REPO_ROOT / "specs" / "openapi.generated.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     schema = generate_openapi_dict()
     out_path.write_text(json.dumps(schema, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     paths = schema.get("paths")

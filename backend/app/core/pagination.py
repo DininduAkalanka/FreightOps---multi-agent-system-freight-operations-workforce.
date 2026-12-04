@@ -1,4 +1,4 @@
-"""Bounded, opaque HMAC-signed cursor pagination (docs/03-architecture/api-contract.md)."""
+"""Bounded, opaque HMAC-signed cursor pagination."""
 
 from __future__ import annotations
 

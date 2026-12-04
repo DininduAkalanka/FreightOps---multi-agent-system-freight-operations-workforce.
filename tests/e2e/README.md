@@ -1,3 +1,3 @@
 # End-to-End Tests (Playwright)
 
-Browser workflow verification against the local synthetic Compose stack (M5–M7, `docs/06-quality/test-cases.md`).
+Browser role-journey and WCAG 2.2 AA workflow verification (`apps/web/tests/e2e/role-journeys.spec.ts`) against the local synthetic Compose stack.

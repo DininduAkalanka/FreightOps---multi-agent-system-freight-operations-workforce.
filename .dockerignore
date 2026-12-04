@@ -18,6 +18,8 @@ apps/web/out
 .coverage
 coverage.xml
 docs
+company-docs
+AGENTS.md
 ai-evaluations
 **/test-results
 **/playwright-report

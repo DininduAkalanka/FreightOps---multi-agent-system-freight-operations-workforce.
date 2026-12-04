@@ -19,7 +19,7 @@ class FieldErrorDetail(BaseModel):
 
 
 class ProblemDetail(BaseModel):
-    """RFC 9457 compliant error payload per docs/03-architecture/api-contract.md."""
+    """RFC 9457 compliant error payload for the FreightOps REST API."""
 
     type: str
     title: str

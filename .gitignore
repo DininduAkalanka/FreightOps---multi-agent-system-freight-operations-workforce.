@@ -44,6 +44,16 @@ infrastructure/terraform/.terraform/
 *.tfstate.*
 *.tfvars
 
+# Private internal company & governance documentation (local-only, never commit to public repo)
+/docs/
+docs/
+company-docs/
+/AGENTS.md
+*.private.md
+*.local.md
+*.backup
+*.bundle
+
 # OS / IDE
 .DS_Store
 Thumbs.db

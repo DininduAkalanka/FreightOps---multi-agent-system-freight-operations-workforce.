@@ -247,7 +247,7 @@ def test_tc20_tc30_privacy_export_legal_hold_deletion_and_restore_tombstone(
 def test_tc34_openapi_contract_matches_generated_snapshot(test_settings: Settings) -> None:
     """Ensure committed OpenAPI 3.1 contract snapshot matches live FastAPI routes cleanly."""
     repo_root = Path(__file__).resolve().parents[2]
-    snapshot_path = repo_root / "docs" / "03-architecture" / "openapi.generated.json"
+    snapshot_path = repo_root / "specs" / "openapi.generated.json"
     assert snapshot_path.exists()
     committed = json.loads(snapshot_path.read_text(encoding="utf-8"))
 
