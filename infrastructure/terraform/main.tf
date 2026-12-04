@@ -212,13 +212,13 @@ resource "aws_iam_role_policy" "ecs_task_least_privilege" {
         ]
       },
       {
-        Effect = "Allow"
-        Action = ["kms:Decrypt", "kms:GenerateDataKey"]
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
         Resource = [aws_kms_key.platform.arn]
       },
       {
-        Effect = "Allow"
-        Action = ["secretsmanager:GetSecretValue"]
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
         Resource = [for s in aws_secretsmanager_secret.runtime_secrets : s.arn]
       }
     ]
