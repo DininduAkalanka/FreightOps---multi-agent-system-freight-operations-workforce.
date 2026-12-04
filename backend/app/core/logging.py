@@ -13,7 +13,8 @@ trace_id_ctx: ContextVar[str] = ContextVar("trace_id", default="-")
 tenant_pseudonym_ctx: ContextVar[str] = ContextVar("tenant_pseudonym", default="-")
 
 _SECRET_PATTERN = re.compile(
-    r"(?i)(bearer\s+[a-z0-9\-._~+/]+=*|secret[=:]\s*\S+|token[=:]\s*\S+|password[=:]\s*\S+)"
+    r"(?i)(bearer\s+[a-z0-9\-._~+/]+=*|secret[=:]\s*\S+|token[=:]\s*\S+"
+    r"|password[=:]\s*\S+|api[_-]?key[=:]\s*\S+)"
 )
 
 

@@ -1,0 +1,107 @@
+# FreightOps AI — Prometheus / OpenTelemetry SLO & Security Alert Rules (NFR-14, TC-36)
+groups:
+  - name: freightops.slo.availability_and_latency
+    rules:
+      - alert: FreightOpsHigh5xxErrorRate
+        expr: >
+          sum(rate(freightops_http_requests_total{status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(freightops_http_requests_total[5m])), 1) > 0.005
+        for: 5m
+        labels:
+          severity: critical
+          requirement: NFR-01
+          tc_id: TC-28
+        annotations:
+          summary: "API 5xx error rate exceeded 0.5% monthly SLO budget"
+          runbook: "Check /health/ready, inspect correlation_id trace logs, verify PG16/Redis connectivity"
+
+      - alert: FreightOpsApiP95LatencyBreach
+        expr: >
+          histogram_quantile(
+            0.95,
+            sum(rate(freightops_http_request_duration_seconds_bucket[5m])) by (le, route)
+          ) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          requirement: NFR-02
+          tc_id: TC-28
+        annotations:
+          summary: "Core endpoint p95 latency exceeded 500 ms target"
+          runbook: "Inspect DB connection pool wait time, slow SQL plans, and active worker concurrency"
+
+  - name: freightops.ai.latency_budget_and_killswitch
+    rules:
+      - alert: FreightOpsAiGatewayLatencyBreach
+        expr: >
+          histogram_quantile(
+            0.95,
+            sum(rate(freightops_model_gateway_duration_seconds_bucket[5m])) by (le)
+          ) > 30
+        for: 5m
+        labels:
+          severity: warning
+          requirement: NFR-03
+          tc_id: TC-29
+        annotations:
+          summary: "Model gateway extraction p95 latency exceeded 30s"
+          runbook: "Evaluate switching AI_KILL_SWITCH_ENABLED=true to isolate degraded LLM provider; manual path unaffected"
+
+      - alert: FreightOpsAiTenantBudgetSurge80Pct
+        expr: >
+          (freightops_tenant_ai_usage_month / clamp_min(freightops_tenant_ai_quota_limit, 1)) >= 0.8
+        for: 5m
+        labels:
+          severity: warning
+          requirement: NFR-12
+          tc_id: TC-22
+        annotations:
+          summary: "Tenant AI quota utilization reached >=80% of monthly cap"
+          runbook: "Verify deduplicated usage events; manual inquiry and quotation workflows remain active past 429 cutoff"
+
+      - alert: FreightOpsAiKillSwitchActive
+        expr: freightops_ai_kill_switch_enabled == 1
+        for: 1m
+        labels:
+          severity: info
+          requirement: NFR-14
+          tc_id: TC-36
+        annotations:
+          summary: "AI kill switch active — AI extraction routes fail closed (503) while manual operations continue"
+          runbook: "Keep AI disabled until provider incident root cause and verifier checks pass post-incident review"
+
+  - name: freightops.security_and_durability
+    rules:
+      - alert: FreightOpsQuarantineMalwareSpike
+        expr: sum(increase(freightops_quarantine_blocked_total[15m])) > 5
+        for: 5m
+        labels:
+          severity: high
+          requirement: SEC-06
+          tc_id: TC-05
+        annotations:
+          summary: "Elevated blocked/malware attachments detected in quarantine scanner"
+          runbook: "Audit sender tenant aliases, inspect quarantine scanner events, do not lift quarantine holds"
+
+      - alert: FreightOpsOutboxDlqBacklog
+        expr: freightops_jobs_dlq_total > 0
+        for: 5m
+        labels:
+          severity: warning
+          requirement: FR-22
+          tc_id: TC-21
+        annotations:
+          summary: "Dead-letter queue contains exhausted background jobs"
+          runbook: "Inspect redacted failure_code in jobs table and trigger bounded operator replay after fix"
+
+      - alert: FreightOpsDbPoolSaturation
+        expr: freightops_db_pool_checked_out / clamp_min(freightops_db_pool_size, 1) > 0.9
+        for: 5m
+        labels:
+          severity: critical
+          requirement: NFR-01
+          tc_id: TC-28
+        annotations:
+          summary: "PostgreSQL application role connection pool utilization > 90%"
+          runbook: "Verify non-owner session release paths and worker pool sizing"
