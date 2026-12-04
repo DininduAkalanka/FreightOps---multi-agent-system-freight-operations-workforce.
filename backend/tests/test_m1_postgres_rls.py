@@ -225,10 +225,24 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert aliases_b[0].tenant_id == tenant_b
             assert {inq.tenant_id for inq in db.scalars(select(Inquiry)).all()} == {tenant_b}
 
-            # 6. Verify audit_events is append-only for runtime role (no UPDATE/DELETE).
+            # 6. Verify audit_events and privacy/tombstone tables are append-only for runtime role,
+            #    and runtime role cannot execute DDL/migrations (SEC-03, TC-19, TC-20, TC-33).
             with pytest.raises(ProgrammingError):
                 db.execute(text("DELETE FROM audit_events"))
                 db.commit()
+            db.rollback()
+            with pytest.raises(ProgrammingError):
+                db.execute(text("UPDATE audit_events SET action = 'tampered'"))
+                db.commit()
+            db.rollback()
+            with pytest.raises(ProgrammingError):
+                db.execute(text("DELETE FROM deletion_tombstones"))
+                db.commit()
+            db.rollback()
+            with pytest.raises(ProgrammingError):
+                db.execute(text("CREATE TABLE unauthorized_runtime_ddl (id int)"))
+                db.commit()
+            db.rollback()
     finally:
         app_engine.dispose()
         owner_engine.dispose()
