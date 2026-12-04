@@ -135,7 +135,12 @@ export function InquiryReviewPanel({
           No extracted inquiries yet. Run extraction on a clean email from the inbox above.
         </p>
       ) : (
-        <div className="mt-3 overflow-x-auto">
+        <div
+          className="mt-3 overflow-x-auto"
+          role="region"
+          aria-label="Extracted inquiries table"
+          tabIndex={0}
+        >
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-slate-700">

@@ -361,10 +361,10 @@ pnpm run test:e2e
 
 Every pull request and push executes five automated CI gates in [.github/workflows/ci.yml](.github/workflows/ci.yml):
 1. **Repository Hygiene & Secret Guard** — blocks `.env`, secret patterns, protected internal directories/files, and exposed personal emails in commit metadata.
-2. **Backend Lint, Typecheck, Security & Tests** — Ruff, strict Mypy, Bandit SAST, `pip-audit`, Pytest suite (`90%` coverage baseline, `80` unit/API + PG16 RLS CI), OpenAPI contract diff (`specs/openapi.generated.json`), and AI extraction/prompt-injection evaluation gate.
+2. **Backend Lint, Typecheck, Security & Tests** — Ruff, strict Mypy, Bandit SAST, `pip-audit`, Pytest suite (`90%` coverage baseline, `84` unit/API + PG16 RLS CI), OpenAPI contract diff (`specs/openapi.generated.json`), AI extraction/prompt-injection evaluation gate, DR restore/tombstone drill (`TC-30`), and `25`-VU concurrency regression benchmark (`TC-28`).
 3. **PostgreSQL 16 Non-Owner RLS Integration** — verifies cross-tenant isolation, append-only audit grants, and webhook alias policies under non-owner role `freightops_app`.
-4. **Frontend Lint, Typecheck, Build & A11y Checks** — TypeScript, ESLint, Next.js standalone production build, and DOM/CSP checks (plus local live Playwright + `@axe-core/playwright` cross-role E2E).
-5. **Container Build & SBOM Supply Chain** — Compose configuration validation, CycloneDX 1.5 SBOM verification (`specs/sbom.cdx.json`), and multi-stage Docker builds (`api`, `worker`, `web`).
+4. **Frontend Lint, Typecheck, Build & Live E2E** — TypeScript, ESLint, Next.js standalone production build, DOM/CSP checks, plus automated multi-container Playwright + `@axe-core/playwright` cross-role E2E (`compose-e2e-playwright`).
+5. **Container Build, Trivy CVE Scan & SBOM Supply Chain** — Compose configuration validation, CycloneDX 1.5 SBOM verification (`specs/sbom.cdx.json`), multi-stage Docker builds (`api`, `worker`, `web`), and Trivy (`CRITICAL,HIGH`, `ignore-unfixed: true`) vulnerability gates.
 
 ---
 

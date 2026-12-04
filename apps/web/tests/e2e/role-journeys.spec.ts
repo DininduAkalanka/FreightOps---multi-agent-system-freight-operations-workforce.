@@ -180,6 +180,7 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
 
     // --- ROLE 3 AGAIN: DISTINCT REVIEWER approves & exports quote ---
     await page.getByRole("button", { name: "Demo Reviewer (MFA)" }).click();
+    await expect(page.getByText(/Signed in as.*Acme Reviewer/i)).toBeVisible();
     await expect(page.getByRole("heading", { name: /Review Queue/i })).toBeVisible();
     await page.locator("#review-decision-reason").fill(`Approved E2E golden quote (${suffix})`);
     await main.getByRole("button", { name: "Approve" }).first().click();
@@ -194,6 +195,7 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
 
     // --- ROLE 4: TENANT ADMIN MFA (Privacy Export & Restore Tombstone Reconcile) ---
     await page.getByRole("button", { name: "Demo Admin (MFA)" }).click();
+    await expect(page.getByText(/Signed in as.*Acme Admin/i)).toBeVisible();
     await expect(page.getByRole("heading", { name: /Privacy Export, Deletion Holds/i })).toBeVisible();
     await page.getByRole("button", { name: "Generate Tenant Export" }).click();
     await expect(page.getByText(/Generated tenant privacy export/i)).toBeVisible();

@@ -44,15 +44,18 @@ _ALLOWED_TRANSITIONS: dict[str, set[str]] = {
 }
 
 
-def _serialize_shipment(db: Session, row: Shipment) -> ShipmentOut:
-    doc_ids = list(
-        db.scalars(
-            select(Document.id).where(
-                Document.tenant_id == row.tenant_id,
-                Document.shipment_id == row.id,
-            )
-        ).all()
-    )
+def _serialize_shipment(
+    db: Session, row: Shipment, *, doc_ids: list[uuid.UUID] | None = None
+) -> ShipmentOut:
+    if doc_ids is None:
+        doc_ids = list(
+            db.scalars(
+                select(Document.id).where(
+                    Document.tenant_id == row.tenant_id,
+                    Document.shipment_id == row.id,
+                )
+            ).all()
+        )
     return ShipmentOut(
         id=row.id,
         customer_id=row.customer_id,
@@ -279,8 +282,22 @@ def list_shipments_endpoint(
             item_id=tail.id,
             filter_fingerprint=filter_fp,
         )
+    docs_by_ship: dict[uuid.UUID, list[uuid.UUID]] = {}
+    if items:
+        ship_ids = [r.id for r in items]
+        doc_rows = db.execute(
+            select(Document.shipment_id, Document.id).where(
+                Document.tenant_id == ctx.tenant_id,
+                Document.shipment_id.in_(ship_ids),
+            )
+        ).all()
+        for s_id, d_id in doc_rows:
+            if s_id is not None:
+                docs_by_ship.setdefault(s_id, []).append(d_id)
     return CursorPage(
-        items=[_serialize_shipment(db, r) for r in items],
+        items=[
+            _serialize_shipment(db, r, doc_ids=docs_by_ship.get(r.id, [])) for r in items
+        ],
         next_cursor=next_cursor,
         has_more=has_more,
     )

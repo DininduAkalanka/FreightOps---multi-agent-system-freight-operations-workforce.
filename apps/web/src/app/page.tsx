@@ -35,7 +35,12 @@ export default function HomePage() {
               Select a workspace role above or click any section in the left navigation bar to test
               live synthetic P0 workflows.
             </p>
-            <div className="mt-4 overflow-x-auto">
+            <div
+              className="mt-4 overflow-x-auto"
+              role="region"
+              aria-label="Module implementation status table"
+              tabIndex={0}
+            >
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-700">

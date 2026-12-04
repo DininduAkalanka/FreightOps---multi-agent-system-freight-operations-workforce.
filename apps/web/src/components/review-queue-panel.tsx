@@ -90,7 +90,12 @@ export function ReviewQueuePanel({
       {approvals.length === 0 ? (
         <p className="mt-3 text-sm text-slate-600">No approval requests in queue.</p>
       ) : (
-        <div className="mt-3 overflow-x-auto">
+        <div
+          className="mt-3 overflow-x-auto"
+          role="region"
+          aria-label="Approval queue table"
+          tabIndex={0}
+        >
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 text-slate-700">
