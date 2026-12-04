@@ -258,7 +258,7 @@ erDiagram
 │   └── quality-and-testing.md      # CI gates, Playwright E2E, SAST & live-stack defect root causes
 ├── specs/
 │   ├── openapi.generated.json      # Canonical OpenAPI 3.1 schema snapshot (59 paths)
-│   └── sbom.cdx.json               # Deterministic CycloneDX 1.5 SBOM (33 components)
+│   └── sbom.cdx.json               # Deterministic CycloneDX 1.5 SBOM (35 components)
 ├── apps/web/                       # Next.js 15 TypeScript UI + Playwright E2E & WCAG test suites
 ├── backend/
 │   ├── app/                        # Modular FastAPI domain services & RLS enforcement
@@ -361,7 +361,7 @@ pnpm run test:e2e
 
 Every pull request and push executes five automated CI gates in [.github/workflows/ci.yml](.github/workflows/ci.yml):
 1. **Repository Hygiene & Secret Guard** — blocks `.env`, secret patterns, protected internal directories/files, and exposed personal emails in commit metadata.
-2. **Backend Lint, Typecheck, Security & Tests** — Ruff, strict Mypy, Bandit SAST, `pip-audit`, Pytest suite (`91%` coverage baseline), OpenAPI contract diff (`specs/openapi.generated.json`), and AI extraction/prompt-injection evaluation gate.
+2. **Backend Lint, Typecheck, Security & Tests** — Ruff, strict Mypy, Bandit SAST, `pip-audit`, Pytest suite (`90%` coverage baseline, `80` unit/API + PG16 RLS CI), OpenAPI contract diff (`specs/openapi.generated.json`), and AI extraction/prompt-injection evaluation gate.
 3. **PostgreSQL 16 Non-Owner RLS Integration** — verifies cross-tenant isolation, append-only audit grants, and webhook alias policies under non-owner role `freightops_app`.
 4. **Frontend Lint, Typecheck, Build & A11y Checks** — TypeScript, ESLint, Next.js standalone production build, and DOM/CSP checks (plus local live Playwright + `@axe-core/playwright` cross-role E2E).
 5. **Container Build & SBOM Supply Chain** — Compose configuration validation, CycloneDX 1.5 SBOM verification (`specs/sbom.cdx.json`), and multi-stage Docker builds (`api`, `worker`, `web`).
@@ -379,4 +379,4 @@ Every pull request and push executes five automated CI gates in [.github/workflo
 | **AI Trust & Governance** | [docs/ai-safety-and-evals.md](docs/ai-safety-and-evals.md) | Document AI quarantine security, HITL decision locks, zero raw tools, kill-switch & CI eval thresholds |
 | **API & Pricing Spec** | [docs/api-and-pricing-spec.md](docs/api-and-pricing-spec.md) | RFC 9457 errors, idempotency, `Decimal` `ROUND_HALF_UP` pricing & dual-control approvals |
 | **Quality & E2E Evidence** | [docs/quality-and-testing.md](docs/quality-and-testing.md) | Verification matrix, Playwright/`axe-core` role journeys & live-stack defect root causes |
-| **Contracts & Policy** | [specs/openapi.generated.json](specs/openapi.generated.json) · [specs/sbom.cdx.json](specs/sbom.cdx.json) · [SECURITY.md](SECURITY.md) | OpenAPI 3.1 schema (59 paths), CycloneDX 1.5 SBOM (33 components) & disclosure policy |
+| **Contracts & Policy** | [specs/openapi.generated.json](specs/openapi.generated.json) · [specs/sbom.cdx.json](specs/sbom.cdx.json) · [SECURITY.md](SECURITY.md) | OpenAPI 3.1 schema (59 paths), CycloneDX 1.5 SBOM (35 components) & disclosure policy |

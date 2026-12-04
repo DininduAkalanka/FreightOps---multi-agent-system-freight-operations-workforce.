@@ -121,6 +121,13 @@
       "version": "5.7.0"
     },
     {
+      "name": "cryptography",
+      "purl": "pkg:pypi/cryptography@51.0.1",
+      "scope": "required",
+      "type": "library",
+      "version": "51.0.1"
+    },
+    {
       "name": "fastapi",
       "purl": "pkg:pypi/fastapi@0.165.1",
       "scope": "required",
@@ -175,6 +182,13 @@
       "scope": "required",
       "type": "library",
       "version": "2.14.4"
+    },
+    {
+      "name": "pyjwt",
+      "purl": "pkg:pypi/pyjwt@2.15.1",
+      "scope": "required",
+      "type": "library",
+      "version": "2.15.1"
     },
     {
       "name": "pytest-asyncio",

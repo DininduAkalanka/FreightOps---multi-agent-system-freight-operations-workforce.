@@ -25,7 +25,7 @@ from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, trace_id_ctx
 from app.customers.router import router as customers_router
 from app.documents.router import router as documents_router
-from app.documents.storage import LocalQuarantineStorageAdapter, ObjectStoragePort
+from app.documents.storage import ObjectStoragePort, build_storage_adapter
 from app.exceptions.router import router as exceptions_router
 from app.inbox.router import router as inbox_router
 from app.inquiries.router import router as inquiries_router
@@ -63,10 +63,7 @@ def create_app(
     )
 
     db_engine = engine or build_engine(cfg)
-    storage = object_storage or LocalQuarantineStorageAdapter(
-        base_dir=cfg.quarantine_storage_dir,
-        signing_secret=cfg.secret_key.get_secret_value(),
-    )
+    storage = object_storage or build_storage_adapter(cfg)
     app.state.settings = cfg
     app.state.db_engine = db_engine
     app.state.session_factory = build_session_factory(db_engine)
@@ -156,6 +153,7 @@ def create_app(
             "phase": "P0-M7",
             "adapters": {
                 "oidc": cfg.oidc_mode,
+                "storage": cfg.storage_mode,
                 "model_gateway": gateway_mode,
             },
             "deferred_features": {

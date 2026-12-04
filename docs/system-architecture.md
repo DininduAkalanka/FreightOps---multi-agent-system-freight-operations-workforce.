@@ -40,10 +40,10 @@ flowchart LR
 
 | Module (`backend/app/`) | Owned Responsibilities | Key Downstream Dependencies |
 |---|---|---|
-| `core/` | Fail-closed config (`SecretStr`), RFC 9457 error formatting, redacted JSON logging, signed cursor pagination, `Idempotency-Key` ledger, SQLAlchemy RLS hooks | PostgreSQL session lifecycle |
-| `auth/` & `organizations/` | Bearer verification (`MockOIDCAdapter` in P0), RBAC + MFA checks, tenant memberships, last-admin guard, signed inbound routing aliases | `audit/` |
-| `inbox/` & `documents/` | HMAC webhook ingestion, replay protection, two-step quarantine upload registration, magic-byte/EICAR/encrypted-PDF/XSS scanning, doc extraction & matching | Storage port, `workflows/` |
-| `inquiries/` | Prompt delimiter wrapping, extraction gateway invocation, deterministic char-span verifier, immutable `inquiry_revisions`, optimistic locking, kill-switch fallback | `usage/`, `audit/` |
+| `core/` | Fail-closed config (`SecretStr`), SSRF/allowlist outbound validator (`network.py`), RFC 9457 errors, redacted JSON logging, signed cursors, `Idempotency-Key` ledger, SQLAlchemy RLS hooks | PostgreSQL session lifecycle |
+| `auth/` & `organizations/` | Bearer verification (`MockOIDCAdapter` & `JWKS_OIDCAdapter` RS256/ES256 JWKS), RBAC + MFA checks, memberships, last-admin guard, signed aliases | `audit/` |
+| `inbox/` & `documents/` | HMAC webhook ingestion, replay protection, two-step quarantine upload (`LocalQuarantineStorageAdapter` & `S3QuarantineStorageAdapter` AWS SigV4), malware/PDF/XSS scan, doc matching | Storage port, `workflows/` |
+| `inquiries/` | Prompt delimiter wrapping, extraction gateway (`MockModelGatewayAdapter` & `HttpModelGatewayAdapter`), deterministic char-span verifier, immutable revisions, kill-switch fallback | `usage/`, `audit/` |
 | `rates/` & `quotations/` | Atomic CSV tariff import, formula-injection guard, distinct-reviewer rate publish, pure `Decimal` pricing calculator, factual clarification drafts | `inquiries/`, `audit/` |
 | `approvals/` | Quote submission, MFA-gated distinct-reviewer approve/reject bound to immutable `payload_hash` & expiry, approved manual export gate (`403` send disabled) | `quotations/`, `audit/` |
 | `shipments/`, `customers/`, `exceptions/` | Tenant customer directory, manual shipment lifecycle (`If-Match` version concurrency), cross-doc semantic discrepancy queue with full state history | `documents/`, `audit/` |

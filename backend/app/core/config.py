@@ -51,7 +51,10 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # Object storage (quarantine & raw artifacts)
+    storage_mode: Literal["local", "s3"] = "local"
     s3_endpoint_url: str = "http://localhost:9000"
+    s3_region: str = "us-east-1"
+    s3_use_path_style: bool = True
     s3_bucket_name: str = "freightops-local-quarantine"
     s3_access_key: SecretStr = SecretStr("local_synthetic_minio_key")
     s3_secret_key: SecretStr = SecretStr("local_synthetic_minio_secret")
@@ -68,10 +71,21 @@ class Settings(BaseSettings):
     oidc_mode: Literal["mock", "oidc"] = "mock"
     oidc_issuer_url: str = "https://mock-oidc.example.invalid"
     oidc_audience: str = "freightops-local"
+    oidc_jwks_url: str | None = None
+    oidc_jwks_cache_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+    oidc_allowed_algorithms: tuple[str, ...] = ("RS256", "ES256")
+    oidc_allow_insecure_local: bool = False
     access_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
 
-    # AI / Model Gateway (P0: mock or allowlisted provider only; no silent fallback)
-    model_gateway_mode: Literal["mock", "disabled"] = "mock"
+    # AI / Model Gateway (P0: mock, allowlisted HTTP, or disabled; no silent fallback)
+    model_gateway_mode: Literal["mock", "http", "disabled"] = "mock"
+    model_gateway_url: str | None = None
+    model_gateway_api_key: SecretStr = SecretStr("")
+    model_gateway_provider_name: str = "http_gateway"
+    model_gateway_model_id: str = "freightops-structured-v1"
+    model_gateway_timeout_seconds: float = Field(default=20.0, ge=1.0, le=60.0)
+    model_gateway_allowed_hosts: list[str] = Field(default_factory=list)
+    model_gateway_allow_insecure_local: bool = False
     ai_kill_switch_enabled: bool = False
 
     # Synthetic data guard (must remain False outside local/test)
@@ -92,6 +106,23 @@ class Settings(BaseSettings):
                 raise ValueError("allow_synthetic_seed cannot be True in staging or production")
             if self.model_gateway_mode == "mock":
                 raise ValueError("model_gateway_mode='mock' is forbidden in staging or production")
+            if self.model_gateway_mode == "http":
+                if not self.model_gateway_url or not self.model_gateway_url.startswith("https://"):
+                    raise ValueError(
+                        "model_gateway_url must use https:// when HTTP gateway is enabled"
+                    )
+                if not self.model_gateway_allowed_hosts:
+                    raise ValueError(
+                        "model_gateway_allowed_hosts must be configured for HTTP model gateway"
+                    )
+                if not self.model_gateway_api_key.get_secret_value().strip():
+                    raise ValueError(
+                        "model_gateway_api_key must be configured outside local/test"
+                    )
+            if self.storage_mode == "s3" and not self.s3_endpoint_url.startswith("https://"):
+                raise ValueError(
+                    "s3_endpoint_url must use https:// outside local/test"
+                )
 
             for field_name in ("secret_key", "webhook_signing_secret", "s3_secret_key"):
                 raw_val = getattr(self, field_name).get_secret_value().strip()

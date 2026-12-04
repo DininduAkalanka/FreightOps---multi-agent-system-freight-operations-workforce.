@@ -5,6 +5,7 @@ export interface SystemCapabilities {
   phase: string;
   adapters: {
     oidc: string;
+    storage?: string;
     model_gateway: string;
   };
   deferred_features: {
