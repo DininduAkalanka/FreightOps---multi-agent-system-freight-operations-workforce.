@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "test": "node --test tests/*.test.mjs",
+    "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -16,7 +17,9 @@
     "react-dom": "19.1.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/eslintrc": "3.3.1",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "4.1.4",
     "@types/node": "22.15.2",
     "@types/react": "19.1.2",

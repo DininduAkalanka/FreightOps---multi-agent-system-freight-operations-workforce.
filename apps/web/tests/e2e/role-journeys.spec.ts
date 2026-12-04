@@ -1,0 +1,207 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+const SYNTHETIC_RATE_CSV = [
+  "rate_ref,carrier_ref,mode,origin_namespace,origin_code,destination_namespace,destination_code,service,basis,min_qty,max_qty,currency,unit_amount,minimum_charge,effective_from,effective_to,priority,surcharge_rule_ref,volumetric_divisor_ref",
+  "AIR-E2E-1,CARR-SYNTH,air,IATA,FRA,IATA,ORD,STANDARD,per_kg,0,5000,USD,3.00,100.00,2026-01-01,2026-12-31,100,SUR_DEMO,VOL_DEMO_6000",
+].join("\n");
+
+async function assertZeroSeriousA11yViolations(page: Page, contextLabel: string) {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  const serious = results.violations.filter(
+    (v) => v.impact === "critical" || v.impact === "serious",
+  );
+  expect(
+    serious,
+    `${contextLabel}: serious/critical axe violations: ${JSON.stringify(serious, null, 2)}`,
+  ).toEqual([]);
+}
+
+test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
+  test("J1: Unauthenticated UX, desktop+360px responsive layout & WCAG audit", async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    await page.goto("/");
+    await expect(
+      page.getByRole("heading", { name: /FreightOps AI — Operations Workspace/i }),
+    ).toBeVisible();
+
+    // Unauthenticated tab clicks must guide user rather than silently do nothing.
+    const nav = page.getByRole("navigation");
+    for (const label of ["Inbox", "Inquiries", "Quotations & Rates", "Review Queue"]) {
+      await nav.getByRole("button", { name: label }).click();
+      await expect(page.getByText(/Quick Local Sign-In/i).first()).toBeVisible();
+    }
+
+    await nav.getByRole("button", { name: "Overview" }).click();
+    await expect(page.getByRole("heading", { name: "Module Implementation Status" })).toBeVisible();
+    await assertZeroSeriousA11yViolations(page, "Overview (Desktop 1280px)");
+
+    // Mobile 360px responsive check (TC-31: zero horizontal page overflow).
+    await page.setViewportSize({ width: 360, height: 780 });
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(hasOverflow, "Desktop/mobile 360px viewport must not overflow horizontally").toBe(false);
+    await assertZeroSeriousA11yViolations(page, "Overview (Mobile 360px)");
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("J2-J5: Full Coordinator -> Pricing Officer -> Reviewer -> Admin cross-role E2E journey", async ({
+    page,
+  }) => {
+    const server5xx: Array<{ url: string; status: number }> = [];
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("response", (res) => {
+      if (res.status() >= 500) server5xx.push({ url: res.url(), status: res.status() });
+    });
+
+    const suffix = Date.now().toString(36).slice(-5);
+    await page.goto("/");
+
+    // --- ROLE 1: COORDINATOR ---
+    await page.getByRole("button", { name: "Demo Coordinator" }).click();
+    await expect(page.getByText(/Signed in as.*Acme Coordinator/i)).toBeVisible();
+    await expect(page.locator("#tenant-switcher")).toContainText("Acme Freight Synthetic");
+
+    // Verify token is NEVER written to WebStorage (SEC-01).
+    const storageCounts = await page.evaluate(() => ({
+      ls: window.localStorage.length,
+      ss: window.sessionStorage.length,
+    }));
+    expect(storageCounts).toEqual({ ls: 0, ss: 0 });
+
+    // Inbox tab: inspect email & extract inquiry.
+    await expect(page.getByRole("heading", { name: /Smart Logistics Inbox/i })).toBeVisible();
+    const inspectBtn = page.getByRole("button", { name: "Inspect" }).first();
+    await inspectBtn.click();
+    await expect(page.getByText(/Attachments \(/i)).toBeVisible();
+    await assertZeroSeriousA11yViolations(page, "Coordinator Inbox");
+
+    // Switch to Inquiries, review inquiry, auto-populated fields check (DEF-FE-02), correct & confirm.
+    const nav = page.getByRole("navigation");
+    const main = page.getByRole("main");
+    await nav.getByRole("button", { name: /Inquiries/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /Inquiry Extraction & Split-Source Review/i }),
+    ).toBeVisible();
+    await main.getByRole("button", { name: "Review", exact: true }).first().click();
+    await expect(page.locator("#inq-origin")).not.toHaveValue("");
+    await page.locator("#inq-weight").fill("350");
+    await page.locator("#inq-reason").fill(`E2E verified 350 kg (${suffix})`);
+    await page.getByRole("button", { name: "Save New Revision" }).click();
+    await expect(page.getByText(/Saved immutable revision/i)).toBeVisible();
+    await page.getByRole("button", { name: /Confirm Revision/i }).click();
+    await expect(page.getByText(/Confirmed revision.*status: confirmed/i)).toBeVisible();
+    await assertZeroSeriousA11yViolations(page, "Coordinator Inquiry Review");
+
+    // Coordinator RBAC negative check on Quotations & Rates CSV import -> must be 403 blocked.
+    await nav.getByRole("button", { name: /Quotations & Rates/i }).click();
+    await page.locator("#rate-version-name").fill(`Unauthorized Coord Tariff ${suffix}`);
+    await page.locator("#rate-csv-input").fill(SYNTHETIC_RATE_CSV);
+    await page.getByRole("button", { name: "Validate & Import Draft" }).click();
+    await expect(main.getByRole("alert")).toContainText("403");
+
+    // Shipments & Exceptions tab (DEF-FE-03): create Customer + Manual Shipment + advance milestone.
+    await nav.getByRole("button", { name: /Shipments & Exceptions/i }).click();
+    const custRef = `E2E-CUST-${suffix}`;
+    const shipRef = `E2E-SHP-${suffix}`;
+    await page.getByLabel("Customer Name").fill(`E2E Customer ${suffix}`);
+    await page.getByLabel("Customer Reference").fill(custRef);
+    await page.getByLabel("Customer Email").fill(`ops-${suffix}@example.invalid`);
+    await page.getByRole("button", { name: "Add Customer" }).click();
+    await expect(page.getByText("Created tenant-scoped customer record.")).toBeVisible();
+    await expect(page.getByText(custRef).first()).toBeVisible();
+
+    await page.getByLabel("Shipment Customer").selectOption({ label: custRef });
+    await page.getByLabel("Shipment Reference").fill(shipRef);
+    await page.getByLabel("Shipment Origin").fill("FRA");
+    await page.getByLabel("Shipment Destination").fill("ORD");
+    await page.getByRole("button", { name: "Create Manual Shipment" }).click();
+    await expect(
+      page.getByText("Created manual shipment (no carrier API booking in P0)."),
+    ).toBeVisible();
+    await expect(page.getByText(shipRef).first()).toBeVisible();
+
+    // --- ROLE 2: PRICING OFFICER (CSV import + self-publish 403 block) ---
+    await page.getByRole("button", { name: "Demo Pricing Officer" }).click();
+    await expect(page.getByText(/Signed in as.*Acme Pricing/i)).toBeVisible();
+    const rateName = `E2E Air Tariff ${suffix}`;
+    await page.locator("#rate-version-name").fill(rateName);
+    await page.locator("#rate-csv-input").fill(SYNTHETIC_RATE_CSV);
+    await page.getByRole("button", { name: "Validate & Import Draft" }).click();
+    await expect(page.getByText(`Imported draft rate version '${rateName}'`)).toBeVisible();
+
+    // Creator attempts self-publish -> must be blocked 403.
+    const draftLi = page.locator("li", { hasText: rateName });
+    await draftLi.getByRole("button", { name: "Publish (Reviewer)" }).click();
+    await expect(main.getByRole("alert")).toContainText("403");
+
+    // --- ROLE 3: REVIEWER (Publish rate sheet) ---
+    await page.getByRole("button", { name: "Demo Reviewer (MFA)" }).click();
+    await expect(page.getByText(/Signed in as.*Acme Reviewer/i)).toBeVisible();
+    await nav.getByRole("button", { name: /Quotations & Rates/i }).click();
+    await page.locator("li", { hasText: rateName }).getByRole("button", { name: "Publish (Reviewer)" }).click();
+    await expect(page.getByText(`Published rate version '${rateName}'`)).toBeVisible();
+
+    // --- ROLE 1 AGAIN: COORDINATOR creates Golden 1300.00 USD quote & submits for approval ---
+    await page.getByRole("button", { name: "Demo Coordinator" }).click();
+    await expect(page.getByText(/Signed in as.*Acme Coordinator/i)).toBeVisible();
+    await nav.getByRole("button", { name: /Quotations & Rates/i }).click();
+    await page.locator("#quote-inquiry-select").selectOption({ index: 1 });
+    await page.locator("#quote-rate-select").selectOption({ label: rateName });
+    await page.getByRole("button", { name: "Calculate Deterministic Quote" }).click();
+    await expect(page.getByRole("heading", { name: /Total:\s*1300\.00 USD/ })).toBeVisible();
+
+    // Draft quote cannot be exported prior to distinct reviewer approval -> 422 blocked.
+    await page.getByRole("button", { name: "Export Approved Draft (Manual)" }).click();
+    await expect(main.getByRole("alert")).toContainText("422");
+
+    await page.getByRole("button", { name: /Submit Revision \d+ for Approval/i }).click();
+    await expect(page.getByText(/Submitted revision \d+ for distinct reviewer approval/i)).toBeVisible();
+
+    // Creator self-approval attempt in Review Queue -> 403 blocked cleanly.
+    await nav.getByRole("button", { name: /Review Queue/i }).click();
+    await page.locator("#review-decision-reason").fill("Self approval negative test");
+    await main.getByRole("button", { name: "Approve" }).first().click();
+    await expect(main.getByRole("alert")).toContainText("403");
+
+    // --- ROLE 3 AGAIN: DISTINCT REVIEWER approves & exports quote ---
+    await page.getByRole("button", { name: "Demo Reviewer (MFA)" }).click();
+    await expect(page.getByRole("heading", { name: /Review Queue/i })).toBeVisible();
+    await page.locator("#review-decision-reason").fill(`Approved E2E golden quote (${suffix})`);
+    await main.getByRole("button", { name: "Approve" }).first().click();
+    await expect(page.getByText(/Recorded approved on quote revision/i)).toBeVisible();
+    await assertZeroSeriousA11yViolations(page, "Reviewer Approval Queue");
+
+    // Manual export succeeds post-approval.
+    await nav.getByRole("button", { name: /Quotations & Rates/i }).click();
+    await page.locator("li", { hasText: "approved" }).first().getByRole("button", { name: "Inspect Lines" }).click();
+    await page.getByRole("button", { name: "Export Approved Draft (Manual)" }).click();
+    await expect(page.getByText(/Generated approved manual export bundle/i)).toBeVisible();
+
+    // --- ROLE 4: TENANT ADMIN MFA (Privacy Export & Restore Tombstone Reconcile) ---
+    await page.getByRole("button", { name: "Demo Admin (MFA)" }).click();
+    await expect(page.getByRole("heading", { name: /Privacy Export, Deletion Holds/i })).toBeVisible();
+    await page.getByRole("button", { name: "Generate Tenant Export" }).click();
+    await expect(page.getByText(/Generated tenant privacy export/i)).toBeVisible();
+    await page.getByRole("button", { name: "Reconcile Tombstones" }).click();
+    await expect(page.getByText(/Reconciled \d+ deletion tombstone/i)).toBeVisible();
+    await assertZeroSeriousA11yViolations(page, "Admin Privacy Governance");
+
+    expect(server5xx, `Unexpected 5xx API responses: ${JSON.stringify(server5xx)}`).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+});

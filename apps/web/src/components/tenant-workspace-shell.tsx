@@ -65,6 +65,14 @@ const MOCK_DEMO_PERSONAS = [
     defaultTab: "inbox" as WorkspaceTabId,
   },
   {
+    label: "Demo Pricing Officer",
+    subject: "demo-pricing",
+    email: "pricing@acme.example.invalid",
+    display_name: "Acme Pricing",
+    mfa_verified: true,
+    defaultTab: "quotations" as WorkspaceTabId,
+  },
+  {
     label: "Demo Reviewer (MFA)",
     subject: "demo-reviewer",
     email: "reviewer@acme.example.invalid",
@@ -210,21 +218,22 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     }
     setLoading(true);
     setErrorMessage(null);
+    setMe(null);
     setSelectedTenantId("");
     resetTenantCollections();
     try {
       const profile = await fetchMe(cleanToken);
-      setMe(profile);
       const first = profile.memberships[0];
       if (first) {
-        setSelectedTenantId(first.tenant_id);
         await loadTenantData(cleanToken, first.tenant_id, first.role);
+        setSelectedTenantId(first.tenant_id);
         if (targetTab) {
           setActiveTab(targetTab);
         } else if (activeTab === "overview") {
           setActiveTab(first.role === "tenant_admin" ? "settings" : "inbox");
         }
       }
+      setMe(profile);
     } catch (err) {
       setMe(null);
       setErrorMessage(err instanceof Error ? err.message : "Failed to load session");
@@ -363,8 +372,9 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                   <button
                     type="button"
                     aria-current={active ? "page" : undefined}
+                    disabled={loading}
                     onClick={() => setActiveTab(item.id)}
-                    className={`flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm transition ${
+                    className={`flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm transition disabled:opacity-60 ${
                       active
                         ? "bg-slate-800 font-semibold text-white"
                         : "text-slate-200 hover:bg-slate-800/60"
