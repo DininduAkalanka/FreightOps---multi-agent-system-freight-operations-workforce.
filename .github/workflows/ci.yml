@@ -139,11 +139,18 @@ jobs:
               conn.execute("GRANT USAGE ON SCHEMA public TO freightops_app")
               conn.commit()
           EOF
-      - name: Run PostgreSQL RLS tests
+      - name: Run PostgreSQL RLS & PG16 DR restore tests
         env:
           TEST_POSTGRES_MIGRATION_URL: postgresql+psycopg://freightops_owner:ci_synthetic_owner_pw@localhost:5432/freightops_ci
           TEST_POSTGRES_APP_URL: postgresql+psycopg://freightops_app:ci_synthetic_app_pw@localhost:5432/freightops_ci
+          PG16_DR_DOCKER_IMAGE: pgvector/pgvector:pg16
         run: python -m pytest -v -m postgres_rls
+      - name: Run standalone PG16 pg_dump/pg_restore DR drill CLI (TC-30)
+        env:
+          TEST_POSTGRES_MIGRATION_URL: postgresql+psycopg://freightops_owner:ci_synthetic_owner_pw@localhost:5432/freightops_ci
+          TEST_POSTGRES_APP_URL: postgresql+psycopg://freightops_app:ci_synthetic_app_pw@localhost:5432/freightops_ci
+          PG16_DR_DOCKER_IMAGE: pgvector/pgvector:pg16
+        run: python scripts/pg16_dr_restore_drill.py --enforce
 
   frontend-checks:
     name: Frontend Lint, Typecheck & Build
@@ -181,6 +188,17 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+      - name: Check Terraform formatting & validate non-applied IaC baseline
+        working-directory: infrastructure/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
       - name: Validate Compose configuration
         run: docker compose config --quiet
       - name: Verify CycloneDX SBOM matches pinned manifests
