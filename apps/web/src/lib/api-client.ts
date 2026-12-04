@@ -400,6 +400,31 @@ export interface DashboardMetricsOut {
   usage_period_total: number;
 }
 
+export interface PrivacyExportOut {
+  id: string;
+  status: string;
+  record_counts: Record<string, number>;
+  bundle_sha256: string;
+  expires_at: string;
+  created_at: string;
+  records?: Record<string, Array<Record<string, unknown>>> | null;
+}
+
+export interface DeletionRequestOut {
+  id: string;
+  subject_type: string;
+  subject_id: string;
+  legal_basis: string;
+  legal_hold: boolean;
+  hold_reason: string | null;
+  status: string;
+  requested_by_user_id: string;
+  approved_by_user_id: string | null;
+  executed_at: string | null;
+  created_at: string;
+  version: number;
+}
+
 export function getApiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 }
@@ -1020,4 +1045,85 @@ export async function fetchDashboardMetrics(
     throw new Error(`Metrics lookup failed (${response.status})`);
   }
   return (await response.json()) as DashboardMetricsOut;
+}
+
+export async function fetchPrivacyExports(
+  token: string,
+  tenantId: string,
+): Promise<PrivacyExportOut[]> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/exports`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Privacy export lookup failed (${response.status})`);
+  }
+  return (await response.json()) as PrivacyExportOut[];
+}
+
+export async function createPrivacyExport(
+  token: string,
+  tenantId: string,
+): Promise<PrivacyExportOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/exports`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ expires_in_days: 7 }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Privacy export failed (${response.status})`);
+  }
+  return (await response.json()) as PrivacyExportOut;
+}
+
+export async function fetchDeletionRequests(
+  token: string,
+  tenantId: string,
+): Promise<DeletionRequestOut[]> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/deletion-requests`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Deletion request list failed (${response.status})`);
+  }
+  return (await response.json()) as DeletionRequestOut[];
+}
+
+export async function triggerTombstoneReconcile(
+  token: string,
+  tenantId: string,
+): Promise<{ tombstones_checked: number; records_rescrubbed: number }> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/privacy/restore-reconcile`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Tombstone reconcile failed (${response.status})`);
+  }
+  return (await response.json()) as {
+    tombstones_checked: number;
+    records_rescrubbed: number;
+  };
 }
