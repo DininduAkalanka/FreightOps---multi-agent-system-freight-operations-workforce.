@@ -52,11 +52,12 @@ export default function HomePage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-xl font-semibold text-slate-900">
-                SaaS Foundation &amp; Workspace Shell
+                FreightOps AI — Operations Workspace
               </h1>
               <p className="text-sm text-slate-600">
-                Milestone M1 synthetic baseline — mock OIDC auth, active-membership tenant context,
-                and RBAC.
+                P0 synthetic workspace (M0–M7) — mock OIDC + MFA auth, tenant RLS context,
+                grounded extraction, Decimal pricing, dual-control approvals &amp; privacy
+                governance.
               </p>
             </div>
             <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">

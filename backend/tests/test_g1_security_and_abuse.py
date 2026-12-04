@@ -203,3 +203,22 @@ def test_tc05_and_tc16_mime_spoofing_customer_pagination_and_shipment_transition
 
     with build_session_factory(sqlite_engine)() as db:
         assert db.scalar(select(func.count()).select_from(Job)) == 0
+
+
+def test_tc34_cyclonedx_sbom_matches_manifests() -> None:
+    """Committed CycloneDX 1.5 SBOM must stay in sync with pinned dependencies."""
+    import json
+    import sys
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    scripts_dir = repo_root / "backend" / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from generate_sbom import build_sbom_dict
+
+    sbom_path = repo_root / "docs" / "03-architecture" / "sbom.cdx.json"
+    committed = json.loads(sbom_path.read_text(encoding="utf-8"))
+    assert build_sbom_dict() == committed
+    assert committed["bomFormat"] == "CycloneDX"
+    assert len(committed["components"]) >= 25
