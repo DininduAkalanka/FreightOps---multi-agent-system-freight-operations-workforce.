@@ -275,7 +275,7 @@ pnpm run build
 | **M4 — Quotation Engine** | Approved rate CSV import/publish, deterministic `Decimal` pricing, golden fixture (`1300.00 USD`) | **Complete & CI Verified** |
 | **M5 — Approval Workflows** | Distinct reviewer + MFA approval, immutable payload hash binding, P0 manual export gate | **Complete & CI Verified** |
 | **M6 — Operational Workspace** | Doc match/compare, exceptions history, customers, manual shipments, AI quotas & analytics | **Complete & CI Verified** |
-| **M7 — Production Hardening** | MFA privacy exports, legal-hold deletion tombstones, restore reconcile, OpenAPI contract, G1 evidence | **Implemented & Locally Verified** |
+| **M7 — Production Hardening** | MFA privacy exports, legal-hold deletion tombstones, restore reconcile, OpenAPI contract, G1 packet | **Complete & G1 Hardening Ready** |
 
 All pull requests and pushes execute four CI gates in [.github/workflows/ci.yml](.github/workflows/ci.yml): **Repository Hygiene & Secret Guard**, **Backend Lint/Typecheck/SAST/Tests**, **PostgreSQL 16 Non-Owner RLS Integration**, and **Frontend Lint/Typecheck/Build**.
 

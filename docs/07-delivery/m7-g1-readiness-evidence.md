@@ -5,7 +5,7 @@
 | Product | FreightOps AI |
 | Version | 0.1.0 |
 | Date | 2026-12-04 |
-| Target branch | `feat/m7-production-hardening` (from `main` at `130813e`) |
+| Target branch | `feat/g1-synthetic-hardening` (from merged M7 `main` at `41de8d6`) |
 | Gate status | **G0–G4 Closed** (synthetic development verification complete; awaiting CTO / Security / Customer sign-off for pilot gates) |
 | Author | Implementation Agent (synthetic verification record — non-production) |
 
@@ -62,19 +62,21 @@ All migrations satisfy PostgreSQL `alembic_version.version_num` `VARCHAR(32)` co
 
 ---
 
-## 3. Observed Local Verification Results (`feat/m7-production-hardening`)
+## 3. Observed Local Verification Results (`feat/g1-synthetic-hardening`)
 
-All commands below were executed locally on Windows (`Python 3.15.2` virtualenv, `Node.js` / `Next.js 15.3.1`) after final M7 code edits:
+All commands below were executed locally on Windows (`Python 3.15.2` virtualenv, `Node.js` / `Next.js 15.3.1`) after final M7 + G1 hardening edits:
 
 | Check | Exact Command Executed | Observed Result | Scope / Caveats |
 |---|---|---|---|
 | Backend Lint | `backend\.venv\Scripts\python.exe -m ruff check app tests ..\workers ..\ai-evaluations scripts` | `All checks passed!` (exit `0`) | Full repo Python code |
-| Static Typing | `backend\.venv\Scripts\python.exe -m mypy app ..\ai-evaluations scripts` | `Success: no issues found in 90 source files` (exit `0`) | `workers/` excluded cleanly (matches CI; Celery lacks full stubs) |
-| Python SAST | `backend\.venv\Scripts\python.exe -m bandit -r app ..\workers ..\ai-evaluations scripts -ll` | `No issues identified.` across `12558` lines scanned, `0` skipped (exit `0`) | Medium/High severity threshold (`-ll`, matches CI) |
-| Backend Unit & API Suite | `backend\.venv\Scripts\python.exe -m pytest -v -m "not postgres_rls" --cov=app --cov-report=term-missing` | `64 passed, 1 deselected, 2 warnings in 9.63s`; `90%` statement coverage (`4988` stmts, `522` miss) | SQLite test harness + Alembic PostgreSQL offline DDL check (`0001`–`0007`). `tests/test_m1_postgres_rls.py` deselected locally (runs in GitHub Actions PostgreSQL 16 job) |
-| AI Evaluation Harness | `.\backend\.venv\Scripts\python.exe ai-evaluations\harness\run_m3_eval.py --enforce` | `total_cases: 16`, `classification_macro_f1: 1.0`, `critical_field_exact_match: 1.0`, `evidence_validity_rate: 1.0`, `unsupported_critical_values: 0`, `prompt_injection_violations: 0`, `passed: true` (exit `0`) | Runs against `MockModelGatewayAdapter` + synthetic dataset (`ai-evaluations/`), not a hosted frontier LLM |
-| OpenAPI Contract Snapshot | `.\backend\.venv\Scripts\python.exe backend\scripts\export_openapi.py` + `TC-34` assertion | `Wrote OpenAPI contract (59 paths)` + byte/JSON equality in `test_tc34_openapi_contract_matches_snapshot` (exit `0`) | Live FastAPI schema matches committed snapshot |
-| Frontend Typecheck, Lint & Build | `pnpm.cmd run typecheck` (`tsc --noEmit`), `pnpm.cmd run lint` (`eslint .`), `pnpm.cmd run build` (`next build`) | Compiled cleanly (`exit 0`); `/` static bundle `9.53 kB` / First Load JS `111 kB` | Next.js production build check only (no Playwright E2E or Axe accessibility audit executed yet) |
+| Static Typing | `backend\.venv\Scripts\python.exe -m mypy app ..\ai-evaluations scripts` | `Success: no issues found in 91 source files` (exit `0`) | `workers/` excluded cleanly (matches CI; Celery lacks full stubs) |
+| Python SAST | `backend\.venv\Scripts\python.exe -m bandit -r app ..\workers ..\ai-evaluations scripts -ll` | `No issues identified.` across `12682` lines scanned, `0` skipped (exit `0`) | Medium/High severity threshold (`-ll`, matches CI) |
+| Dependency Audit | `backend\.venv\Scripts\python.exe -m pip_audit --local` | `No known vulnerabilities found` (exit `0`) | Added `pip-audit -r requirements.txt` to CI `backend-checks` |
+| Backend Unit & API Suite | `backend\.venv\Scripts\python.exe -m pytest -v -m "not postgres_rls" --cov=app --cov-report=term-missing` | `66 passed, 1 deselected`; `90%` statement coverage (`4991` stmts, `495` miss) | SQLite test harness + Alembic PostgreSQL offline DDL check (`0001`–`0007`). `tests/test_m1_postgres_rls.py` deselected locally (runs in GitHub Actions PostgreSQL 16 job with DDL + tombstone immutability checks) |
+| AI Evaluation Harness | `.\backend\.venv\Scripts\python.exe ai-evaluations\harness\run_m3_eval.py --enforce` | `total_cases: 16`, `classification_macro_f1: 1.0`, `critical_field_exact_match: 1.0`, `evidence_validity_rate: 1.0`, `unsupported_critical_values: 0`, `prompt_injection_violations: 0`, `passed: true` (exit `0`) | Runs against `MockModelGatewayAdapter` + synthetic dataset (`ai-evaluations/`); enforced in CI `backend-checks` |
+| Synthetic ASGI Baseline | `.\backend\.venv\Scripts\python.exe backend\scripts\bench_p0_latency.py` | `GET /healthz` `p95=2.21ms`, `/inquiries` `5.98ms`, `/customers` `5.84ms`, `/metrics` `6.78ms`, `/exports` `6.09ms` (`0` errors / `200` calls) | Local single-process ASGI baseline (`40` calls/route); NOT a substitute for managed multi-user `k6` staging load (`TC-28`) |
+| OpenAPI Contract Snapshot | `.\backend\.venv\Scripts\python.exe backend\scripts\export_openapi.py` + `TC-34` assertion | `Wrote OpenAPI contract (59 paths)` + equality in `test_tc34_openapi_contract_matches_snapshot` (exit `0`) | Live FastAPI schema matches committed snapshot |
+| Frontend Typecheck, Lint & Build | `pnpm.cmd run typecheck` (`tsc --noEmit`), `pnpm.cmd run lint` (`eslint .`), `pnpm.cmd run build` (`next build`) | Compiled cleanly (`exit 0`); `/` static bundle `9.53 kB` / First Load JS `111 kB` | Next.js production build check only (Playwright E2E / Axe WCAG audit pending G2) |
 
 ---
 
@@ -84,8 +86,9 @@ All commands below were executed locally on Windows (`Python 3.15.2` virtualenv,
 |---|---|---|
 | `FR-21`, `SEC-14`, `TC-20` | MFA-gated `tenant_admin` export (`POST/GET /api/v1/exports`) & deletion lifecycle (`POST /api/v1/deletion-requests`, `POST .../execute`) | Cross-tenant read blocked (`404` RLS/tenant scope); missing MFA (`403 MFA_REQUIRED`) & non-admin blocked (`403`); legal hold (`legal_hold=True`) blocks execute with `409 LEGAL_HOLD_ACTIVE`; approved execution scrubs email/doc PII (`[REDACTED_BY_DELETION_REQUEST]`), writes immutable `DeletionTombstone`, and records audit events. |
 | `NFR-04`, `SEC-13`, `TC-30` | Backup restore tombstone reconciliation (`POST /api/v1/privacy/restore-reconcile`) | Simulating pre-deletion PII restored into `emails` after deletion executes `reapply_deletion_tombstones`, deterministically re-scrubbing restored records (`records_rescrubbed == 1`) without deleting audit tombstones. |
+| `SEC-03`, `SEC-05`, `TC-33`, `TC-35` | HTTP security headers, XSS/SSRF stripping, CORS & non-owner runtime privilege separation | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Permissions-Policy`, `Cache-Control: no-store` on `/api/`, untrusted CORS Origin blocked, `169.254.169.254` / `javascript:` / `<script>` stripped, spoofed ELF/ZIP/HTML files quarantined, and `freightops_app` DDL/`DELETE deletion_tombstones` blocked in `test_m1_postgres_rls.py`. |
 | `NFR-01`, `NFR-14`, `SEC-13`, `TC-36` | AI outage / kill-switch graceful degradation | Setting `ai_kill_switch_enabled=True` leaves manual inquiry creation, rate import/publish, deterministic quoting, distinct-reviewer approval, and manual P0 export fully operational while email AI intake skips model invocation cleanly (`manual_review_required`). |
-| `NFR-11`, `SEC-11`, `TC-34` | API schema drift & repository security hygiene | Committed `docs/03-architecture/openapi.generated.json` (`59` paths) matches FastAPI output; Alembic PostgreSQL DDL renders cleanly across all 7 migrations within `VARCHAR(32)` revision limit. |
+| `NFR-11`, `SEC-11`, `TC-34` | API schema drift, supply chain & repository security hygiene | Committed `docs/03-architecture/openapi.generated.json` (`59` paths) matches FastAPI output; Alembic PostgreSQL DDL renders cleanly across all 7 migrations within `VARCHAR(32)` revision limit; `pip-audit --local` found 0 known CVEs. |
 
 ---
 
@@ -107,7 +110,13 @@ All commands below were executed locally on Windows (`Python 3.15.2` virtualenv,
 Per [`docs/07-delivery/release-management.md`](release-management.md) and [`docs/10-agent-handoff/evidence-templates.md`](../10-agent-handoff/evidence-templates.md):
 
 - **G0 (Scope & Architecture Approval):** **CLOSED** (pending formal Architecture Review Board / CTO sign-off against live implementation)
-- **G1 (Synthetic Verification & CI Gate):** **LOCAL VERIFIED / PENDING CI & CTO REVIEW** — Local backend lint/typecheck/SAST/tests (`64 passed, 1 deselected`), AI eval (`16/16`), OpenAPI contract snapshot (`59` paths), and frontend `typecheck`/`lint`/`build` pass. Live PostgreSQL 16 non-owner RLS CI job (`test_m1_postgres_rls.py` covering M1–M7 models including `PrivacyExport`, `DeletionRequest`, `DeletionTombstone`) runs upon PR push to GitHub Actions.
-- **G2 (Pilot Staging Readiness):** **CLOSED** — Requires managed PostgreSQL/S3/KMS/OIDC/LLM wiring, `TC-28`/`TC-29` load tests, `TC-30` live DR restore drill, `TC-31` accessibility test, SBOM/container scan, and Security + CTO sign-off.
+- **G1 (Synthetic Verification & CI Gate):** **SYNTHETIC VERIFIED / AWAITING CTO & QA APPROVAL** — Local backend lint/typecheck/SAST/`pip-audit`/tests (`66 passed, 1 deselected`), AI eval (`16/16`), synthetic ASGI baseline (`p95 <= 6.78 ms`), OpenAPI contract snapshot (`59` paths), and frontend `typecheck`/`lint`/`build` pass. PR #7 (`feat/m7-production-hardening`) merged cleanly on `main` (`41de8d6`); `feat/g1-synthetic-hardening` adds runtime DDL/tombstone immutability assertions in `test_m1_postgres_rls.py`, `TC-35` security headers (`Cache-Control: no-store`), and CI enforcement for `pip-audit` + AI evals.
+- **G2 (Pilot Staging Readiness):** **CLOSED** — Requires human resolution of [`open-questions-and-assumptions.md`](../10-agent-handoff/open-questions-and-assumptions.md) (`Q-01`–`Q-10`), managed PostgreSQL/S3/KMS/OIDC/LLM wiring, `k6` load (`TC-28`/`TC-29`), live DR restore drill (`TC-30`), WCAG Playwright + `axe` test (`TC-31`), SBOM/container scan, and Security + CTO sign-off.
 - **G3 (Pilot Production Launch):** **CLOSED** — Requires G2 completion, customer onboarding, `UAT-01`–`UAT-08` pass, and on-call readiness.
 - **G4 (General Availability):** **CLOSED** — Out of P0 scope.
+
+### G1 CTO / QA Sign-Off Checklist (Pending Human Review)
+
+- [ ] Review merged M0–M7 architecture and CI run evidence on `main` + `feat/g1-synthetic-hardening`
+- [ ] Confirm P0 scope boundary remains locked (`POST /api/v1/quotes/{id}/send` blocked `403`)
+- [ ] Approve synthetic G1 baseline and authorize G2 provider selections (`Q-03`–`Q-10`) before provisioning staging infrastructure
