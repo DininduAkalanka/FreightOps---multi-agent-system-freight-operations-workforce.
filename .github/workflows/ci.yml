@@ -90,6 +90,8 @@ jobs:
         run: python -m pytest --cov=app --cov-report=term-missing -m "not postgres_rls"
       - name: AI extraction & prompt-injection evaluation gate
         run: python ../ai-evaluations/harness/run_m3_eval.py --enforce
+      - name: AI latency, token cost & quota fallback gate (TC-29)
+        run: python scripts/bench_tc29_ai_budget.py --enforce
       - name: DR backup/restore & tombstone reconcile drill (TC-30)
         run: python scripts/dr_restore_drill.py --enforce
       - name: Concurrent 25-VU ASGI benchmark gate (TC-28)
