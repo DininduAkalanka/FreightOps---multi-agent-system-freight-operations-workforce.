@@ -67,13 +67,17 @@ jobs:
       - name: Install dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
       - name: Ruff lint
-        run: ruff check app tests ../workers
+        run: ruff check app tests ../workers ../ai-evaluations scripts
       - name: Mypy typecheck
-        run: mypy app
+        run: mypy app ../ai-evaluations scripts
       - name: Bandit SAST check
-        run: bandit -r app ../workers -ll
+        run: bandit -r app ../workers ../ai-evaluations scripts -ll
+      - name: Dependency vulnerability scan (pip-audit)
+        run: pip-audit -r requirements.txt
       - name: Pytest suite
         run: python -m pytest --cov=app --cov-report=term-missing -m "not postgres_rls"
+      - name: AI extraction & prompt-injection evaluation gate
+        run: python ../ai-evaluations/harness/run_m3_eval.py --enforce
 
   postgres-rls-integration:
     name: PostgreSQL 16 Non-Owner RLS Integration
