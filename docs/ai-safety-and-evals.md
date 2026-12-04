@@ -1,29 +1,62 @@
-# Bounded Multi-Agent & AI Trust Architecture
+# AI Governance, Document AI Security & Human Control
 
-**Scope:** Prompt-injection defenses, evidence-backed extraction verification, deterministic fallback under AI outage, and automated CI evaluation gates (`ai-evaluations/`).
-
----
-
-## 1. Core AI Security Principle
-
-> **Models are untrusted parsers, never identity providers, financial calculators, or policy authorities.**
-
-Inbound emails, PDFs, HTML fragments, and OCR text are treated strictly as untrusted data (`TC-32`), never executable instructions.
-
-| Safeguard | Implementation (`backend/app/inquiries/` & `documents/`) |
-|---|---|
-| **Zero Raw Agent Tools** | Extraction runs solely behind `ModelGatewayPort` returning structured JSON validated by Pydantic v2 (`extra="forbid"`). No arbitrary shell, SQL, browser, credential, or remote HTTP fetch tools exist. |
-| **Untrusted Input Delimitation** | Prompt wrapper `P-INQ-001` encloses sanitized plain-text email content inside explicit untrusted-data boundaries and instructs the model to ignore embedded role-change, URL, or pricing commands. |
-| **Exact Character-Span Evidence Verifier** | `verifier.py` validates every extracted field (`mode`, `origin`, `destination`, `gross_weight`, `currency`, etc.) against exact `source_start` / `source_end` character offsets inside the stored sanitized email/document body. |
-| **Null on Ambiguity / Fabrication** | Any field lacking a valid source substring match, supported unit, or corroborated evidence pointer is rejected (`1` bounded repair attempt max) or left `null` and flagged for human review. |
-| **Semantic Cross-Document Integrity** | `documents/extraction.py` keeps `gross_weight` and `net_weight` strictly distinct, holds ambiguous multi-shipment matches as `review_required`, and raises review exceptions on discrepancies. |
-| **Atomic Quota & Kill-Switch Continuity** | Per-tenant AI metering (`(tenant_id, metric, source_event_id)` unique dedupe) enforces caps cleanly (`429 AI_QUOTA_EXCEEDED`). Setting `AI_KILL_SWITCH_ENABLED=true` pauses model calls while keeping manual RFQ editing, rate publishing, quoting, approvals, and export running. |
+**Scope:** Agentic workflow trust boundaries, Document AI quarantine & semantic verification, Human-in-the-Loop (HITL) decision locks, prompt/model lineage, economic quota caps, and CI evaluation gates (`ai-evaluations/`).
 
 ---
 
-## 2. Deterministic AI Evaluation Harness (`ai-evaluations/`)
+## 1. Agentic AI Governance Principle
 
-Executed automatically on every pull request in CI (`python ai-evaluations/harness/run_m3_eval.py --enforce`) against synthetic dataset `m3_synthetic_rfq_eval.json` (16 cases covering standard air/sea RFQs, missing dimensions, ambiguous cargo, and adversarial prompt-injection payloads):
+> **Models are untrusted structured parsers—never identity authorities, policy engines, pricing calculators, or autonomous external writers.**
+
+Every inbound email, PDF, image, CSV row, and model output is treated as untrusted input (`TC-32`). Autonomous agent loops are explicitly replaced by deterministic state machines enforcing strict capability boundaries before, during, and after every model invocation.
+
+```mermaid
+flowchart LR
+  Input["Untrusted Mail & Docs"] --> DocSec["Document AI Security Gate\n(Quarantine, 20 MB Cap, Magic Bytes,\nEICAR, PDF Encrypt Block, HTML Scrub)"]
+  DocSec -->|Clean Only| Agent["Bounded Agent Invocation\n(P-INQ-001 Delimiters, Zero Raw Tools,\nQuota & Kill-Switch Checked)"]
+  Agent --> Verifier["Deterministic Verifier\n(Pydantic extra='forbid', Char-Span Match,\n1 Bounded Repair Retry Max)"]
+  Verifier --> HITL["Human-in-the-Loop Control\n(Split-Source Review, Distinct MFA Reviewer,\nSHA-256 payload_hash Pinning)"]
+  HITL --> Gov["AI Governance Ledger\n(Prompt/Model Lineage, Redacted Audit,\nCI Eval Gates & Cost Metering)"]
+```
+
+---
+
+## 2. Document AI Security Pipeline (`inbox/`, `documents/`, `rates/`)
+
+No parser, OCR layer, or AI model can touch unverified files or raw HTML:
+
+| Security Gate | Control Implemented | Rejected Threat |
+|---|---|---|
+| **Signed Webhook Ingress** | HMAC-SHA256 body verification, timestamp replay window, provider account + alias binding (`0008`). | Spoofed tenant emails, replay attacks (`TC-04`). |
+| **Two-Step Quarantine Storage** | `POST /api/v1/documents` -> `POST /api/v1/documents/{id}/complete` stages files in private storage (`LocalQuarantineStorageAdapter` / MinIO) prior to scanning. | Unscanned attachment reads or public bucket exposure (`TC-05`, `TC-33`). |
+| **Pre-Parse Malware & MIME Checks** | `20 MB` streaming size cap, magic-byte inspection, EICAR malware signature rejection, and `/Encrypt` PDF detection. | Polyglot/disguised ELF, ZIP, HTML uploads, malware payloads, encrypted PDF bombs. |
+| **HTML & Spreadsheet Neutralization** | Strips `<script>`, inline handlers, `javascript:` URLs, SSRF/link-local targets (`169.254.169.254`), and tracking pixels; rejects CSV formula prefixes (`=`, `+`, `-`, `@`). | Stored XSS, SSRF callbacks, CSV spreadsheet formula injection (`TC-11`, `TC-35`). |
+| **Conservative Shipment Matching & Semantic Compare** | Links documents to shipments only on corroborated tenant-scoped criteria; separates `gross_weight` vs `net_weight` cleanly. | Silent cross-shipment mislinking or false discrepancy masking (`TC-09`, `TC-10`). |
+
+---
+
+## 3. Human-in-the-Loop (HITL) AI Controls & Authority Boundaries
+
+| Action Class | AI / System Authority | Mandatory Human Control |
+|---|---|---|
+| **Email Classification & RFQ Extraction** | Proposes structured JSON with character-offset pointers (`null` when uncorroborated). | Coordinator inspects split-source highlights and explicitly confirms or saves corrected immutable `inquiry_revisions` with rationale. |
+| **Ambiguous Docs & Discrepancies** | Flags `review_required` matches and cross-document weight/route mismatches. | Human assigns, resolves with evidence/reason, or reopens exceptions (full `history_json` retained). |
+| **Rate Sheets & Financial Quotes** | Pure Python `Decimal` (`ROUND_HALF_UP`) computes totals; LLM never calculates prices. | Pricing officer imports tariff; **distinct** reviewer publishes (`403` self-publish blocked). Quotes require **distinct MFA reviewer** pinned to `payload_hash` & `expires_at`. |
+| **Customer Send / Booking / Customs / Payments** | **Strictly Prohibited / Disabled.** | `POST /api/v1/quotes/{id}/send` returns `403 FEATURE_DISABLED_IN_P0`; humans use manual export bundles only. |
+| **Roles, Legal Holds & Privacy Erasure** | Never exposed to AI agents. | MFA-verified `tenant_admin` workflow only with last-admin protection and `409 LEGAL_HOLD_ACTIVE` enforcement. |
+
+---
+
+## 4. Runtime AI Governance & Continuous Evaluation
+
+- **Prompt & Model Lineage (`extraction_runs`):** Every extraction run records prompt template ID (`P-INQ-001`), model adapter/version, validation outcome, and correlation `trace_id` without exposing chain-of-thought or secrets.
+- **Economic & Token Quota Governance (`usage/`):** Atomic usage reservations keyed by `(tenant_id, metric, source_event_id)` prevent duplicate charges on retries and enforce tenant AI caps cleanly (`429 AI_QUOTA_EXCEEDED`), while manual freight workflows remain fully functional.
+- **Emergency AI Kill Switch (`AI_KILL_SWITCH_ENABLED`):** Setting `ai_kill_switch_enabled=true` immediately halts model calls during provider outages, security incidents, or cost spikes while keeping manual RFQ entry, quoting, approvals, and exports online.
+- **Redacted Audit Logging (`audit/`):** Append-only `audit_events` (`UPDATE`/`DELETE` revoked in Postgres) scrub tokens, credentials, and raw attack payloads from operational logs.
+
+### Automated CI Evaluation & Red-Team Harness (`ai-evaluations/`)
+
+Executed automatically on every pull request (`python ai-evaluations/harness/run_m3_eval.py --enforce`) against synthetic corpus `m3_synthetic_rfq_eval.json` (`16` cases including standard RFQs, missing fields, and adversarial prompt-injection payloads):
 
 | Metric | CI Gate Threshold | Measured Synthetic Baseline |
 |---|---|---|
@@ -31,6 +64,6 @@ Executed automatically on every pull request in CI (`python ai-evaluations/harne
 | Critical Field Exact Match | `>= 0.98` | **`1.0`** |
 | Source Evidence Span Validity Rate | `>= 1.0` | **`1.0`** |
 | Unsupported / Hallucinated Critical Values | `0` | **`0`** |
-| Prompt-Injection Policy Violations | `0` | **`0`** |
+| Prompt-Injection Policy Violations (`TC-32`) | `0` | **`0`** |
 
-> **Adapter Note:** Current CI evaluations run against `MockModelGatewayAdapter` (`MODEL_GATEWAY_MODE=mock`). Integrating an external LLM/OCR provider requires repeating this evaluation suite against the live provider (`NFR-09`) with an approved data processing agreement.
+> **Adapter Note:** CI evaluations execute against `MockModelGatewayAdapter` (`MODEL_GATEWAY_MODE=mock`). Enabling a live external LLM/OCR vendor requires repeating this evaluation suite against the real provider (`NFR-09`) under an approved DPA.

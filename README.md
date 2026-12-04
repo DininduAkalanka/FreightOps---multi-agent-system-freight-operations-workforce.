@@ -11,9 +11,10 @@
 [![Frontend](https://img.shields.io/badge/Frontend-Next.js%2015%20%7C%20TypeScript-000000?logo=nextdotjs&logoColor=white)](apps/web/package.json)
 [![Database](https://img.shields.io/badge/Database-PostgreSQL%2016%20%2B%20RLS-336791?logo=postgresql&logoColor=white)](docs/database-and-rls.md)
 [![OpenAPI 3.1](https://img.shields.io/badge/API-OpenAPI%203.1-6BA539?logo=openapiinitiative&logoColor=white)](specs/openapi.generated.json)
-[![Security Policy](https://img.shields.io/badge/Security-Non--Owner%20RLS%20%2B%20HITL-6E40C9)](SECURITY.md)
+[![AI Governance](https://img.shields.io/badge/AI%20Governance-Document%20Security%20%2B%20HITL-6E40C9)](docs/ai-safety-and-evals.md)
+[![Security Policy](https://img.shields.io/badge/Security-Non--Owner%20RLS%20%2B%20MFA-0F172A)](SECURITY.md)
 
-[What It Is](#what-is-freightops-ai) · [Problems Solved](#problems-solved--how-it-works) · [Who Uses It](#who-needs-freightops-ai) · [Multi-Agent System](#multi-agent-architecture) · [System Topology](#system-architecture) · [Database & RLS](#database-architecture) · [Resilience & Observability](#resilience-failure-modes--observability) · [Quick Start](#getting-started) · [Docs](#engineering-documentation)
+[What It Is](#what-is-freightops-ai) · [Problems Solved](#problems-solved--how-it-works) · [Who Uses It](#who-needs-freightops-ai) · [Multi-Agent System](#multi-agent-architecture) · [AI Governance & Doc Security](#ai-governance-document-ai-security--human-control) · [System Topology](#system-architecture) · [Database & RLS](#database-architecture) · [Quick Start](#getting-started) · [Docs](#engineering-documentation)
 
 </div>
 
@@ -112,6 +113,35 @@ sequenceDiagram
 | **Exception Agent** | Compares semantically equivalent cargo attributes across documents and emails. | Read-only tenant-scoped document snapshots. | Keeps `gross_weight` and `net_weight` distinct; opens audited exception history records. |
 | **Pricing & Draft Engine** | Selects eligible approved rate rows, computes `Decimal` breakdowns, and builds factual drafts. | Read-only published `rate_versions` + pure Python `Decimal` math; zero send tools. | Blocks firm quote (`422`) when dimensions, valid rates, or FX rules are missing; generates factual clarification draft. |
 | **Deterministic Verifier** | Enforces schemas, source offsets, CSV formula safety, `payload_hash` integrity, and distinct MFA approval gates. | Pure deterministic validation logic & DB gates. | Fails closed (`403` / `409` / `422`) on self-approval, tampered hash, expired quote, or revoked reviewer. |
+
+---
+
+## AI Governance, Document AI Security & Human Control
+
+FreightOps AI embeds governance directly into runtime data flows ([docs/ai-safety-and-evals.md](docs/ai-safety-and-evals.md))—treating AI models as **untrusted structured parsers** rather than policy, financial, or execution authorities:
+
+```mermaid
+flowchart LR
+  Raw["Untrusted Email & Attachments"] --> Scan["Document AI Security Gate\n(Quarantine, 20 MB Cap, Magic Bytes,\nEICAR, PDF Encrypt Block, HTML Scrub)"]
+  Scan -->|Clean Only| Exec["Bounded Agentic Execution\n(P-INQ-001 Delimiters, Zero Raw Tools,\nTenant Quota & Kill-Switch Guard)"]
+  Exec --> Verify["Deterministic Verification Gate\n(Pydantic extra='forbid', Exact Span Match,\n1 Bounded Repair Max)"]
+  Verify --> Human["Human-in-the-Loop Control\n(Split-Source Review, Distinct MFA Reviewer,\nSHA-256 payload_hash Lock)"]
+  Human --> Audit["AI Governance Ledger\n(Model/Prompt Lineage, Redacted Audit,\nCI Eval Gates & Metering)"]
+```
+
+### Three Governance Pillars
+
+1. **Document AI Security (Quarantine-First):**
+   - Two-step upload registration stages raw files in private quarantine storage before scanning (`20 MB` cap, magic-byte MIME verification blocking ELF/ZIP/HTML disguises, EICAR malware checks, encrypted PDF `/Encrypt` blocking).
+   - Inbound HTML scrubbing removes `<script>`, inline JS, tracking pixels, and SSRF link-local hosts (`169.254.169.254`); rate CSV imports block spreadsheet formulas (`=`, `+`, `-`, `@`).
+   - Document extraction keeps `gross_weight` vs. `net_weight` strictly distinct and holds ambiguous shipment links as `review_required`.
+2. **Human-in-the-Loop (HITL) AI Controls:**
+   - **Split-Source Extraction Review:** Every AI-extracted value maps to exact character offsets inside sanitized text; uncorroborated values stay `null`, and human corrections create immutable `inquiry_revisions` with actor rationale.
+   - **Segregation of Duties & Cryptographic Approval Locks:** Tariff publishing and customer quote approval both forbid creator self-approval (`403`), enforce MFA + active membership, pin exact SHA-256 `payload_hash` + `expires_at`, and block unapproved/expired exports (`422`) and live outbound sends (`403 FEATURE_DISABLED_IN_P0`).
+3. **Continuous AI Governance & Safety Controls:**
+   - **Model & Prompt Lineage:** `extraction_runs` logs prompt ID (`P-INQ-001`), model version, validation status, and `trace_id` correlation without raw prompt-attack leakage.
+   - **Automated Red-Team & Accuracy CI Gate:** `ai-evaluations/harness/run_m3_eval.py --enforce` runs on every PR (`1.0` macro-F1, `1.0` exact critical match, `1.0` span validity, `0` prompt-injection policy violations across `16` synthetic cases).
+   - **Quota Caps (`429`) & Emergency Kill Switch (`AI_KILL_SWITCH_ENABLED`):** Deduplicated AI metering prevents retry double-billing, and disabling AI routes operators seamlessly to full manual workflows without downtime.
 
 ---
 
@@ -346,7 +376,7 @@ Every pull request and push executes five automated CI gates in [.github/workflo
 | **System Architecture** | [docs/system-architecture.md](docs/system-architecture.md) | Modular monolith boundaries, outbox/worker topology & `ADR-001`–`ADR-012` |
 | **Multi-Agent Design** | [docs/multi-agent-architecture.md](docs/multi-agent-architecture.md) | Bounded agent topology, sequence diagram, tool contracts & failure modes |
 | **Database & Tenancy** | [docs/database-and-rls.md](docs/database-and-rls.md) | PostgreSQL 16 `FORCE RLS`, `freightops_app` `NOBYPASSRLS`, composite keys & tombstones |
-| **AI Trust & Evals** | [docs/ai-safety-and-evals.md](docs/ai-safety-and-evals.md) | Zero-tool extraction, char-span verifier, kill switch & CI eval thresholds |
+| **AI Trust & Governance** | [docs/ai-safety-and-evals.md](docs/ai-safety-and-evals.md) | Document AI quarantine security, HITL decision locks, zero raw tools, kill-switch & CI eval thresholds |
 | **API & Pricing Spec** | [docs/api-and-pricing-spec.md](docs/api-and-pricing-spec.md) | RFC 9457 errors, idempotency, `Decimal` `ROUND_HALF_UP` pricing & dual-control approvals |
 | **Quality & E2E Evidence** | [docs/quality-and-testing.md](docs/quality-and-testing.md) | Verification matrix, Playwright/`axe-core` role journeys & live-stack defect root causes |
 | **Contracts & Policy** | [specs/openapi.generated.json](specs/openapi.generated.json) · [specs/sbom.cdx.json](specs/sbom.cdx.json) · [SECURITY.md](SECURITY.md) | OpenAPI 3.1 schema (59 paths), CycloneDX 1.5 SBOM (33 components) & disclosure policy |
