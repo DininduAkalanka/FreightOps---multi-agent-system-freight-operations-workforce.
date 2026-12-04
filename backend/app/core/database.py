@@ -64,20 +64,36 @@ def build_engine(
 
 
 def build_session_factory(engine: Engine) -> sessionmaker[Session]:
-    """Create a typed SQLAlchemy session factory."""
-    return sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    """Create a typed SQLAlchemy session factory with automatic post-commit RLS rebinding."""
+    factory = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    if engine.dialect.name == "postgresql":
+
+        @event.listens_for(factory, "after_begin")
+        def _rebind_tenant_rls_on_tx_begin(
+            session: Session,
+            _transaction: Any,
+            connection: Any,
+        ) -> None:
+            tenant_id = session.info.get("current_tenant_id")
+            if tenant_id is not None:
+                connection.execute(
+                    text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+                    {"tenant_id": str(tenant_id)},
+                )
+
+    return factory
 
 
 def set_tenant_rls_context(session: Session, tenant_id: uuid.UUID) -> None:
     """Bind transaction-local tenant_id via parameterized set_config for PostgreSQL RLS."""
+    session.info["current_tenant_id"] = tenant_id
     dialect = session.bind.dialect.name if session.bind is not None else ""
     if dialect == "postgresql":
         session.execute(
             text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
             {"tenant_id": str(tenant_id)},
         )
-    else:
-        session.info["current_tenant_id"] = tenant_id
 
 
 def set_user_lookup_rls_context(session: Session, user_id: uuid.UUID) -> None:
@@ -90,6 +106,33 @@ def set_user_lookup_rls_context(session: Session, user_id: uuid.UUID) -> None:
         )
     else:
         session.info["current_user_id"] = user_id
+
+
+def set_inbound_alias_lookup_rls_context(
+    session: Session,
+    *,
+    alias_address: str,
+    provider: str,
+    account_id: str,
+) -> None:
+    """Bind transaction-local alias tuple for signed inbound webhook tenant resolution."""
+    dialect = session.bind.dialect.name if session.bind is not None else ""
+    if dialect == "postgresql":
+        session.execute(
+            text(
+                "SELECT "
+                "set_config('app.lookup_inbound_alias', :alias_address, true), "
+                "set_config('app.lookup_inbound_provider', :provider, true), "
+                "set_config('app.lookup_inbound_account', :account_id, true)"
+            ),
+            {
+                "alias_address": alias_address,
+                "provider": provider,
+                "account_id": account_id,
+            },
+        )
+    else:
+        session.info["lookup_inbound_alias"] = (alias_address, provider, account_id)
 
 
 def check_database_connectivity(settings: Settings, engine: Engine | None = None) -> bool:

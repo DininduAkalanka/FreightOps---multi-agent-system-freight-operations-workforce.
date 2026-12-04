@@ -17,7 +17,12 @@ import pytest
 from app.approvals.models import Approval
 from app.audit.models import AuditEvent
 from app.core.config import Settings
-from app.core.database import build_engine, build_session_factory, set_tenant_rls_context
+from app.core.database import (
+    build_engine,
+    build_session_factory,
+    set_inbound_alias_lookup_rls_context,
+    set_tenant_rls_context,
+)
 from app.customers.models import Customer
 from app.documents.models import Document, DocumentExtraction, StoredObject
 from app.exceptions.models import ExceptionRecord
@@ -217,12 +222,27 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert db.scalars(select(InboundAlias)).all() == []
             assert db.scalars(select(Inquiry)).all() == []
 
-        # Tenant B context returns ONLY Tenant B rows.
+        # Scoped webhook lookup reveals only the matching enabled alias, never other tenants.
+        with app_session_factory() as db:
+            set_inbound_alias_lookup_rls_context(
+                db,
+                alias_address=f"a-{tenant_a}@example.invalid",
+                provider="mock_forwarding",
+                account_id="acct-a",
+            )
+            matched = db.scalars(select(InboundAlias)).all()
+            assert len(matched) == 1
+            assert matched[0].tenant_id == tenant_a
+            db.commit()
+
+        # Tenant B context returns ONLY Tenant B rows, and survives db.commit() on same Session.
         with app_session_factory() as db:
             set_tenant_rls_context(db, tenant_b)
             aliases_b = db.scalars(select(InboundAlias)).all()
             assert len(aliases_b) == 1
             assert aliases_b[0].tenant_id == tenant_b
+            assert {inq.tenant_id for inq in db.scalars(select(Inquiry)).all()} == {tenant_b}
+            db.commit()
             assert {inq.tenant_id for inq in db.scalars(select(Inquiry)).all()} == {tenant_b}
 
             # 6. Verify audit_events and privacy/tombstone tables are append-only for runtime role,
