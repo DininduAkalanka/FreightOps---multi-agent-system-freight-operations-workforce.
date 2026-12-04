@@ -226,7 +226,7 @@ def update_tenant_quota(
 
 
 def compute_dashboard_metrics(db: Session, *, tenant_id: uuid.UUID) -> DashboardMetricsOut:
-    """Compute strictly factual, tenant-scoped analytics from persisted timestamps and counts."""
+    """Compute factual, tenant-scoped analytics via SQL aggregates and column projections."""
     emails_total = int(
         db.scalar(
             select(func.count()).select_from(Email).where(Email.tenant_id == tenant_id)
@@ -234,29 +234,48 @@ def compute_dashboard_metrics(db: Session, *, tenant_id: uuid.UUID) -> Dashboard
         or 0
     )
 
-    inquiries = list(db.scalars(select(Inquiry).where(Inquiry.tenant_id == tenant_id)).all())
-    inquiries_by_status: dict[str, int] = {}
-    inquiry_created_map: dict[uuid.UUID, datetime] = {}
-    for inq in inquiries:
-        inquiries_by_status[inq.status] = inquiries_by_status.get(inq.status, 0) + 1
-        inquiry_created_map[inq.id] = _as_utc(inq.created_at)
+    inquiries_by_status: dict[str, int] = {
+        str(st): int(cnt)
+        for st, cnt in db.execute(
+            select(Inquiry.status, func.count())
+            .where(Inquiry.tenant_id == tenant_id)
+            .group_by(Inquiry.status)
+        ).all()
+    }
+    inquiry_created_map: dict[uuid.UUID, datetime] = {
+        inq_id: _as_utc(created_at)
+        for inq_id, created_at in db.execute(
+            select(Inquiry.id, Inquiry.created_at).where(Inquiry.tenant_id == tenant_id)
+        ).all()
+    }
 
-    quotes = list(db.scalars(select(Quote).where(Quote.tenant_id == tenant_id)).all())
-    quotes_by_status: dict[str, int] = {}
+    quotes_by_status: dict[str, int] = {
+        str(st): int(cnt)
+        for st, cnt in db.execute(
+            select(Quote.status, func.count())
+            .where(Quote.tenant_id == tenant_id)
+            .group_by(Quote.status)
+        ).all()
+    }
     durations: list[float] = []
-    for q in quotes:
-        quotes_by_status[q.status] = quotes_by_status.get(q.status, 0) + 1
-        if q.inquiry_id in inquiry_created_map:
-            delta_s = (_as_utc(q.created_at) - inquiry_created_map[q.inquiry_id]).total_seconds()
+    for inq_id, q_created_at in db.execute(
+        select(Quote.inquiry_id, Quote.created_at).where(Quote.tenant_id == tenant_id)
+    ).all():
+        if inq_id in inquiry_created_map:
+            delta_s = (_as_utc(q_created_at) - inquiry_created_map[inq_id]).total_seconds()
             if delta_s >= 0:
                 durations.append(delta_s)
 
     avg_handling = round(sum(durations) / len(durations), 2) if durations else None
 
-    shipments = list(db.scalars(select(Shipment).where(Shipment.tenant_id == tenant_id)).all())
-    shipments_by_status: dict[str, int] = {}
-    for sh in shipments:
-        shipments_by_status[sh.status] = shipments_by_status.get(sh.status, 0) + 1
+    shipments_by_status: dict[str, int] = {
+        str(st): int(cnt)
+        for st, cnt in db.execute(
+            select(Shipment.status, func.count())
+            .where(Shipment.tenant_id == tenant_id)
+            .group_by(Shipment.status)
+        ).all()
+    }
 
     open_exceptions = int(
         db.scalar(

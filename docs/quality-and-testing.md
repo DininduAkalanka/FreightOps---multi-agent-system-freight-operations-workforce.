@@ -8,12 +8,14 @@
 
 | Layer / Check | Tooling | Verified Result (Synthetic Baseline) |
 |---|---|---|
-| **Backend Unit & API Suite** | `pytest -v -m "not postgres_rls"` | **80 passed, 1 deselected**, **90%** statement coverage across `backend/app/` (includes `G2` OIDC JWKS, S3 SigV4, HTTP Model Gateway & SSRF tests) |
+| **Backend Unit & API Suite** | `pytest -v -m "not postgres_rls"` | **83 passed, 1 deselected**, **90%** statement coverage across `backend/app/` (`5,360` stmts; includes `G2` OIDC JWKS, S3 SigV4, HTTP Model Gateway, SSRF, and `G2` load/DR verification tests) |
 | **Live PostgreSQL 16 Non-Owner RLS** | `pytest -v -m postgres_rls` (CI PG16 service + local Compose) | Verified cross-tenant isolation, `FORCE RLS`, append-only audit grants, and pre-tenant webhook alias lookup under `freightops_app` (`NOBYPASSRLS`) |
-| **Static Analysis & Security SAST** | `ruff check`, `mypy` (strict), `bandit -ll`, `pip-audit` | `0` Ruff errors, `0` Mypy errors across `94` files, `0` Bandit medium/high findings across `13,435` LOC, `0` known PyPI CVEs |
+| **Static Analysis & Security SAST** | `ruff check`, `mypy` (strict), `bandit -ll`, `pip-audit`, Trivy | `0` Ruff errors, `0` Mypy errors across `98` files, `0` Bandit medium/high findings across `14,254` LOC, `0` known PyPI CVEs; CI scans `api`/`worker`/`web` images with Trivy (`CRITICAL,HIGH`, `ignore-unfixed: true`) |
 | **AI Extraction & Prompt Injection** | `ai-evaluations/harness/run_m3_eval.py --enforce` | **16/16** cases passing (`1.0` macro-F1, `1.0` exact match, `1.0` evidence span validity, `0` prompt-injection violations) |
+| **10k-Row / 25-VU Concurrency (`TC-28`)** | `backend/scripts/run_g2_concurrent_bench.py --enforce --shipments-per-tenant 10000` (`+ tests/load/tc28_k6_load.js`) | `25` VUs across `20,000` seeded shipments (`250` requests): **`0` errors (`0.0%`)**, **`p50 = 185.04 ms`**, **`p95 = 308.18 ms`** (`max = 402.39 ms`, target `p95 <= 500 ms`); CI enforces a `1k`-row `25`-VU gate |
+| **DR Backup, Restore & Reconcile (`TC-30`)** | `backend/scripts/dr_restore_drill.py --enforce` | Automated online backup (`SHA-256` verified), post-backup PII erasure tombstone, isolated DB restore demonstrating resurrected PII, and deterministic `reapply_deletion_tombstones` re-scrub (`1` tombstone, `1` record re-scrubbed) in **`0.2495 s`** RTO (target `<= 14,400 s` / 4h) |
 | **Frontend Static & Security Checks** | `tsc --noEmit`, `eslint .`, `next build`, `node --test` | `0` TypeScript/ESLint errors, clean Next.js `15.3.1` production build, `3/3` DOM/CSP/in-memory token checks |
-| **Live Browser E2E + WCAG 2.2 AA** | `@playwright/test` + `@axe-core/playwright` against Docker Compose | **2/2** end-to-end specs passing (`J1` unauthenticated + `1280px`/`360px` responsive + `J2-J5` Coordinator -> Pricing Officer -> Reviewer MFA -> Admin MFA) with `0` console/page/5xx errors and `0` critical/serious `axe` violations |
+| **Live Browser E2E + WCAG 2.2 AA** | `@playwright/test` + `@axe-core/playwright` against Docker Compose | **2/2** end-to-end specs passing (`J1` unauthenticated + `1280px`/`360px` responsive + `J2-J5` Coordinator -> Pricing Officer -> Reviewer MFA -> Admin MFA) with `0` console/page/5xx errors, `0` critical/serious `axe` violations, and automated CI execution (`compose-e2e-playwright`) |
 | **Supply Chain & API Contract Sync** | `export_openapi.py`, `generate_sbom.py`, multi-stage Docker builds | [`specs/openapi.generated.json`](../specs/openapi.generated.json) (`59` paths) & [`specs/sbom.cdx.json`](../specs/sbom.cdx.json) (`35` components) verified exact; `api`, `worker`, and `web` Docker images build cleanly |
 
 ---
@@ -24,6 +26,7 @@
 2. **Non-Root Container Volume Ownership:** Named Docker quarantine volumes defaulted to `root` ownership while `api` and `worker` containers ran as non-root UID `10001`. Unified UID/GID `10001` ownership across Dockerfiles and Compose shared volume initialization.
 3. **React Async Sign-In / Navigation Race (`DEF-FE-05`):** Rapid tab clicks while switching demo personas could have their tab selection overwritten once background fetches resolved. Resolved via atomic post-fetch state updates and disabling sidebar navigation transitions while `loading`.
 4. **Controlled Form Stale State (`DEF-FE-02`):** Switching inquiries in split-source review preserved stale weight/origin inputs until synced cleanly via `useEffect`.
+5. **10k-Row / 25-VU N+1 Query & ORM Metrics Hydration Bottleneck (`TC-28`):** The initial `25`-VU benchmark over `20,000` seeded shipments recorded `p95 = 9,295.93 ms` against the `500 ms` SLI. Profiling revealed two root causes: `compute_dashboard_metrics` (`backend/app/usage/service.py`) loaded all `10,000` `Shipment` ORM objects into Python memory instead of executing SQL `GROUP BY` `func.count()` aggregates and `(id, created_at)` column projections, and `list_shipments_endpoint` (`backend/app/shipments/router.py`) executed N+1 `Document.id` queries per page. Replacing both with batched `IN (...)` queries and SQL aggregations (paired with connection pooling in the runner) cut `p95` by over `30x` to `308.18 ms`.
 
 ---
 
@@ -31,4 +34,4 @@
 
 This repository proves the **synthetic development & CI baseline**. Moving to managed staging/production requires:
 - Replacing mock/local adapters (`OIDC_MODE=mock`, `MODEL_GATEWAY_MODE=mock`, local quarantine filesystem) with enterprise OIDC JWKS, approved LLM/OCR vendors, and private SSE-KMS object storage + sandboxed malware scanning.
-- Executing multi-user `k6` concurrency load tests (`25` VUs / `10k` records), live PostgreSQL backup/restore timing drills (`RPO <= 1h`, `RTO <= 4h`), registry container CVE scanning, manual assistive-technology UAT, and legal DPA review.
+- Executing live staging-network `k6` concurrency runs (`tests/load/tc28_k6_load.js` at `25` VUs / `10k` records) and managed PostgreSQL 16 `pg_dump`/`pg_restore` PITR timing drills (`RPO <= 1h`, `RTO <= 4h`) against staging infrastructure, manual assistive-technology UAT, and legal DPA review.
