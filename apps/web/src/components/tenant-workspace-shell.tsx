@@ -646,6 +646,8 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
             <QuoteEditorPanel
               token={tokenInput.trim()}
               tenantId={selectedTenantId}
+              role={activeRole || "coordinator"}
+              outboundSendEnabled={Boolean(capabilities?.p1_capabilities?.outbound_send)}
               inquiries={inquiries}
               rateVersions={rateVersions}
               quotes={quotes}

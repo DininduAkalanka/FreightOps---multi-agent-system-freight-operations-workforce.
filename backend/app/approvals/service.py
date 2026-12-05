@@ -428,6 +428,7 @@ def export_approved_quote(
     *,
     ctx: TenantContext,
     quote_id: uuid.UUID,
+    outbound_send_enabled: bool = False,
     now_override: datetime | None = None,
     correlation_id: str | None = None,
 ) -> QuoteExportOut:
@@ -570,36 +571,5 @@ def export_approved_quote(
         total=tot_str,
         lines=line_out,
         export_text=export_text,
-        outbound_send_enabled=False,
-    )
-
-
-def reject_outbound_send_in_p0(
-    db: Session,
-    *,
-    ctx: TenantContext,
-    quote_id: uuid.UUID,
-    settings: Settings,
-    correlation_id: str | None = None,
-) -> None:
-    """Explicitly reject outbound email/quote send in P0 baseline (TC-15, BR-09)."""
-    _ = settings
-    record_audit_event(
-        db,
-        tenant_id=ctx.tenant_id,
-        actor_kind="user",
-        actor_id=str(ctx.user.id),
-        action="quote.send_blocked_p0",
-        resource_type="quote",
-        resource_id=str(quote_id),
-        policy_result="denied",
-        delta={"reason": "outbound_send_disabled_in_p0"},
-        correlation_id=correlation_id,
-    )
-    db.commit()
-    raise AppProblemError(
-        status_code=status.HTTP_403_FORBIDDEN,
-        code="FEATURE_DISABLED_IN_P0",
-        title="Outbound send is disabled in P0",
-        detail="External send integration is deferred to P1; use approved manual export.",
+        outbound_send_enabled=outbound_send_enabled,
     )

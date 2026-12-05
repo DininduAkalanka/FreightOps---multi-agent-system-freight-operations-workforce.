@@ -14,6 +14,7 @@ import app.inbox.models  # noqa: F401
 import app.inquiries.models  # noqa: F401
 import app.knowledge.models  # noqa: F401
 import app.organizations.models  # noqa: F401
+import app.outbound.models  # noqa: F401
 import app.privacy.models  # noqa: F401
 import app.quotations.models  # noqa: F401
 import app.rates.models  # noqa: F401

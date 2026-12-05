@@ -54,7 +54,7 @@ def test_p1_knowledge_rag_fails_closed_when_flag_disabled(
 ) -> None:
     caps = client.get("/api/v1/system/capabilities").json()
     assert caps["phase"] == "P0-M7"
-    assert caps["p1_capabilities"] == {"knowledge_rag": False}
+    assert caps["p1_capabilities"]["knowledge_rag"] is False
 
     token = _issue_token(
         mock_oidc,
@@ -84,7 +84,7 @@ def test_tc27_sop_dual_control_acl_before_ranking_and_cross_tenant_isolation(
     rag_client = _rag_client(sqlite_engine, tmp_path, enable_knowledge_rag=True)
     caps = rag_client.get("/api/v1/system/capabilities").json()
     assert caps["phase"] == "P1-RAG"
-    assert caps["p1_capabilities"] == {"knowledge_rag": True}
+    assert caps["p1_capabilities"]["knowledge_rag"] is True
 
     coord_a_tok = _issue_token(
         mock_oidc,

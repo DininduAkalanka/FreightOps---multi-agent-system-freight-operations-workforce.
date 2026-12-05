@@ -3915,6 +3915,247 @@
         "title": "MockTokenResponse",
         "type": "object"
       },
+      "OutboundEffectListOut": {
+        "description": "List response for outbound dispatch effects on a quote.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OutboundEffectOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "OutboundEffectListOut",
+        "type": "object"
+      },
+      "OutboundEffectOut": {
+        "description": "Serialized immutable outbound effect record.",
+        "properties": {
+          "approval_id": {
+            "format": "uuid",
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effect_hash": {
+            "title": "Effect Hash",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Detail"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "initiated_by_user_id": {
+            "format": "uuid",
+            "title": "Initiated By User Id",
+            "type": "string"
+          },
+          "payload_hash": {
+            "title": "Payload Hash",
+            "type": "string"
+          },
+          "provider_event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Event Id"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
+          "quote_id": {
+            "format": "uuid",
+            "title": "Quote Id",
+            "type": "string"
+          },
+          "quote_revision_id": {
+            "format": "uuid",
+            "title": "Quote Revision Id",
+            "type": "string"
+          },
+          "recipient_email": {
+            "title": "Recipient Email",
+            "type": "string"
+          },
+          "reconciled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciled At"
+          },
+          "reconciled_by_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciled By User Id"
+          },
+          "reconciliation_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciliation Note"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "quote_id",
+          "quote_revision_id",
+          "approval_id",
+          "revision",
+          "payload_hash",
+          "effect_hash",
+          "recipient_email",
+          "channel",
+          "idempotency_key",
+          "state",
+          "provider_name",
+          "provider_event_id",
+          "error_code",
+          "error_detail",
+          "initiated_by_user_id",
+          "reconciled_by_user_id",
+          "reconciliation_note",
+          "reconciled_at",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "OutboundEffectOut",
+        "type": "object"
+      },
+      "OutboundEffectReconcileIn": {
+        "description": "Human MFA reconciliation decision for an UNKNOWN_EFFECT frozen dispatch.",
+        "properties": {
+          "expected_version": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "confirmed_sent",
+              "confirmed_not_sent"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "provider_event_id": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Event Id"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "reason"
+        ],
+        "title": "OutboundEffectReconcileIn",
+        "type": "object"
+      },
       "PricingRuleCreateIn": {
         "additionalProperties": false,
         "description": "Create a versioned approved pricing/volumetric/FX/tax rule for the active tenant.",
@@ -4410,6 +4651,50 @@
           "source_rate_row_id"
         ],
         "title": "QuoteLineOut",
+        "type": "object"
+      },
+      "QuoteOutboundSendIn": {
+        "description": "Explicit hash-bound outbound quotation dispatch payload.",
+        "properties": {
+          "channel": {
+            "default": "email_mock",
+            "enum": [
+              "email_mock",
+              "webhook"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "expected_payload_hash": {
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Expected Payload Hash",
+            "type": "string"
+          },
+          "recipient_email": {
+            "maxLength": 320,
+            "minLength": 5,
+            "title": "Recipient Email",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          }
+        },
+        "required": [
+          "recipient_email",
+          "expected_payload_hash"
+        ],
+        "title": "QuoteOutboundSendIn",
         "type": "object"
       },
       "QuoteRecalculateIn": {
@@ -9711,6 +9996,92 @@
         ]
       }
     },
+    "/api/v1/outbound-effects/{effect_id}/reconcile": {
+      "post": {
+        "description": "Reconcile an UNKNOWN_EFFECT frozen outbound record via MFA reviewer/manager.",
+        "operationId": "reconcile_outbound_effect_endpoint_api_v1_outbound_effects__effect_id__reconcile_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "effect_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Effect Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutboundEffectReconcileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundEffectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reconcile Outbound Effect Endpoint",
+        "tags": [
+          "outbound"
+        ]
+      }
+    },
     "/api/v1/pricing-rules": {
       "get": {
         "description": "List tenant-scoped pricing rules.",
@@ -10199,7 +10570,7 @@
     },
     "/api/v1/quotes/{quote_id}/export": {
       "get": {
-        "description": "Export approved current non-expired quote draft (P0 manual export only).",
+        "description": "Export approved current non-expired quote draft (manual copy/export).",
         "operationId": "export_approved_quote_endpoint_api_v1_quotes__quote_id__export_get",
         "parameters": [
           {
@@ -10270,6 +10641,82 @@
         "summary": "Export Approved Quote Endpoint",
         "tags": [
           "approvals"
+        ]
+      }
+    },
+    "/api/v1/quotes/{quote_id}/outbound-effects": {
+      "get": {
+        "description": "Return immutable outbound effect records for a quote.",
+        "operationId": "list_quote_outbound_effects_endpoint_api_v1_quotes__quote_id__outbound_effects_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quote_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quote Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundEffectListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Quote Outbound Effects Endpoint",
+        "tags": [
+          "outbound"
         ]
       }
     },
@@ -10361,8 +10808,8 @@
     },
     "/api/v1/quotes/{quote_id}/send": {
       "post": {
-        "description": "Explicitly reject outbound quote sending in P0 (TC-15).",
-        "operationId": "send_quote_disabled_endpoint_api_v1_quotes__quote_id__send_post",
+        "description": "Execute hash-bound approved quote dispatch when ENABLE_OUTBOUND_SEND=true.",
+        "operationId": "send_approved_quote_endpoint_api_v1_quotes__quote_id__send_post",
         "parameters": [
           {
             "in": "path",
@@ -10372,6 +10819,22 @@
               "format": "uuid",
               "title": "Quote Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           },
           {
@@ -10407,11 +10870,30 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/QuoteOutboundSendIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
-          "403": {
+          "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/OutboundEffectOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -10427,9 +10909,9 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Send Quote Disabled Endpoint",
+        "summary": "Send Approved Quote Endpoint",
         "tags": [
-          "approvals"
+          "outbound"
         ]
       }
     },
