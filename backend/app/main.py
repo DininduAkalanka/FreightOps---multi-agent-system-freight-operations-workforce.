@@ -27,6 +27,7 @@ from app.customers.router import router as customers_router
 from app.documents.router import router as documents_router
 from app.documents.storage import ObjectStoragePort, build_storage_adapter
 from app.exceptions.router import router as exceptions_router
+from app.finance.router import router as finance_router
 from app.inbox.router import router as inbox_router
 from app.inquiries.router import router as inquiries_router
 from app.knowledge.router import router as knowledge_router
@@ -156,12 +157,15 @@ def create_app(
             or cfg.enable_native_mail
             or cfg.enable_carrier_tracking
         )
+        p2_active = cfg.enable_invoice_reconciliation
         return {
             "product": cfg.app_name,
             "version": cfg.app_version,
             "environment": cfg.app_env,
             "phase": (
-                "P1"
+                "P2"
+                if p2_active
+                else "P1"
                 if (
                     cfg.enable_knowledge_rag
                     and cfg.enable_outbound_send
@@ -208,6 +212,9 @@ def create_app(
                 "native_mail": cfg.enable_native_mail,
                 "carrier_tracking": cfg.enable_carrier_tracking,
             },
+            "p2_capabilities": {
+                "invoice_reconciliation": cfg.enable_invoice_reconciliation,
+            },
             "deferred_features": {
                 "outbound_send": cfg.enable_outbound_send,
                 "native_mail": cfg.enable_native_mail,
@@ -228,6 +235,7 @@ def create_app(
     app.include_router(shipments_router, prefix="/api/v1")
     app.include_router(tracking_router, prefix="/api/v1")
     app.include_router(exceptions_router, prefix="/api/v1")
+    app.include_router(finance_router, prefix="/api/v1")
     app.include_router(usage_router, prefix="/api/v1")
     app.include_router(privacy_router, prefix="/api/v1")
     app.include_router(documents_router, prefix="/api/v1")

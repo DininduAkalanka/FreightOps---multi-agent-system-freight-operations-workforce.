@@ -45,6 +45,7 @@ No parser, OCR layer, or AI model can touch unverified files or raw HTML:
 | **Rate Sheets & Financial Quotes** | Pure Python `Decimal` (`ROUND_HALF_UP`) computes totals; LLM never calculates prices. | Pricing officer imports tariff; **distinct** reviewer publishes (`403` self-publish blocked). Quotes require **distinct MFA reviewer** pinned to `payload_hash` & `expires_at`. |
 | **Customer Send (`FR-26`, `ENABLE_OUTBOUND_SEND`)** | Feature-flagged (`false` by default -> `403 FEATURE_DISABLED_IN_P0`); gated executor re-checks approval/payload hashes, line totals, active MFA reviewer & expiry before dispatching via mock/SSRF-guarded allowlisted webhook (`UNKNOWN_EFFECT` freezes blind retries). | Requires distinct MFA-approved quote revision & MFA human reconciliation (`confirmed_sent` / `confirmed_not_sent`) if an ambiguous provider timeout occurs. |
 | **Booking / Customs / Payments** | **Strictly Prohibited / Disabled.** | Never delegated to AI agents or unapproved connectors. |
+| **Invoice Variance Reconciliation (`FR-27`, `ENABLE_INVOICE_RECONCILIATION`)** | **Flag-Gated (`false` default) + Deterministic `Decimal` Math + MFA Ack.** | Read-only quote-vs-invoice audit (`payment_authorized = false` enforced by DB `CHECK`); unmatched charges and currency mismatches abstain and raise exceptions; never authorizes payment. |
 | **Roles, Legal Holds & Privacy Erasure** | Never exposed to AI agents. | MFA-verified `tenant_admin` workflow only with last-admin protection and `409 LEGAL_HOLD_ACTIVE` enforcement. |
 
 ---

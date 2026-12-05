@@ -27,6 +27,7 @@ from app.core.database import (
 from app.customers.models import Customer
 from app.documents.models import Document, DocumentExtraction, StoredObject
 from app.exceptions.models import ExceptionRecord
+from app.finance.models import InvoiceReconciliation
 from app.inbox.models import Email
 from app.inquiries.models import ExtractionRun, FieldEvidence, Inquiry, InquiryRevision
 from app.knowledge.embeddings import compute_deterministic_embedding
@@ -217,6 +218,7 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert db.scalars(select(OutboundEffect)).all() == []
             assert db.scalars(select(MailOAuthConnection)).all() == []
             assert db.scalars(select(TrackingEvent)).all() == []
+            assert db.scalars(select(InvoiceReconciliation)).all() == []
 
         # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
         with app_session_factory() as db:
@@ -278,6 +280,10 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             db.rollback()
             with pytest.raises(ProgrammingError):
                 db.execute(text("DELETE FROM tracking_events"))
+                db.commit()
+            db.rollback()
+            with pytest.raises(ProgrammingError):
+                db.execute(text("DELETE FROM invoice_reconciliations"))
                 db.commit()
             db.rollback()
             with pytest.raises(ProgrammingError):

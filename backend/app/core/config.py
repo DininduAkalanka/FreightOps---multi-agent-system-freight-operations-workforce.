@@ -105,7 +105,7 @@ class Settings(BaseSettings):
     carrier_tracking_provider_mode: Literal["mock", "api", "disabled"] = "mock"
     tracking_stale_threshold_hours: int = Field(default=24, ge=1, le=168)
 
-    # P2 Deferred Capability Flags (MUST remain False until separately authorized)
+    # P2 Approved Capability Flags (feature-flagged, disabled by default)
     enable_invoice_reconciliation: bool = False
 
     @model_validator(mode="after")
@@ -171,13 +171,6 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "carrier_tracking_provider_mode='mock' is forbidden in staging or production"
                 )
-
-        # P0/P1 hard guard: remaining unapproved P2 capabilities cannot be turned on
-        if self.enable_invoice_reconciliation:
-            raise ValueError(
-                "Deferred P2 capabilities (invoice reconciliation) "
-                "remain prohibited until separately authorized"
-            )
 
         return self
 

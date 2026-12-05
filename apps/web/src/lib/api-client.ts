@@ -17,6 +17,9 @@ export interface SystemCapabilities {
     native_mail?: boolean;
     carrier_tracking?: boolean;
   };
+  p2_capabilities?: {
+    invoice_reconciliation: boolean;
+  };
   deferred_features: {
     outbound_send: boolean;
     native_mail: boolean;
@@ -1669,4 +1672,123 @@ export async function syncShipmentTracking(
     throw new Error(`Tracking sync failed (${response.status})`);
   }
   return (await response.json()) as ShipmentTrackingTimelineOut;
+}
+
+export interface InvoiceLineVarianceOut {
+  charge_code: string;
+  quote_amount: string;
+  invoice_amount: string;
+  variance_amount: string;
+  match_status:
+    | "matched"
+    | "overbilled"
+    | "underbilled"
+    | "unmatched_invoice_charge"
+    | "missing_quote_charge";
+}
+
+export interface InvoiceReconciliationOut {
+  id: string;
+  tenant_id: string;
+  quote_id: string;
+  quote_revision_id: string;
+  document_id: string | null;
+  exception_id: string | null;
+  invoice_number: string;
+  vendor_name: string;
+  quote_currency: string;
+  invoice_currency: string;
+  approved_quote_total: string;
+  invoice_total: string;
+  variance_amount: string;
+  variance_percent: string | null;
+  tolerance_amount: string;
+  status: string;
+  line_mappings: InvoiceLineVarianceOut[];
+  payment_authorized: boolean;
+  payment_action_permitted: boolean;
+  created_by_user_id: string;
+  reviewed_by_user_id: string | null;
+  review_note: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export async function fetchInvoiceReconciliations(
+  token: string,
+  tenantId: string,
+): Promise<{ items: InvoiceReconciliationOut[]; total: number }> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/finance/reconciliations`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Invoice reconciliation list failed (${response.status})`);
+  }
+  return (await response.json()) as { items: InvoiceReconciliationOut[]; total: number };
+}
+
+export async function createInvoiceReconciliation(
+  token: string,
+  tenantId: string,
+  payload: {
+    quote_id: string;
+    invoice_number: string;
+    vendor_name: string;
+    invoice_currency: string;
+    invoice_total: string;
+    tolerance_amount?: string;
+    invoice_lines: Array<{ charge_code: string; description?: string; amount: string }>;
+  },
+): Promise<InvoiceReconciliationOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/finance/reconciliations`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Reconciliation failed (${response.status}): ${errText}`);
+  }
+  return (await response.json()) as InvoiceReconciliationOut;
+}
+
+export async function acknowledgeInvoiceReconciliation(
+  token: string,
+  tenantId: string,
+  reconciliationId: string,
+  payload: { review_note: string; expected_version: number },
+): Promise<InvoiceReconciliationOut> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/finance/reconciliations/${reconciliationId}/acknowledge`,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        "X-Tenant-ID": tenantId,
+      },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Acknowledge failed (${response.status}): ${errText}`);
+  }
+  return (await response.json()) as InvoiceReconciliationOut;
 }
