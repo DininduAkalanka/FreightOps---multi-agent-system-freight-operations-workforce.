@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
 from app.core.errors import AppProblemError
+from app.core.logging import pseudonymize_tenant_id
+from app.core.telemetry import telemetry_registry
 from app.exceptions.models import ExceptionRecord
 from app.inbox.models import Email
 from app.inquiries.models import Inquiry
@@ -143,10 +145,16 @@ def reserve_usage_event(
             )
         raise
 
+    res_used = used_total + amount
+    telemetry_registry.set_tenant_ai_quota(
+        tenant_pseudonym=pseudonymize_tenant_id(tenant_id),
+        used=res_used,
+        limit=limit,
+    )
     return UsageReservationResult(
         event_id=evt.id,
         deduplicated=False,
-        used_this_period=used_total + amount,
+        used_this_period=res_used,
         monthly_ai_limit=limit,
     )
 
@@ -165,6 +173,11 @@ def get_usage_summary(db: Session, *, tenant_id: uuid.UUID) -> UsageSummaryOut:
     )
     used = sum(e.amount for e in events)
     remaining = max(0, limit - used)
+    telemetry_registry.set_tenant_ai_quota(
+        tenant_pseudonym=pseudonymize_tenant_id(tenant_id),
+        used=used,
+        limit=limit,
+    )
     return UsageSummaryOut(
         period_ym=period_ym,
         monthly_ai_limit=limit,

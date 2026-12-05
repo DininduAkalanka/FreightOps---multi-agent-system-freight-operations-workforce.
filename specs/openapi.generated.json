@@ -13663,6 +13663,26 @@
         ]
       }
     },
+    "/metrics/prometheus": {
+      "get": {
+        "description": "Expose dependency-free Prometheus/OpenMetrics 0.0.4 SLO and security metrics.",
+        "operationId": "prometheus_metrics_metrics_prometheus_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Prometheus Metrics",
+        "tags": [
+          "system"
+        ]
+      }
+    },
     "/readyz": {
       "get": {
         "description": "Readiness check reporting database connectivity without exposing secrets.",
