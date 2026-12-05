@@ -140,19 +140,21 @@ test.describe("FreightOps AI — Phase 1 & Phase 2 Live E2E & WCAG Journeys", ()
     await expect(page.getByText(new RegExp(`Acknowledged variance for ${invNum}`, "i"))).toBeVisible();
     await assertZeroSeriousA11yViolations(page, "P2 Invoice Variance Reconciliation");
 
-    // --- FR-24 NATIVE MAIL OAUTH CONNECTOR (Consent -> Callback -> Sync -> Revoke) ---
+    // --- FR-24 NATIVE MAIL OAUTH CONNECTOR (Settings & Privacy -> Consent -> Callback -> Sync -> Revoke) ---
     await page.getByRole("button", { name: "Demo Admin (MFA)" }).click();
     await expect(page.getByText(/Signed in as.*Acme.*Admin/i)).toBeVisible();
-    await nav.getByRole("button", { name: /Inbox/i }).click();
-    await page.locator("#oauth-mailbox-input").fill(`e2e-${suffix}@client.example.invalid`);
+    await nav.getByRole("button", { name: /Settings & Privacy/i }).click();
+    const mailboxEmail = `e2e-${suffix}@client.example.invalid`;
+    await page.locator("#oauth-mailbox-input").fill(mailboxEmail);
     await page.locator("#oauth-binding-input").fill(`acct-e2e-${suffix}`);
     await page.getByRole("button", { name: "Start OAuth Consent" }).click();
     await expect(page.getByText(/Started OAuth consent flow/i)).toBeVisible();
     await page.getByRole("button", { name: "Complete Callback" }).click();
     await expect(page.getByText(/Fernet-encrypted token reference/i)).toBeVisible();
-    await page.getByRole("button", { name: "Sync Mail" }).first().click();
+    const mailItem = page.locator("li", { hasText: mailboxEmail });
+    await mailItem.getByRole("button", { name: "Sync Mail" }).click();
     await expect(page.getByText(/Synced \d+ messages/i)).toBeVisible();
-    await page.getByRole("button", { name: "Revoke" }).first().click();
+    await mailItem.getByRole("button", { name: "Revoke" }).click();
     await expect(page.getByText(/Revoked OAuth token/i)).toBeVisible();
     await assertZeroSeriousA11yViolations(page, "P1 Native Mail OAuth");
 
