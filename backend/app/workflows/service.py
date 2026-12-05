@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record_audit_event
 from app.auth.dependencies import TenantContext
 from app.core.errors import AppProblemError
+from app.core.telemetry import telemetry_registry
 from app.workflows.models import Job, OutboxEvent
 
 _TERMINAL_OR_BLOCKED_STAGES = frozenset({"completed", "blocked", "dead_letter"})
@@ -207,6 +208,7 @@ def record_job_failure(
     )
 
     if exhausted:
+        telemetry_registry.adjust_jobs_dlq(1)
         record_audit_event(
             db,
             tenant_id=tenant_id,
@@ -346,6 +348,7 @@ def retry_dead_letter_job(
             detail=f"Job stage '{job.stage}' is not eligible for operator replay.",
         )
 
+    was_dead_letter = job.stage == "dead_letter"
     now = datetime.now(tz=UTC)
     job.stage = "quarantined"
     job.attempts = 0
@@ -354,6 +357,8 @@ def retry_dead_letter_job(
     job.last_error_code = None
     job.next_run_at = now
     job.version += 1
+    if was_dead_letter:
+        telemetry_registry.adjust_jobs_dlq(-1)
 
     db.add(
         OutboxEvent(

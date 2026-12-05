@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
+import uuid
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
@@ -46,6 +48,11 @@ class StructuredJsonFormatter(logging.Formatter):
         if duration_ms is not None:
             payload["duration_ms"] = duration_ms
         return json.dumps(payload, separators=(",", ":"))
+
+
+def pseudonymize_tenant_id(tenant_id: uuid.UUID | str) -> str:
+    """Return non-reversible 12-char SHA-256 tenant pseudonym safe for metrics/logs."""
+    return hashlib.sha256(str(tenant_id).encode("utf-8")).hexdigest()[:12]
 
 
 def configure_logging(*, level: str, service_name: str, environment: str) -> None:

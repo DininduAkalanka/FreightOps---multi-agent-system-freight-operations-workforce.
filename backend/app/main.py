@@ -23,6 +23,7 @@ from app.core.database import (
 )
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, trace_id_ctx
+from app.core.telemetry import telemetry_registry
 from app.customers.router import router as customers_router
 from app.documents.router import router as documents_router
 from app.documents.storage import ObjectStoragePort, build_storage_adapter
@@ -99,8 +100,10 @@ def create_app(
         request.state.trace_id = trace_id
         token = trace_id_ctx.set(trace_id)
         started = time.perf_counter()
+        status_code = 500
         try:
             response = await call_next(request)
+            status_code = response.status_code
             elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
             response.headers["X-Request-ID"] = trace_id
             response.headers["X-Content-Type-Options"] = "nosniff"
@@ -124,6 +127,14 @@ def create_app(
             )
             return response
         finally:
+            route_obj = request.scope.get("route")
+            route_tpl = getattr(route_obj, "path", None) or "unmatched"
+            telemetry_registry.record_http_request(
+                method=request.method,
+                route=str(route_tpl),
+                status_code=status_code,
+                duration_seconds=time.perf_counter() - started,
+            )
             trace_id_ctx.reset(token)
 
     register_exception_handlers(app)
@@ -146,6 +157,15 @@ def create_app(
                 "database": "ok" if db_ok else "unavailable",
             },
         }
+
+    @app.get("/metrics/prometheus", tags=["system"])
+    def prometheus_metrics() -> Response:
+        """Expose dependency-free Prometheus/OpenMetrics 0.0.4 SLO and security metrics."""
+        payload = telemetry_registry.render_prometheus(settings=cfg, engine=db_engine)
+        return Response(
+            content=payload,
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
 
     @app.get("/api/v1/system/capabilities", tags=["system"])
     async def system_capabilities() -> dict[str, object]:

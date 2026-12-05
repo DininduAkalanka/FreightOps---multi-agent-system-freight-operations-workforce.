@@ -14,6 +14,7 @@ from app.auth.dependencies import TenantContext
 from app.core.config import Settings
 from app.core.errors import AppProblemError
 from app.core.logging import trace_id_ctx
+from app.core.telemetry import telemetry_registry
 from app.documents.models import Document, StoredObject
 from app.documents.schemas import DocumentOut, DocumentRegisterIn, DocumentRegisterOut
 from app.documents.security import ALLOWED_MIMES, inspect_and_scan_bytes
@@ -205,6 +206,9 @@ def complete_quarantined_document(
             delta={"reason": verdict.reason_code, "detected_mime": verdict.detected_mime},
         )
         db.commit()
+        telemetry_registry.record_quarantine_blocked(
+            reason=verdict.reason_code or "QUARANTINE_BLOCKED"
+        )
         raise AppProblemError(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             code=verdict.reason_code or "QUARANTINE_BLOCKED",

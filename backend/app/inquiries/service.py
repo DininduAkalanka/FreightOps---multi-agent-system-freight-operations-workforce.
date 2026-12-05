@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -22,6 +23,7 @@ from app.core.pagination import (
     decode_cursor,
     encode_cursor,
 )
+from app.core.telemetry import telemetry_registry
 from app.inbox.models import Email
 from app.inquiries.gateway import (
     PROMPT_ID,
@@ -417,12 +419,19 @@ def extract_inquiry_from_email(
                 else None
             )
         )
-        invocation = active_gateway.classify_and_extract_inquiry(
-            email_id=email.id,
-            subject=email.subject,
-            body_text=body_text,
-            repair_feedback=repair_fb,
-        )
+        gw_started = time.perf_counter()
+        try:
+            invocation = active_gateway.classify_and_extract_inquiry(
+                email_id=email.id,
+                subject=email.subject,
+                body_text=body_text,
+                repair_feedback=repair_fb,
+            )
+        finally:
+            telemetry_registry.observe_model_gateway(
+                provider=settings.model_gateway_mode,
+                duration_seconds=time.perf_counter() - gw_started,
+            )
         last_invocation = invocation
         try:
             verified = verify_and_sanitize_proposal(

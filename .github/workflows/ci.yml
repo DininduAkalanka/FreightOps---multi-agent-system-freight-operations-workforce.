@@ -263,12 +263,27 @@ jobs:
       - name: Seed synthetic E2E workspace via migration role
         run: |
           docker compose run --rm migrate python /app/backend/scripts/seed_g2_load_dataset.py --shipments-per-tenant 5
-      - name: Install Playwright Chromium & run live role-journey + axe-core E2E
+      - name: Install Playwright Chromium & run P0 role-journey + axe-core E2E
         working-directory: apps/web
         run: |
           pnpm install --frozen-lockfile
           pnpm exec playwright install chromium --with-deps
-          pnpm run test:e2e
+          pnpm exec playwright test tests/e2e/role-journeys.spec.ts
+      - name: Enable P1/P2 synthetic flags and verify Prometheus scrape endpoint
+        run: |
+          printf '%s\n' \
+            "ENABLE_KNOWLEDGE_RAG=true" \
+            "ENABLE_OUTBOUND_SEND=true" \
+            "ENABLE_NATIVE_MAIL=true" \
+            "ENABLE_CARRIER_TRACKING=true" \
+            "ENABLE_INVOICE_RECONCILIATION=true" >> .env
+          docker compose up -d --wait api worker
+          curl -sf http://localhost:8000/metrics/prometheus | grep -q "freightops_http_requests_total"
+      - name: Run P1 & P2 live Compose Playwright + axe-core E2E suite
+        working-directory: apps/web
+        env:
+          REQUIRE_P1_P2_E2E: "1"
+        run: pnpm exec playwright test tests/e2e/p1-p2-journeys.spec.ts
       - name: Tear down Compose stack
         if: always()
         run: docker compose down -v
