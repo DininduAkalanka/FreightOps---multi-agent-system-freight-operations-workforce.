@@ -12,6 +12,7 @@ import app.documents.models  # noqa: F401
 import app.exceptions.models  # noqa: F401
 import app.inbox.models  # noqa: F401
 import app.inquiries.models  # noqa: F401
+import app.knowledge.models  # noqa: F401
 import app.organizations.models  # noqa: F401
 import app.privacy.models  # noqa: F401
 import app.quotations.models  # noqa: F401

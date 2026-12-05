@@ -8,6 +8,9 @@ export interface SystemCapabilities {
     storage?: string;
     model_gateway: string;
   };
+  p1_capabilities?: {
+    knowledge_rag: boolean;
+  };
   deferred_features: {
     outbound_send: boolean;
     native_mail: boolean;
@@ -1185,4 +1188,172 @@ export async function triggerTombstoneReconcile(
     tombstones_checked: number;
     records_rescrubbed: number;
   };
+}
+
+export interface KnowledgeDocumentOut {
+  id: string;
+  tenant_id: string;
+  title: string;
+  doc_category: string;
+  status: string;
+  acl_roles: string[];
+  doc_version: number;
+  source_sha256: string;
+  created_by_user_id: string;
+  approved_by_user_id: string | null;
+  approved_at: string | null;
+  revoked_at: string | null;
+  chunk_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeDocumentListOut {
+  items: KnowledgeDocumentOut[];
+  total: number;
+}
+
+export interface KnowledgeCitationOut {
+  document_id: string;
+  document_title: string;
+  doc_category: string;
+  doc_version: number;
+  chunk_id: string;
+  page_number: number;
+  section_heading: string | null;
+  relevance_score: number;
+  excerpt: string;
+}
+
+export interface KnowledgeQueryOut {
+  query: string;
+  abstained: boolean;
+  abstention_reason: string | null;
+  answer: string;
+  citations: KnowledgeCitationOut[];
+  security_warnings: string[];
+  retrieval_mode: string;
+}
+
+export async function fetchKnowledgeDocuments(
+  token: string,
+  tenantId: string,
+): Promise<KnowledgeDocumentListOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/documents`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Knowledge documents lookup failed (${response.status})`);
+  }
+  return (await response.json()) as KnowledgeDocumentListOut;
+}
+
+export async function createKnowledgeDocument(
+  token: string,
+  tenantId: string,
+  payload: {
+    title: string;
+    doc_category: "sop" | "policy" | "service_guidance" | "quote_precedent";
+    acl_roles: string[];
+    content: string;
+  },
+): Promise<KnowledgeDocumentOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/documents`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Create SOP failed (${response.status}): ${errText}`);
+  }
+  return (await response.json()) as KnowledgeDocumentOut;
+}
+
+export async function approveKnowledgeDocument(
+  token: string,
+  tenantId: string,
+  documentId: string,
+  expectedDocVersion: number,
+  expectedSourceSha256: string,
+): Promise<KnowledgeDocumentOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/documents/${documentId}/approve`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({
+      expected_doc_version: expectedDocVersion,
+      expected_source_sha256: expectedSourceSha256,
+    }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Approve SOP failed (${response.status}): ${errText}`);
+  }
+  return (await response.json()) as KnowledgeDocumentOut;
+}
+
+export async function revokeKnowledgeDocument(
+  token: string,
+  tenantId: string,
+  documentId: string,
+  reason: string,
+): Promise<KnowledgeDocumentOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/documents/${documentId}/revoke`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ reason }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Revoke SOP failed (${response.status}): ${errText}`);
+  }
+  return (await response.json()) as KnowledgeDocumentOut;
+}
+
+export async function queryKnowledgeRag(
+  token: string,
+  tenantId: string,
+  query: string,
+  maxResults = 3,
+): Promise<KnowledgeQueryOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/query`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ query, max_results: maxResults }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Knowledge query failed (${response.status}): ${errText}`);
+  }
+  return (await response.json()) as KnowledgeQueryOut;
 }

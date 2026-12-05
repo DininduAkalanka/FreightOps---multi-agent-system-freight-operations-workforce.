@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from app.approvals.models import Approval
 from app.audit.models import AuditEvent
+from app.auth.dependencies import TenantContext
 from app.core.config import Settings
 from app.core.database import (
     build_engine,
@@ -28,6 +29,10 @@ from app.documents.models import Document, DocumentExtraction, StoredObject
 from app.exceptions.models import ExceptionRecord
 from app.inbox.models import Email
 from app.inquiries.models import ExtractionRun, FieldEvidence, Inquiry, InquiryRevision
+from app.knowledge.embeddings import compute_deterministic_embedding
+from app.knowledge.models import KnowledgeChunk, KnowledgeDocument
+from app.knowledge.schemas import KnowledgeQueryIn
+from app.knowledge.service import query_knowledge_rag
 from app.organizations.models import InboundAlias, Membership, Organization, User
 from app.privacy.models import DeletionRequest, DeletionTombstone, PrivacyExport
 from app.quotations.models import Quote, QuoteLine, QuoteRevision
@@ -204,6 +209,8 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert db.scalars(select(PrivacyExport)).all() == []
             assert db.scalars(select(DeletionRequest)).all() == []
             assert db.scalars(select(DeletionTombstone)).all() == []
+            assert db.scalars(select(KnowledgeDocument)).all() == []
+            assert db.scalars(select(KnowledgeChunk)).all() == []
 
         # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
         with app_session_factory() as db:
@@ -263,6 +270,132 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
                 db.execute(text("CREATE TABLE unauthorized_runtime_ddl (id int)"))
                 db.commit()
             db.rollback()
+
+        # 7. Verify live PG16 pgvector HNSW + ACL-before-ranking + FORCE RLS under non-owner role.
+        rag_settings = Settings(app_env="test", enable_knowledge_rag=True, database_url=APP_URL)
+        doc_a_id = uuid.uuid4()
+        doc_b_id = uuid.uuid4()
+        with owner_session_factory() as owner_db:
+            set_tenant_rls_context(owner_db, tenant_a)
+            owner_db.add(
+                KnowledgeDocument(
+                    tenant_id=tenant_a,
+                    id=doc_a_id,
+                    title="PG16 Cold Chain SOP",
+                    doc_category="sop",
+                    status="approved",
+                    acl_roles_json=["tenant_admin", "coordinator"],
+                    doc_version=1,
+                    source_sha256="a" * 64,
+                    created_by_user_id=user_a,
+                    approved_by_user_id=user_b,
+                )
+            )
+            owner_db.flush()
+            owner_db.add(
+                KnowledgeChunk(
+                    tenant_id=tenant_a,
+                    id=uuid.uuid4(),
+                    document_id=doc_a_id,
+                    doc_version=1,
+                    page_number=1,
+                    chunk_index=0,
+                    section_heading="Cold Chain",
+                    content="Reefer cargo pharma pre-cool SOP requires 2C calibration log.",
+                    content_sha256="b" * 64,
+                    acl_roles_json=["tenant_admin", "coordinator"],
+                    status="active",
+                    embedding=compute_deterministic_embedding(
+                        "PG16 Cold Chain SOP Cold Chain Reefer cargo pharma pre-cool SOP "
+                        "requires 2C calibration log."
+                    ),
+                )
+            )
+            owner_db.commit()
+
+            set_tenant_rls_context(owner_db, tenant_b)
+            owner_db.add(
+                KnowledgeDocument(
+                    tenant_id=tenant_b,
+                    id=doc_b_id,
+                    title="PG16 Tenant B Restricted Policy",
+                    doc_category="policy",
+                    status="approved",
+                    acl_roles_json=["pricing_officer"],
+                    doc_version=1,
+                    source_sha256="c" * 64,
+                    created_by_user_id=user_b,
+                    approved_by_user_id=user_a,
+                )
+            )
+            owner_db.flush()
+            owner_db.add(
+                KnowledgeChunk(
+                    tenant_id=tenant_b,
+                    id=uuid.uuid4(),
+                    document_id=doc_b_id,
+                    doc_version=1,
+                    page_number=1,
+                    chunk_index=0,
+                    section_heading="Restricted",
+                    content="Tenant B pricing margin secret override 2C pharma.",
+                    content_sha256="d" * 64,
+                    acl_roles_json=["pricing_officer"],
+                    status="active",
+                    embedding=compute_deterministic_embedding(
+                        "PG16 Tenant B Restricted Policy Tenant B pricing margin secret "
+                        "override 2C pharma."
+                    ),
+                )
+            )
+            owner_db.commit()
+
+        with app_session_factory() as db:
+            set_tenant_rls_context(db, tenant_a)
+            org_a = db.scalar(select(Organization).where(Organization.id == tenant_a))
+            usr_a = db.scalar(select(User).where(User.id == user_a))
+            mem_a = db.scalar(select(Membership).where(Membership.tenant_id == tenant_a))
+            assert org_a is not None and usr_a is not None and mem_a is not None
+            ctx_a = TenantContext(
+                tenant_id=tenant_a,
+                organization=org_a,
+                user=usr_a,
+                membership=mem_a,
+                mfa_verified=True,
+            )
+            ans_a = query_knowledge_rag(
+                db,
+                settings=rag_settings,
+                ctx=ctx_a,
+                payload=KnowledgeQueryIn(query="What does the reefer pharma pre-cool SOP require?"),
+            )
+            assert ans_a.abstained is False
+            assert ans_a.retrieval_mode == "pgvector_acl_prefiltered"
+            assert len(ans_a.citations) == 1
+            assert ans_a.citations[0].document_id == doc_a_id
+
+        with app_session_factory() as db:
+            set_tenant_rls_context(db, tenant_b)
+            org_b = db.scalar(select(Organization).where(Organization.id == tenant_b))
+            usr_b = db.scalar(select(User).where(User.id == user_b))
+            mem_b = db.scalar(select(Membership).where(Membership.tenant_id == tenant_b))
+            assert org_b is not None and usr_b is not None and mem_b is not None
+            ctx_b = TenantContext(
+                tenant_id=tenant_b,
+                organization=org_b,
+                user=usr_b,
+                membership=mem_b,
+                mfa_verified=True,
+            )
+            # Tenant B tenant_admin cannot retrieve Tenant A doc (RLS) OR pricing_officer doc (ACL).
+            ans_b = query_knowledge_rag(
+                db,
+                settings=rag_settings,
+                ctx=ctx_b,
+                payload=KnowledgeQueryIn(query="What does the reefer pharma pre-cool SOP require?"),
+            )
+            assert ans_b.abstained is True
+            assert ans_b.citations == []
     finally:
         app_engine.dispose()
         owner_engine.dispose()
