@@ -7,9 +7,11 @@ export interface SystemCapabilities {
     oidc: string;
     storage?: string;
     model_gateway: string;
+    outbound_dispatch?: string;
   };
   p1_capabilities?: {
     knowledge_rag: boolean;
+    outbound_send?: boolean;
   };
   deferred_features: {
     outbound_send: boolean;
@@ -1356,4 +1358,114 @@ export async function queryKnowledgeRag(
     throw new Error(`Knowledge query failed (${response.status}): ${errText}`);
   }
   return (await response.json()) as KnowledgeQueryOut;
+}
+
+export interface OutboundEffectOut {
+  id: string;
+  tenant_id: string;
+  quote_id: string;
+  quote_revision_id: string;
+  approval_id: string;
+  revision: number;
+  payload_hash: string;
+  effect_hash: string;
+  recipient_email: string;
+  channel: string;
+  idempotency_key: string;
+  state: string;
+  provider_name: string;
+  provider_event_id: string | null;
+  error_code: string | null;
+  error_detail: string | null;
+  initiated_by_user_id: string;
+  reconciled_by_user_id: string | null;
+  reconciliation_note: string | null;
+  reconciled_at: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface OutboundEffectListOut {
+  items: OutboundEffectOut[];
+  total: number;
+}
+
+export async function fetchQuoteOutboundEffects(
+  token: string,
+  tenantId: string,
+  quoteId: string,
+): Promise<OutboundEffectListOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes/${quoteId}/outbound-effects`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Outbound effects lookup failed (${response.status})`);
+  }
+  return (await response.json()) as OutboundEffectListOut;
+}
+
+export async function sendApprovedQuote(
+  token: string,
+  tenantId: string,
+  quoteId: string,
+  payload: {
+    recipient_email: string;
+    expected_payload_hash: string;
+    channel?: "email_mock" | "webhook";
+  },
+  idempotencyKey?: string,
+): Promise<OutboundEffectOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes/${quoteId}/send`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Outbound dispatch failed (${response.status}): ${errText}`);
+  }
+  return (await response.json()) as OutboundEffectOut;
+}
+
+export async function reconcileOutboundEffect(
+  token: string,
+  tenantId: string,
+  effectId: string,
+  payload: {
+    outcome: "confirmed_sent" | "confirmed_not_sent";
+    reason: string;
+    expected_version: number;
+    provider_event_id?: string;
+  },
+): Promise<OutboundEffectOut> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/outbound-effects/${effectId}/reconcile`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Outbound reconcile failed (${response.status}): ${errText}`);
+  }
+  return (await response.json()) as OutboundEffectOut;
 }

@@ -14,7 +14,6 @@ from app.approvals.service import (
     export_approved_quote,
     get_approval_detail,
     list_approvals,
-    reject_outbound_send_in_p0,
     submit_quote_for_approval,
 )
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
@@ -107,31 +106,14 @@ def export_approved_quote_endpoint(
     request: Request,
     ctx: Annotated[TenantContext, Depends(require_roles(*_EXPORT_ROLES))],
     db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings_dep)],
 ) -> QuoteExportOut:
-    """Export approved current non-expired quote draft (P0 manual export only)."""
+    """Export approved current non-expired quote draft (manual copy/export)."""
     trace_id = getattr(request.state, "trace_id", None)
     return export_approved_quote(
         db,
         ctx=ctx,
         quote_id=quote_id,
-        correlation_id=trace_id,
-    )
-
-
-@router.post("/quotes/{quote_id}/send", status_code=status.HTTP_403_FORBIDDEN)
-def send_quote_disabled_endpoint(
-    quote_id: uuid.UUID,
-    request: Request,
-    ctx: Annotated[TenantContext, Depends(require_roles(*_READ_ROLES))],
-    db: Annotated[Session, Depends(get_db)],
-    settings: Annotated[Settings, Depends(get_settings_dep)],
-) -> None:
-    """Explicitly reject outbound quote sending in P0 (TC-15)."""
-    trace_id = getattr(request.state, "trace_id", None)
-    reject_outbound_send_in_p0(
-        db,
-        ctx=ctx,
-        quote_id=quote_id,
-        settings=settings,
+        outbound_send_enabled=settings.enable_outbound_send,
         correlation_id=trace_id,
     )

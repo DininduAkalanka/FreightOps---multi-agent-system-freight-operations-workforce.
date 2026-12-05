@@ -5,12 +5,16 @@ import {
   createQuote,
   exportApprovedQuote,
   fetchQuoteDetail,
+  fetchQuoteOutboundEffects,
   fetchQuotes,
   fetchRateVersions,
   importRateCsv,
   publishRateVersion,
+  reconcileOutboundEffect,
+  sendApprovedQuote,
   submitQuote,
   type InquirySummaryOut,
+  type OutboundEffectOut,
   type QuoteDetailOut,
   type QuoteExportOut,
   type QuoteSummaryOut,
@@ -20,6 +24,8 @@ import {
 interface QuoteEditorPanelProps {
   token: string;
   tenantId: string;
+  role: string;
+  outboundSendEnabled: boolean;
   inquiries: InquirySummaryOut[];
   rateVersions: RateVersionSummaryOut[];
   quotes: QuoteSummaryOut[];
@@ -33,6 +39,8 @@ interface QuoteEditorPanelProps {
 export function QuoteEditorPanel({
   token,
   tenantId,
+  role,
+  outboundSendEnabled,
   inquiries,
   rateVersions,
   quotes,
@@ -47,6 +55,8 @@ export function QuoteEditorPanel({
   const [allowClarification, setAllowClarification] = useState(false);
   const [selectedQuote, setSelectedQuote] = useState<QuoteDetailOut | null>(null);
   const [exportedQuote, setExportedQuote] = useState<QuoteExportOut | null>(null);
+  const [outboundEffects, setOutboundEffects] = useState<OutboundEffectOut[]>([]);
+  const [recipientEmail, setRecipientEmail] = useState("shipper@client.example.invalid");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -174,9 +184,68 @@ export function QuoteEditorPanel({
     try {
       const exp = await exportApprovedQuote(token, tenantId, selectedQuote.id);
       setExportedQuote(exp);
-      setStatusMessage("Generated approved manual export bundle (outbound send disabled in P0).");
+      if (outboundSendEnabled) {
+        const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, selectedQuote.id);
+        setOutboundEffects(effectsRes.items);
+      }
+      setStatusMessage("Generated approved manual export bundle.");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Quote export blocked");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleOutboundSend() {
+    if (!selectedQuote || !latestQuoteRev) return;
+    setSubmitting(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const sent = await sendApprovedQuote(token, tenantId, selectedQuote.id, {
+        recipient_email: recipientEmail.trim(),
+        expected_payload_hash: latestQuoteRev.payload_hash,
+        channel: "email_mock",
+      });
+      const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, selectedQuote.id);
+      setOutboundEffects(effectsRes.items);
+      setStatusMessage(
+        `Dispatched approved quote rev ${sent.revision} (state: ${sent.state}, event: ${sent.provider_event_id ?? "pending"}).`,
+      );
+    } catch (err) {
+      if (outboundSendEnabled) {
+        try {
+          const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, selectedQuote.id);
+          setOutboundEffects(effectsRes.items);
+        } catch {
+          // Ignore follow-up read error when original dispatch failed.
+        }
+      }
+      setErrorMessage(err instanceof Error ? err.message : "Outbound dispatch failed");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleReconcileEffect(
+    eff: OutboundEffectOut,
+    outcome: "confirmed_sent" | "confirmed_not_sent",
+  ) {
+    if (!selectedQuote) return;
+    setSubmitting(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const reconciled = await reconcileOutboundEffect(token, tenantId, eff.id, {
+        outcome,
+        reason: "Verified manually with outbound provider console",
+        expected_version: eff.version,
+      });
+      const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, selectedQuote.id);
+      setOutboundEffects(effectsRes.items);
+      setStatusMessage(`Reconciled outbound effect ${reconciled.id.slice(0, 8)} to ${reconciled.state}.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Reconciliation failed");
     } finally {
       setSubmitting(false);
     }
@@ -447,6 +516,81 @@ export function QuoteEditorPanel({
               {exportedQuote.export_text}
             </pre>
           ) : null}
+
+          <div className="mt-4 rounded border border-slate-200 bg-white p-3 space-y-2">
+            <h4 className="text-xs font-semibold text-slate-900">
+              Flag-Gated Outbound Dispatch (FR-26 · {outboundSendEnabled ? "Enabled" : "Disabled"})
+            </h4>
+            {!outboundSendEnabled ? (
+              <p className="text-xs text-slate-600">
+                Outbound dispatch is gated off (<code>ENABLE_OUTBOUND_SEND=false</code>); use
+                approved manual export above.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                  <div className="flex-1">
+                    <label htmlFor="outbound-recipient-email" className="block text-xs text-slate-700">
+                      Recipient Email (Synthetic / Customer)
+                    </label>
+                    <input
+                      id="outbound-recipient-email"
+                      type="email"
+                      value={recipientEmail}
+                      onChange={(e) => setRecipientEmail(e.target.value)}
+                      className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1 text-xs"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={submitting || selectedQuote.status !== "approved"}
+                    onClick={handleOutboundSend}
+                    className="rounded bg-indigo-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-800 disabled:opacity-50"
+                  >
+                    Send Approved Quote
+                  </button>
+                </div>
+                {outboundEffects.length > 0 ? (
+                  <ul className="space-y-1.5 pt-1 text-xs">
+                    {outboundEffects.map((eff) => (
+                      <li key={eff.id} className="rounded border border-slate-200 bg-slate-50 p-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            Rev {eff.revision} -&gt; {eff.recipient_email} ·{" "}
+                            <strong>{eff.state}</strong>
+                          </span>
+                          <span className="text-slate-600">
+                            {eff.provider_event_id ?? eff.error_code ?? eff.provider_name}
+                          </span>
+                        </div>
+                        {eff.state === "unknown_effect_frozen" &&
+                        ["reviewer", "manager", "tenant_admin"].includes(role) ? (
+                          <div className="mt-2 flex gap-2">
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => handleReconcileEffect(eff, "confirmed_sent")}
+                              className="rounded bg-emerald-700 px-2 py-0.5 text-xs text-white"
+                            >
+                              Reconcile: Confirmed Sent
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => handleReconcileEffect(eff, "confirmed_not_sent")}
+                              className="rounded bg-amber-700 px-2 py-0.5 text-xs text-white"
+                            >
+                              Reconcile: Void / Safe Retry
+                            </button>
+                          </div>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            )}
+          </div>
         </div>
       ) : null}
     </section>

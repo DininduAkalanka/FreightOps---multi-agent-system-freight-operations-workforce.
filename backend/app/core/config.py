@@ -93,9 +93,14 @@ class Settings(BaseSettings):
 
     # P1 Approved Capability Flags (feature-flagged, disabled by default)
     enable_knowledge_rag: bool = False
+    enable_outbound_send: bool = False
+    outbound_provider_mode: Literal["mock", "webhook", "disabled"] = "mock"
+    outbound_webhook_url: str | None = None
+    outbound_allowed_hosts: list[str] = Field(default_factory=list)
+    outbound_timeout_seconds: float = Field(default=10.0, ge=1.0, le=30.0)
+    outbound_allow_insecure_local: bool = False
 
     # P1 / P2 Deferred Capability Flags (MUST remain False in P0)
-    enable_outbound_send: bool = False
     enable_native_mail: bool = False
     enable_carrier_tracking: bool = False
     enable_invoice_reconciliation: bool = False
@@ -134,16 +139,34 @@ class Settings(BaseSettings):
                         f"{field_name} must be a high-entropy secret outside local/test"
                     )
 
-        # P0 hard guard: deferred capabilities cannot be turned on in P0 baseline
+        # P1 outbound send production/staging hardening when explicitly enabled
+        if self.enable_outbound_send and self.app_env in {"staging", "production"}:
+            if self.outbound_provider_mode == "mock":
+                raise ValueError(
+                    "outbound_provider_mode='mock' is forbidden in staging or production"
+                )
+            if self.outbound_provider_mode == "webhook":
+                if (
+                    not self.outbound_webhook_url
+                    or not self.outbound_webhook_url.startswith("https://")
+                ):
+                    raise ValueError(
+                        "outbound_webhook_url must use https:// when webhook enabled"
+                    )
+                if not self.outbound_allowed_hosts:
+                    raise ValueError(
+                        "outbound_allowed_hosts must be configured for webhook outbound dispatch"
+                    )
+
+        # P0 hard guard: remaining unapproved P1/P2 capabilities cannot be turned on
         if (
-            self.enable_outbound_send
-            or self.enable_native_mail
+            self.enable_native_mail
             or self.enable_carrier_tracking
             or self.enable_invoice_reconciliation
         ):
             raise ValueError(
-                "Deferred P1/P2 capabilities (outbound send, native mail, tracking, finance) "
-                "are prohibited in P0 baseline"
+                "Deferred P1/P2 capabilities (native mail, tracking, finance) "
+                "remain prohibited until separately authorized"
             )
 
         return self

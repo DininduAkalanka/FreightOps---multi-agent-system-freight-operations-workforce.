@@ -34,6 +34,7 @@ from app.knowledge.models import KnowledgeChunk, KnowledgeDocument
 from app.knowledge.schemas import KnowledgeQueryIn
 from app.knowledge.service import query_knowledge_rag
 from app.organizations.models import InboundAlias, Membership, Organization, User
+from app.outbound.models import OutboundEffect
 from app.privacy.models import DeletionRequest, DeletionTombstone, PrivacyExport
 from app.quotations.models import Quote, QuoteLine, QuoteRevision
 from app.rates.models import PricingRule, RateRow, RateVersion
@@ -211,6 +212,7 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert db.scalars(select(DeletionTombstone)).all() == []
             assert db.scalars(select(KnowledgeDocument)).all() == []
             assert db.scalars(select(KnowledgeChunk)).all() == []
+            assert db.scalars(select(OutboundEffect)).all() == []
 
         # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
         with app_session_factory() as db:
@@ -264,6 +266,10 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             db.rollback()
             with pytest.raises(ProgrammingError):
                 db.execute(text("DELETE FROM deletion_tombstones"))
+                db.commit()
+            db.rollback()
+            with pytest.raises(ProgrammingError):
+                db.execute(text("DELETE FROM outbound_effects"))
                 db.commit()
             db.rollback()
             with pytest.raises(ProgrammingError):
