@@ -99,10 +99,13 @@ class Settings(BaseSettings):
     outbound_allowed_hosts: list[str] = Field(default_factory=list)
     outbound_timeout_seconds: float = Field(default=10.0, ge=1.0, le=30.0)
     outbound_allow_insecure_local: bool = False
-
-    # P1 / P2 Deferred Capability Flags (MUST remain False in P0)
     enable_native_mail: bool = False
+    native_mail_provider_mode: Literal["mock", "oauth", "disabled"] = "mock"
     enable_carrier_tracking: bool = False
+    carrier_tracking_provider_mode: Literal["mock", "api", "disabled"] = "mock"
+    tracking_stale_threshold_hours: int = Field(default=24, ge=1, le=168)
+
+    # P2 Deferred Capability Flags (MUST remain False until separately authorized)
     enable_invoice_reconciliation: bool = False
 
     @model_validator(mode="after")
@@ -158,14 +161,21 @@ class Settings(BaseSettings):
                         "outbound_allowed_hosts must be configured for webhook outbound dispatch"
                     )
 
-        # P0 hard guard: remaining unapproved P1/P2 capabilities cannot be turned on
-        if (
-            self.enable_native_mail
-            or self.enable_carrier_tracking
-            or self.enable_invoice_reconciliation
-        ):
+        # P1 native mail & carrier tracking staging/production guards when enabled
+        if self.app_env in {"staging", "production"}:
+            if self.enable_native_mail and self.native_mail_provider_mode == "mock":
+                raise ValueError(
+                    "native_mail_provider_mode='mock' is forbidden in staging or production"
+                )
+            if self.enable_carrier_tracking and self.carrier_tracking_provider_mode == "mock":
+                raise ValueError(
+                    "carrier_tracking_provider_mode='mock' is forbidden in staging or production"
+                )
+
+        # P0/P1 hard guard: remaining unapproved P2 capabilities cannot be turned on
+        if self.enable_invoice_reconciliation:
             raise ValueError(
-                "Deferred P1/P2 capabilities (native mail, tracking, finance) "
+                "Deferred P2 capabilities (invoice reconciliation) "
                 "remain prohibited until separately authorized"
             )
 

@@ -3526,6 +3526,265 @@
         "title": "KnowledgeQueryOut",
         "type": "object"
       },
+      "MailOAuthCallbackIn": {
+        "description": "Complete OAuth consent exchange with exact state and account binding check.",
+        "properties": {
+          "account_binding": {
+            "maxLength": 128,
+            "minLength": 2,
+            "title": "Account Binding",
+            "type": "string"
+          },
+          "code": {
+            "maxLength": 256,
+            "minLength": 3,
+            "title": "Code",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 256,
+            "minLength": 8,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "code",
+          "account_binding"
+        ],
+        "title": "MailOAuthCallbackIn",
+        "type": "object"
+      },
+      "MailOAuthConnectionListOut": {
+        "description": "List of tenant OAuth mailbox connections.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MailOAuthConnectionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "MailOAuthConnectionListOut",
+        "type": "object"
+      },
+      "MailOAuthConnectionOut": {
+        "description": "Sanitized OAuth mailbox connection summary (never exposes tokens).",
+        "properties": {
+          "account_binding": {
+            "title": "Account Binding",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "granted_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Granted Scopes",
+            "type": "array"
+          },
+          "has_encrypted_token": {
+            "title": "Has Encrypted Token",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "mailbox_address": {
+            "title": "Mailbox Address",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "provider",
+          "mailbox_address",
+          "account_binding",
+          "granted_scopes",
+          "status",
+          "has_encrypted_token",
+          "last_synced_at",
+          "revoked_at",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "MailOAuthConnectionOut",
+        "type": "object"
+      },
+      "MailOAuthRevokeIn": {
+        "description": "Revoke active OAuth mailbox token immediately.",
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "MailOAuthRevokeIn",
+        "type": "object"
+      },
+      "MailOAuthStartIn": {
+        "description": "Initiate least-privilege OAuth consent flow for a tenant operations mailbox.",
+        "properties": {
+          "account_binding": {
+            "maxLength": 128,
+            "minLength": 2,
+            "title": "Account Binding",
+            "type": "string"
+          },
+          "mailbox_address": {
+            "maxLength": 320,
+            "minLength": 5,
+            "title": "Mailbox Address",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "gmail",
+              "ms_graph"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "provider",
+          "mailbox_address",
+          "account_binding",
+          "scopes"
+        ],
+        "title": "MailOAuthStartIn",
+        "type": "object"
+      },
+      "MailOAuthStartOut": {
+        "description": "OAuth authorization initiation payload with state binding token.",
+        "properties": {
+          "account_binding": {
+            "title": "Account Binding",
+            "type": "string"
+          },
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "granted_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Granted Scopes",
+            "type": "array"
+          },
+          "mailbox_address": {
+            "title": "Mailbox Address",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "provider",
+          "mailbox_address",
+          "account_binding",
+          "granted_scopes",
+          "status",
+          "state",
+          "authorization_url"
+        ],
+        "title": "MailOAuthStartOut",
+        "type": "object"
+      },
       "ManualInquiryCreateIn": {
         "additionalProperties": false,
         "description": "Manual fallback inquiry creation payload when AI is disabled or kill-switched.",
@@ -3913,6 +4172,42 @@
           "access_token"
         ],
         "title": "MockTokenResponse",
+        "type": "object"
+      },
+      "NativeMailSyncOut": {
+        "description": "Outcome summary from syncing messages via an active OAuth mailbox connection.",
+        "properties": {
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "deduplicated_count": {
+            "title": "Deduplicated Count",
+            "type": "integer"
+          },
+          "fetched_count": {
+            "title": "Fetched Count",
+            "type": "integer"
+          },
+          "ingested_count": {
+            "title": "Ingested Count",
+            "type": "integer"
+          },
+          "synced_at": {
+            "format": "date-time",
+            "title": "Synced At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "fetched_count",
+          "ingested_count",
+          "deduplicated_count",
+          "synced_at"
+        ],
+        "title": "NativeMailSyncOut",
         "type": "object"
       },
       "OutboundEffectListOut": {
@@ -5553,6 +5848,117 @@
         "title": "ShipmentOut",
         "type": "object"
       },
+      "ShipmentTrackingTimelineOut": {
+        "description": "Chronological shipment tracking view with explicit stale-data telemetry.",
+        "properties": {
+          "deduplicated_count": {
+            "default": 0,
+            "title": "Deduplicated Count",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/TrackingEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "external_ref": {
+            "title": "External Ref",
+            "type": "string"
+          },
+          "ingested_new_count": {
+            "default": 0,
+            "title": "Ingested New Count",
+            "type": "integer"
+          },
+          "is_stale": {
+            "title": "Is Stale",
+            "type": "boolean"
+          },
+          "last_as_of_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last As Of At"
+          },
+          "latest_event_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Event At"
+          },
+          "observed_eta": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Eta"
+          },
+          "shipment_id": {
+            "format": "uuid",
+            "title": "Shipment Id",
+            "type": "string"
+          },
+          "stale_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Reason"
+          },
+          "stale_threshold_hours": {
+            "title": "Stale Threshold Hours",
+            "type": "integer"
+          },
+          "suggested_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Status"
+          }
+        },
+        "required": [
+          "shipment_id",
+          "external_ref",
+          "latest_event_at",
+          "last_as_of_at",
+          "observed_eta",
+          "suggested_status",
+          "is_stale",
+          "stale_threshold_hours",
+          "stale_reason",
+          "events"
+        ],
+        "title": "ShipmentTrackingTimelineOut",
+        "type": "object"
+      },
       "ShipmentUpdateIn": {
         "additionalProperties": false,
         "description": "Manual shipment update with optimistic version check (FR-17, TC-16).",
@@ -5689,6 +6095,89 @@
           "records_rescrubbed"
         ],
         "title": "TombstoneReconcileOut",
+        "type": "object"
+      },
+      "TrackingEventOut": {
+        "description": "Normalized observed carrier milestone preserving source and as-of timestamps.",
+        "properties": {
+          "event_code": {
+            "title": "Event Code",
+            "type": "string"
+          },
+          "event_timestamp": {
+            "format": "date-time",
+            "title": "Event Timestamp",
+            "type": "string"
+          },
+          "event_timezone": {
+            "title": "Event Timezone",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ingested_at": {
+            "format": "date-time",
+            "title": "Ingested At",
+            "type": "string"
+          },
+          "location_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Code"
+          },
+          "normalized_status": {
+            "title": "Normalized Status",
+            "type": "string"
+          },
+          "observed_eta": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Eta"
+          },
+          "provider_event_id": {
+            "title": "Provider Event Id",
+            "type": "string"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
+          "shipment_id": {
+            "format": "uuid",
+            "title": "Shipment Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "shipment_id",
+          "provider_name",
+          "provider_event_id",
+          "event_code",
+          "normalized_status",
+          "location_code",
+          "event_timezone",
+          "event_timestamp",
+          "ingested_at",
+          "observed_eta"
+        ],
+        "title": "TrackingEventOut",
         "type": "object"
       },
       "UsageEventOut": {
@@ -9494,6 +9983,396 @@
         ]
       }
     },
+    "/api/v1/mail-connections": {
+      "get": {
+        "description": "List tenant OAuth mailbox connections without exposing tokens.",
+        "operationId": "list_mail_connections_endpoint_api_v1_mail_connections_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailOAuthConnectionListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Mail Connections Endpoint",
+        "tags": [
+          "native-mail-oauth"
+        ]
+      }
+    },
+    "/api/v1/mail-connections/start": {
+      "post": {
+        "description": "Start state-bound least-privilege OAuth consent flow for a tenant mailbox.",
+        "operationId": "start_mail_oauth_endpoint_api_v1_mail_connections_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailOAuthStartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailOAuthStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Mail Oauth Endpoint",
+        "tags": [
+          "native-mail-oauth"
+        ]
+      }
+    },
+    "/api/v1/mail-connections/{connection_id}/callback": {
+      "post": {
+        "description": "Verify OAuth state + account binding and encrypt token reference.",
+        "operationId": "complete_mail_oauth_callback_endpoint_api_v1_mail_connections__connection_id__callback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailOAuthCallbackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailOAuthConnectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Mail Oauth Callback Endpoint",
+        "tags": [
+          "native-mail-oauth"
+        ]
+      }
+    },
+    "/api/v1/mail-connections/{connection_id}/revoke": {
+      "post": {
+        "description": "Revoke OAuth token, clear stored reference, and stop all future calls.",
+        "operationId": "revoke_mail_connection_endpoint_api_v1_mail_connections__connection_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailOAuthRevokeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailOAuthConnectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Mail Connection Endpoint",
+        "tags": [
+          "native-mail-oauth"
+        ]
+      }
+    },
+    "/api/v1/mail-connections/{connection_id}/sync": {
+      "post": {
+        "description": "Fetch read-only messages from an active OAuth mailbox into tenant Inbox.",
+        "operationId": "sync_native_mailbox_endpoint_api_v1_mail_connections__connection_id__sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeMailSyncOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Native Mailbox Endpoint",
+        "tags": [
+          "native-mail-oauth"
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "description": "Return authenticated user identity and active tenant memberships (FR-01, FR-02).",
@@ -11706,6 +12585,158 @@
         "summary": "Update Shipment Endpoint",
         "tags": [
           "shipments"
+        ]
+      }
+    },
+    "/api/v1/shipments/{shipment_id}/tracking": {
+      "get": {
+        "description": "Return observed tracking timeline, source as-of timestamp, and stale flags.",
+        "operationId": "get_shipment_tracking_endpoint_api_v1_shipments__shipment_id__tracking_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shipment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shipment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShipmentTrackingTimelineOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Shipment Tracking Endpoint",
+        "tags": [
+          "carrier-tracking"
+        ]
+      }
+    },
+    "/api/v1/shipments/{shipment_id}/tracking/sync": {
+      "post": {
+        "description": "Sync observed carrier tracking milestones idempotently into timeline.",
+        "operationId": "sync_shipment_tracking_endpoint_api_v1_shipments__shipment_id__tracking_sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shipment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shipment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShipmentTrackingTimelineOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Shipment Tracking Endpoint",
+        "tags": [
+          "carrier-tracking"
         ]
       }
     },

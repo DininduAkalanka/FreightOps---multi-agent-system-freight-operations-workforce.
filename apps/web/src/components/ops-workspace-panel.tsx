@@ -6,17 +6,20 @@ import {
   createShipment,
   reopenException,
   resolveException,
+  syncShipmentTracking,
   updateShipmentStatus,
   type CustomerOut,
   type DashboardMetricsOut,
   type ExceptionOut,
   type ShipmentOut,
+  type ShipmentTrackingTimelineOut,
   type UsageSummaryOut,
 } from "@/lib/api-client";
 
 interface OpsWorkspacePanelProps {
   token: string;
   tenantId: string;
+  trackingEnabled?: boolean;
   customers: CustomerOut[];
   shipments: ShipmentOut[];
   exceptions: ExceptionOut[];
@@ -38,6 +41,7 @@ const NEXT_STAGE_MAP: Record<string, string | null> = {
 export function OpsWorkspacePanel({
   token,
   tenantId,
+  trackingEnabled = false,
   customers,
   shipments,
   exceptions,
@@ -54,6 +58,7 @@ export function OpsWorkspacePanel({
   const [shipOrigin, setShipOrigin] = useState("");
   const [shipDest, setShipDest] = useState("");
   const [excReason, setExcReason] = useState("");
+  const [selectedTimeline, setSelectedTimeline] = useState<ShipmentTrackingTimelineOut | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -332,20 +337,72 @@ export function OpsWorkspacePanel({
                     <strong className="text-slate-900">{sh.external_ref}</strong> ({sh.mode}{" "}
                     {sh.origin_code}→{sh.destination_code}) · {sh.status} (v{sh.version})
                   </span>
-                  {nextSt ? (
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => handleAdvanceShipment(sh)}
-                      className="rounded bg-slate-900 px-2 py-0.5 text-white hover:bg-slate-800"
-                    >
-                      Mark {nextSt}
-                    </button>
-                  ) : null}
+                  <span className="flex flex-wrap gap-1.5">
+                    {trackingEnabled ? (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={async () => {
+                          setSubmitting(true);
+                          setErrorMessage(null);
+                          try {
+                            const tl = await syncShipmentTracking(token, tenantId, sh.id);
+                            setSelectedTimeline(tl);
+                            setStatusMessage(
+                              `Synced tracking for ${sh.external_ref}: ${tl.events.length} observed milestone(s).`,
+                            );
+                          } catch (err) {
+                            setErrorMessage(
+                              err instanceof Error ? err.message : "Tracking sync failed",
+                            );
+                          } finally {
+                            setSubmitting(false);
+                          }
+                        }}
+                        className="rounded border border-slate-300 bg-white px-2 py-0.5 text-slate-800 hover:bg-slate-50"
+                      >
+                        Sync Tracking
+                      </button>
+                    ) : null}
+                    {nextSt ? (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleAdvanceShipment(sh)}
+                        className="rounded bg-slate-900 px-2 py-0.5 text-white hover:bg-slate-800"
+                      >
+                        Mark {nextSt}
+                      </button>
+                    ) : null}
+                  </span>
                 </li>
               );
             })}
           </ul>
+          {selectedTimeline ? (
+            <div className="mt-3 rounded border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong>Tracking Timeline · {selectedTimeline.external_ref}</strong>
+                <span className={selectedTimeline.is_stale ? "text-amber-800 font-semibold" : "text-emerald-800"}>
+                  {selectedTimeline.is_stale
+                    ? `STALE (> ${selectedTimeline.stale_threshold_hours}h)`
+                    : "Observed Fresh"}
+                </span>
+              </div>
+              <p className="text-slate-700">
+                As-of: {selectedTimeline.last_as_of_at ?? "-"} · Observed ETA:{" "}
+                {selectedTimeline.observed_eta ?? "None (not guessed)"}
+              </p>
+              <ul className="space-y-1">
+                {selectedTimeline.events.map((ev) => (
+                  <li key={ev.id} className="rounded bg-white px-2 py-1 border border-slate-200">
+                    {ev.event_code} ({ev.normalized_status}) @ {ev.location_code ?? "-"} ·{" "}
+                    {ev.event_timestamp} [{ev.provider_name}]
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
 
         <div className="rounded border border-slate-200 p-4 text-xs">

@@ -8,10 +8,14 @@ export interface SystemCapabilities {
     storage?: string;
     model_gateway: string;
     outbound_dispatch?: string;
+    native_mail?: string;
+    carrier_tracking?: string;
   };
   p1_capabilities?: {
     knowledge_rag: boolean;
     outbound_send?: boolean;
+    native_mail?: boolean;
+    carrier_tracking?: boolean;
   };
   deferred_features: {
     outbound_send: boolean;
@@ -1468,4 +1472,201 @@ export async function reconcileOutboundEffect(
     throw new Error(`Outbound reconcile failed (${response.status}): ${errText}`);
   }
   return (await response.json()) as OutboundEffectOut;
+}
+
+export interface MailOAuthConnectionOut {
+  id: string;
+  tenant_id: string;
+  provider: string;
+  mailbox_address: string;
+  account_binding: string;
+  granted_scopes: string[];
+  status: string;
+  has_encrypted_token: boolean;
+  last_synced_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+}
+
+export interface TrackingEventOut {
+  id: string;
+  shipment_id: string;
+  provider_name: string;
+  provider_event_id: string;
+  event_code: string;
+  normalized_status: string;
+  location_code: string | null;
+  event_timezone: string;
+  event_timestamp: string;
+  ingested_at: string;
+  observed_eta: string | null;
+}
+
+export interface ShipmentTrackingTimelineOut {
+  shipment_id: string;
+  external_ref: string;
+  latest_event_at: string | null;
+  last_as_of_at: string | null;
+  observed_eta: string | null;
+  suggested_status: string | null;
+  is_stale: boolean;
+  stale_threshold_hours: number;
+  stale_reason: string | null;
+  events: TrackingEventOut[];
+  ingested_new_count: number;
+  deduplicated_count: number;
+}
+
+export async function fetchMailConnections(
+  token: string,
+  tenantId: string,
+): Promise<{ items: MailOAuthConnectionOut[]; total: number }> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/mail-connections`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`Mail connections lookup failed (${response.status})`);
+  }
+  return (await response.json()) as { items: MailOAuthConnectionOut[]; total: number };
+}
+
+export async function startMailOAuth(
+  token: string,
+  tenantId: string,
+  payload: {
+    provider: "gmail" | "ms_graph";
+    mailbox_address: string;
+    account_binding: string;
+    scopes: string[];
+  },
+): Promise<{ connection_id: string; state: string; authorization_url: string }> {
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/mail-connections/start`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`OAuth start failed (${response.status})`);
+  }
+  return (await response.json()) as {
+    connection_id: string;
+    state: string;
+    authorization_url: string;
+  };
+}
+
+export async function completeMailOAuthCallback(
+  token: string,
+  tenantId: string,
+  connectionId: string,
+  payload: { state: string; code: string; account_binding: string },
+): Promise<MailOAuthConnectionOut> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/mail-connections/${connectionId}/callback`,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        "X-Tenant-ID": tenantId,
+      },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`OAuth callback failed (${response.status})`);
+  }
+  return (await response.json()) as MailOAuthConnectionOut;
+}
+
+export async function syncMailConnection(
+  token: string,
+  tenantId: string,
+  connectionId: string,
+): Promise<{ fetched_count: number; ingested_count: number; deduplicated_count: number }> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/mail-connections/${connectionId}/sync`,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        "X-Tenant-ID": tenantId,
+      },
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Mailbox sync failed (${response.status})`);
+  }
+  return (await response.json()) as {
+    fetched_count: number;
+    ingested_count: number;
+    deduplicated_count: number;
+  };
+}
+
+export async function revokeMailConnection(
+  token: string,
+  tenantId: string,
+  connectionId: string,
+  reason: string,
+): Promise<MailOAuthConnectionOut> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/mail-connections/${connectionId}/revoke`,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        "X-Tenant-ID": tenantId,
+      },
+      body: JSON.stringify({ reason }),
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Revoke failed (${response.status})`);
+  }
+  return (await response.json()) as MailOAuthConnectionOut;
+}
+
+export async function syncShipmentTracking(
+  token: string,
+  tenantId: string,
+  shipmentId: string,
+): Promise<ShipmentTrackingTimelineOut> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/api/v1/shipments/${shipmentId}/tracking/sync`,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+        "X-Tenant-ID": tenantId,
+      },
+      cache: "no-store",
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Tracking sync failed (${response.status})`);
+  }
+  return (await response.json()) as ShipmentTrackingTimelineOut;
 }

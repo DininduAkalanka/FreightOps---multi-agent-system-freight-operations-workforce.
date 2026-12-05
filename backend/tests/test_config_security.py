@@ -48,14 +48,27 @@ def test_production_rejects_synthetic_seed_flag() -> None:
 @pytest.mark.parametrize(
     "flag_name",
     [
-        "enable_native_mail",
-        "enable_carrier_tracking",
         "enable_invoice_reconciliation",
     ],
 )
 def test_p0_prohibits_deferred_capability_flags(flag_name: str) -> None:
     with pytest.raises(ValidationError):
         Settings(app_env="test", **{flag_name: True})
+
+
+def test_production_rejects_mock_native_mail_or_tracking() -> None:
+    for field in ("enable_native_mail", "enable_carrier_tracking"):
+        with pytest.raises(ValidationError):
+            Settings(
+                app_env="production",
+                oidc_mode="oidc",
+                oidc_jwks_url="https://idp.example.invalid/jwks.json",
+                model_gateway_mode="disabled",
+                secret_key=SecretStr("x" * 32),
+                webhook_signing_secret=SecretStr("y" * 32),
+                s3_secret_key=SecretStr("z" * 32),
+                **{field: True},
+            )
 
 
 def test_production_rejects_mock_or_unallowlisted_outbound_dispatch() -> None:
