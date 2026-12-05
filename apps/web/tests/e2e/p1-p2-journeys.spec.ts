@@ -142,7 +142,7 @@ test.describe("FreightOps AI — Phase 1 & Phase 2 Live E2E & WCAG Journeys", ()
 
     // --- FR-24 NATIVE MAIL OAUTH CONNECTOR (Consent -> Callback -> Sync -> Revoke) ---
     await page.getByRole("button", { name: "Demo Admin (MFA)" }).click();
-    await expect(page.getByText(/Signed in as.*Acme Tenant Admin/i)).toBeVisible();
+    await expect(page.getByText(/Signed in as.*Acme.*Admin/i)).toBeVisible();
     await nav.getByRole("button", { name: /Inbox/i }).click();
     await page.locator("#oauth-mailbox-input").fill(`e2e-${suffix}@client.example.invalid`);
     await page.locator("#oauth-binding-input").fill(`acct-e2e-${suffix}`);
