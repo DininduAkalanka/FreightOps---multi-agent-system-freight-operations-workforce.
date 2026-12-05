@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
+import { KnowledgeRagPanel } from "@/components/knowledge-rag-panel";
 import { OpsWorkspacePanel } from "@/components/ops-workspace-panel";
 import { PrivacyGovernancePanel } from "@/components/privacy-governance-panel";
 import { QuoteEditorPanel } from "@/components/quote-editor-panel";
@@ -18,6 +19,7 @@ import {
   fetchInquiries,
   fetchInquiryDetail,
   fetchMe,
+  fetchKnowledgeDocuments,
   fetchPrivacyExports,
   fetchQuotes,
   fetchRateVersions,
@@ -36,6 +38,7 @@ import {
   type InboundAliasOut,
   type InquiryDetailOut,
   type InquirySummaryOut,
+  type KnowledgeDocumentOut,
   type MeResponse,
   type PrivacyExportOut,
   type QuoteSummaryOut,
@@ -52,6 +55,7 @@ export type WorkspaceTabId =
   | "quotations"
   | "review"
   | "operations"
+  | "knowledge"
   | "analytics"
   | "settings";
 
@@ -116,6 +120,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   const [metricsSummary, setMetricsSummary] = useState<DashboardMetricsOut | null>(null);
   const [privacyExports, setPrivacyExports] = useState<PrivacyExportOut[]>([]);
   const [deletionRequests, setDeletionRequests] = useState<DeletionRequestOut[]>([]);
+  const [knowledgeDocuments, setKnowledgeDocuments] = useState<KnowledgeDocumentOut[]>([]);
   const [activeRole, setActiveRole] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -146,6 +151,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setMetricsSummary(null);
     setPrivacyExports([]);
     setDeletionRequests([]);
+    setKnowledgeDocuments([]);
   }
 
   async function loadTenantData(token: string, tenantId: string, role: string) {
@@ -207,6 +213,12 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
       setMetricsSummary(metricsRes);
       setPrivacyExports(expRes);
       setDeletionRequests(delRes);
+    }
+    if (capabilities?.p1_capabilities?.knowledge_rag) {
+      const docsRes = await fetchKnowledgeDocuments(token, tenantId);
+      setKnowledgeDocuments(docsRes.items);
+    } else {
+      setKnowledgeDocuments([]);
     }
   }
 
@@ -345,6 +357,14 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
       id: "operations",
       label: "Shipments & Exceptions",
       count: me ? shipments.length + exceptions.length : undefined,
+    },
+    {
+      id: "knowledge",
+      label: "Knowledge & SOPs",
+      count:
+        me && capabilities?.p1_capabilities?.knowledge_rag
+          ? knowledgeDocuments.length
+          : undefined,
     },
     { id: "analytics", label: "Analytics & Quota" },
     {
@@ -665,6 +685,24 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               exceptions={exceptions}
               usage={usageSummary}
               metrics={metricsSummary}
+              onRefresh={async () => {
+                const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
+                await loadTenantData(
+                  tokenInput.trim(),
+                  selectedTenantId,
+                  membership?.role ?? "coordinator",
+                );
+              }}
+            />
+          ) : null}
+
+          {me && selectedTenantId && activeTab === "knowledge" ? (
+            <KnowledgeRagPanel
+              token={tokenInput.trim()}
+              tenantId={selectedTenantId}
+              role={activeRole || "coordinator"}
+              ragEnabled={Boolean(capabilities?.p1_capabilities?.knowledge_rag)}
+              documents={knowledgeDocuments}
               onRefresh={async () => {
                 const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
                 await loadTenantData(

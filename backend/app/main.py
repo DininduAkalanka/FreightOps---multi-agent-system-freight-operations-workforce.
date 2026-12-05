@@ -29,6 +29,7 @@ from app.documents.storage import ObjectStoragePort, build_storage_adapter
 from app.exceptions.router import router as exceptions_router
 from app.inbox.router import router as inbox_router
 from app.inquiries.router import router as inquiries_router
+from app.knowledge.router import router as knowledge_router
 from app.organizations.router import router as organizations_router
 from app.privacy.router import router as privacy_router
 from app.quotations.router import router as quotations_router
@@ -150,11 +151,14 @@ def create_app(
             "product": cfg.app_name,
             "version": cfg.app_version,
             "environment": cfg.app_env,
-            "phase": "P0-M7",
+            "phase": "P1-RAG" if cfg.enable_knowledge_rag else "P0-M7",
             "adapters": {
                 "oidc": cfg.oidc_mode,
                 "storage": cfg.storage_mode,
                 "model_gateway": gateway_mode,
+            },
+            "p1_capabilities": {
+                "knowledge_rag": cfg.enable_knowledge_rag,
             },
             "deferred_features": {
                 "outbound_send": cfg.enable_outbound_send,
@@ -178,6 +182,7 @@ def create_app(
     app.include_router(privacy_router, prefix="/api/v1")
     app.include_router(documents_router, prefix="/api/v1")
     app.include_router(workflows_router, prefix="/api/v1")
+    app.include_router(knowledge_router, prefix="/api/v1")
     app.include_router(audit_router, prefix="/api/v1")
 
     if cfg.app_env in {"local", "test"} and cfg.oidc_mode == "mock":

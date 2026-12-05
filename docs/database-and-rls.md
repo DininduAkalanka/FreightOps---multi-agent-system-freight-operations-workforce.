@@ -1,6 +1,6 @@
 # Multi-Tenant PostgreSQL 16 & Row-Level Security Design
 
-**Scope:** Physical isolation, least-privilege role separation, connection pool hygiene, append-only auditing, and deletion tombstone integrity across migrations `0001`–`0008`.
+**Scope:** Physical isolation, least-privilege role separation, connection pool hygiene, append-only auditing, `pgvector` SOP isolation, and deletion tombstone integrity across migrations `0001`–`0009`.
 
 ---
 
@@ -34,6 +34,8 @@ erDiagram
   SHIPMENT ||--o{ EXCEPTION : raises
   ORGANIZATION ||--o{ PRIVACY_EXPORT : generates
   ORGANIZATION ||--o{ DELETION_TOMBSTONE : retains
+  ORGANIZATION ||--o{ KNOWLEDGE_DOCUMENT : stores
+  KNOWLEDGE_DOCUMENT ||--o{ KNOWLEDGE_CHUNK : indexes
 ```
 
 ---

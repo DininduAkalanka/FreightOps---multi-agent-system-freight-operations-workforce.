@@ -91,6 +91,9 @@ class Settings(BaseSettings):
     # Synthetic data guard (must remain False outside local/test)
     allow_synthetic_seed: bool = False
 
+    # P1 Approved Capability Flags (feature-flagged, disabled by default)
+    enable_knowledge_rag: bool = False
+
     # P1 / P2 Deferred Capability Flags (MUST remain False in P0)
     enable_outbound_send: bool = False
     enable_native_mail: bool = False
