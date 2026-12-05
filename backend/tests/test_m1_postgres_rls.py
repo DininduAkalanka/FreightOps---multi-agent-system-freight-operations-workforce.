@@ -33,12 +33,14 @@ from app.knowledge.embeddings import compute_deterministic_embedding
 from app.knowledge.models import KnowledgeChunk, KnowledgeDocument
 from app.knowledge.schemas import KnowledgeQueryIn
 from app.knowledge.service import query_knowledge_rag
+from app.native_mail.models import MailOAuthConnection
 from app.organizations.models import InboundAlias, Membership, Organization, User
 from app.outbound.models import OutboundEffect
 from app.privacy.models import DeletionRequest, DeletionTombstone, PrivacyExport
 from app.quotations.models import Quote, QuoteLine, QuoteRevision
 from app.rates.models import PricingRule, RateRow, RateVersion
 from app.shipments.models import Shipment
+from app.tracking.models import TrackingEvent
 from app.usage.models import TenantQuota, UsageEvent
 from app.workflows.models import Job, OutboxEvent
 from sqlalchemy import select, text
@@ -213,6 +215,8 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             assert db.scalars(select(KnowledgeDocument)).all() == []
             assert db.scalars(select(KnowledgeChunk)).all() == []
             assert db.scalars(select(OutboundEffect)).all() == []
+            assert db.scalars(select(MailOAuthConnection)).all() == []
+            assert db.scalars(select(TrackingEvent)).all() == []
 
         # 5. Tenant A context (even if set session-level) must not leak across pool reuse.
         with app_session_factory() as db:
@@ -270,6 +274,10 @@ def test_postgres_non_owner_rls_isolation_and_pool_reuse() -> None:
             db.rollback()
             with pytest.raises(ProgrammingError):
                 db.execute(text("DELETE FROM outbound_effects"))
+                db.commit()
+            db.rollback()
+            with pytest.raises(ProgrammingError):
+                db.execute(text("DELETE FROM tracking_events"))
                 db.commit()
             db.rollback()
             with pytest.raises(ProgrammingError):

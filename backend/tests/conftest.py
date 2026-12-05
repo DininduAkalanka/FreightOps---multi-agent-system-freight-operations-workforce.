@@ -23,12 +23,14 @@ from app.inbox import models as _inbox_models  # noqa: F401
 from app.inquiries import models as _inq_models  # noqa: F401
 from app.knowledge import models as _knowledge_models  # noqa: F401
 from app.main import create_app
+from app.native_mail import models as _native_mail_models  # noqa: F401
 from app.organizations.models import Membership, Organization, User
 from app.outbound import models as _outbound_models  # noqa: F401
 from app.privacy import models as _privacy_models  # noqa: F401
 from app.quotations import models as _quote_models  # noqa: F401
 from app.rates import models as _rate_models  # noqa: F401
 from app.shipments import models as _ship_models  # noqa: F401
+from app.tracking import models as _tracking_models  # noqa: F401
 from app.usage import models as _usage_models  # noqa: F401
 from app.workflows import models as _wf_models  # noqa: F401
 from fastapi.testclient import TestClient

@@ -30,12 +30,14 @@ from app.exceptions.router import router as exceptions_router
 from app.inbox.router import router as inbox_router
 from app.inquiries.router import router as inquiries_router
 from app.knowledge.router import router as knowledge_router
+from app.native_mail.router import router as native_mail_router
 from app.organizations.router import router as organizations_router
 from app.outbound.router import router as outbound_router
 from app.privacy.router import router as privacy_router
 from app.quotations.router import router as quotations_router
 from app.rates.router import router as rates_router
 from app.shipments.router import router as shipments_router
+from app.tracking.router import router as tracking_router
 from app.usage.router import router as usage_router
 from app.workflows.router import router as workflows_router
 
@@ -148,17 +150,40 @@ def create_app(
     async def system_capabilities() -> dict[str, object]:
         """Return safe capability manifest distinguishing mocks and disabled P1/P2 scope."""
         gateway_mode = "disabled" if cfg.ai_kill_switch_enabled else cfg.model_gateway_mode
+        p1_active = (
+            cfg.enable_knowledge_rag
+            or cfg.enable_outbound_send
+            or cfg.enable_native_mail
+            or cfg.enable_carrier_tracking
+        )
         return {
             "product": cfg.app_name,
             "version": cfg.app_version,
             "environment": cfg.app_env,
             "phase": (
                 "P1"
-                if (cfg.enable_knowledge_rag and cfg.enable_outbound_send)
+                if (
+                    cfg.enable_knowledge_rag
+                    and cfg.enable_outbound_send
+                    and cfg.enable_native_mail
+                    and cfg.enable_carrier_tracking
+                )
                 else "P1-RAG"
-                if cfg.enable_knowledge_rag
+                if (
+                    cfg.enable_knowledge_rag
+                    and not cfg.enable_outbound_send
+                    and not cfg.enable_native_mail
+                    and not cfg.enable_carrier_tracking
+                )
                 else "P1-OUTBOUND"
-                if cfg.enable_outbound_send
+                if (
+                    cfg.enable_outbound_send
+                    and not cfg.enable_knowledge_rag
+                    and not cfg.enable_native_mail
+                    and not cfg.enable_carrier_tracking
+                )
+                else "P1"
+                if p1_active
                 else "P0-M7"
             ),
             "adapters": {
@@ -168,10 +193,20 @@ def create_app(
                 "outbound_dispatch": (
                     cfg.outbound_provider_mode if cfg.enable_outbound_send else "disabled"
                 ),
+                "native_mail": (
+                    cfg.native_mail_provider_mode if cfg.enable_native_mail else "disabled"
+                ),
+                "carrier_tracking": (
+                    cfg.carrier_tracking_provider_mode
+                    if cfg.enable_carrier_tracking
+                    else "disabled"
+                ),
             },
             "p1_capabilities": {
                 "knowledge_rag": cfg.enable_knowledge_rag,
                 "outbound_send": cfg.enable_outbound_send,
+                "native_mail": cfg.enable_native_mail,
+                "carrier_tracking": cfg.enable_carrier_tracking,
             },
             "deferred_features": {
                 "outbound_send": cfg.enable_outbound_send,
@@ -191,12 +226,14 @@ def create_app(
     app.include_router(outbound_router, prefix="/api/v1")
     app.include_router(customers_router, prefix="/api/v1")
     app.include_router(shipments_router, prefix="/api/v1")
+    app.include_router(tracking_router, prefix="/api/v1")
     app.include_router(exceptions_router, prefix="/api/v1")
     app.include_router(usage_router, prefix="/api/v1")
     app.include_router(privacy_router, prefix="/api/v1")
     app.include_router(documents_router, prefix="/api/v1")
     app.include_router(workflows_router, prefix="/api/v1")
     app.include_router(knowledge_router, prefix="/api/v1")
+    app.include_router(native_mail_router, prefix="/api/v1")
     app.include_router(audit_router, prefix="/api/v1")
 
     if cfg.app_env in {"local", "test"} and cfg.oidc_mode == "mock":

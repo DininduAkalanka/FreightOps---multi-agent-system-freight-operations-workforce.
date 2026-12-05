@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
 import { KnowledgeRagPanel } from "@/components/knowledge-rag-panel";
+import { NativeMailPanel } from "@/components/native-mail-panel";
 import { OpsWorkspacePanel } from "@/components/ops-workspace-panel";
 import { PrivacyGovernancePanel } from "@/components/privacy-governance-panel";
 import { QuoteEditorPanel } from "@/components/quote-editor-panel";
@@ -20,6 +21,7 @@ import {
   fetchInquiryDetail,
   fetchMe,
   fetchKnowledgeDocuments,
+  fetchMailConnections,
   fetchPrivacyExports,
   fetchQuotes,
   fetchRateVersions,
@@ -39,6 +41,7 @@ import {
   type InquiryDetailOut,
   type InquirySummaryOut,
   type KnowledgeDocumentOut,
+  type MailOAuthConnectionOut,
   type MeResponse,
   type PrivacyExportOut,
   type QuoteSummaryOut,
@@ -121,6 +124,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   const [privacyExports, setPrivacyExports] = useState<PrivacyExportOut[]>([]);
   const [deletionRequests, setDeletionRequests] = useState<DeletionRequestOut[]>([]);
   const [knowledgeDocuments, setKnowledgeDocuments] = useState<KnowledgeDocumentOut[]>([]);
+  const [mailConnections, setMailConnections] = useState<MailOAuthConnectionOut[]>([]);
   const [activeRole, setActiveRole] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -152,6 +156,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setPrivacyExports([]);
     setDeletionRequests([]);
     setKnowledgeDocuments([]);
+    setMailConnections([]);
   }
 
   async function loadTenantData(token: string, tenantId: string, role: string) {
@@ -219,6 +224,15 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
       setKnowledgeDocuments(docsRes.items);
     } else {
       setKnowledgeDocuments([]);
+    }
+    if (
+      capabilities?.p1_capabilities?.native_mail &&
+      ["tenant_admin", "manager", "coordinator"].includes(role)
+    ) {
+      const mailRes = await fetchMailConnections(token, tenantId);
+      setMailConnections(mailRes.items);
+    } else {
+      setMailConnections([]);
     }
   }
 
@@ -682,6 +696,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
             <OpsWorkspacePanel
               token={tokenInput.trim()}
               tenantId={selectedTenantId}
+              trackingEnabled={Boolean(capabilities?.p1_capabilities?.carrier_tracking)}
               customers={customers}
               shipments={shipments}
               exceptions={exceptions}
@@ -741,15 +756,26 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               </section>
 
               {activeRole === "tenant_admin" ? (
-                <PrivacyGovernancePanel
-                  token={tokenInput.trim()}
-                  tenantId={selectedTenantId}
-                  exportsList={privacyExports}
-                  deletionRequests={deletionRequests}
-                  onRefresh={async () => {
-                    await loadTenantData(tokenInput.trim(), selectedTenantId, activeRole);
-                  }}
-                />
+                <div className="space-y-6">
+                  <NativeMailPanel
+                    token={tokenInput.trim()}
+                    tenantId={selectedTenantId}
+                    nativeMailEnabled={Boolean(capabilities?.p1_capabilities?.native_mail)}
+                    connections={mailConnections}
+                    onRefresh={async () => {
+                      await loadTenantData(tokenInput.trim(), selectedTenantId, activeRole);
+                    }}
+                  />
+                  <PrivacyGovernancePanel
+                    token={tokenInput.trim()}
+                    tenantId={selectedTenantId}
+                    exportsList={privacyExports}
+                    deletionRequests={deletionRequests}
+                    onRefresh={async () => {
+                      await loadTenantData(tokenInput.trim(), selectedTenantId, activeRole);
+                    }}
+                  />
+                </div>
               ) : (
                 <section className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-700 shadow-xs">
                   Sign in with <strong>Demo Admin (MFA)</strong> (`tenant_admin`) above to manage
