@@ -19,6 +19,7 @@ from app.core.database import Base, build_session_factory
 from app.customers import models as _cust_models  # noqa: F401
 from app.documents import models as _doc_models  # noqa: F401
 from app.exceptions import models as _exc_models  # noqa: F401
+from app.finance import models as _finance_models  # noqa: F401
 from app.inbox import models as _inbox_models  # noqa: F401
 from app.inquiries import models as _inq_models  # noqa: F401
 from app.knowledge import models as _knowledge_models  # noqa: F401

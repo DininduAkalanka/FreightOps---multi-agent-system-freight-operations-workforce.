@@ -2951,6 +2951,386 @@
         "title": "InvitationOut",
         "type": "object"
       },
+      "InvoiceLineInput": {
+        "description": "Single vendor invoice charge line mapped by charge code.",
+        "properties": {
+          "amount": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Amount",
+            "type": "string"
+          },
+          "charge_code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Charge Code",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "charge_code",
+          "amount"
+        ],
+        "title": "InvoiceLineInput",
+        "type": "object"
+      },
+      "InvoiceLineVarianceOut": {
+        "description": "Deterministic per-charge variance comparing quote line to invoice line.",
+        "properties": {
+          "charge_code": {
+            "title": "Charge Code",
+            "type": "string"
+          },
+          "invoice_amount": {
+            "title": "Invoice Amount",
+            "type": "string"
+          },
+          "match_status": {
+            "enum": [
+              "matched",
+              "overbilled",
+              "underbilled",
+              "unmatched_invoice_charge",
+              "missing_quote_charge"
+            ],
+            "title": "Match Status",
+            "type": "string"
+          },
+          "quote_amount": {
+            "title": "Quote Amount",
+            "type": "string"
+          },
+          "variance_amount": {
+            "title": "Variance Amount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "charge_code",
+          "quote_amount",
+          "invoice_amount",
+          "variance_amount",
+          "match_status"
+        ],
+        "title": "InvoiceLineVarianceOut",
+        "type": "object"
+      },
+      "InvoiceReconciliationAckIn": {
+        "description": "MFA human acknowledgment of variance findings (never authorizes payment).",
+        "properties": {
+          "expected_version": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "review_note": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Review Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_note"
+        ],
+        "title": "InvoiceReconciliationAckIn",
+        "type": "object"
+      },
+      "InvoiceReconciliationCreateIn": {
+        "description": "Compare a vendor invoice against an approved quotation revision.",
+        "properties": {
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "invoice_currency": {
+            "maxLength": 8,
+            "minLength": 3,
+            "title": "Invoice Currency",
+            "type": "string"
+          },
+          "invoice_lines": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLineInput"
+            },
+            "minItems": 1,
+            "title": "Invoice Lines",
+            "type": "array"
+          },
+          "invoice_number": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Invoice Number",
+            "type": "string"
+          },
+          "invoice_total": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Invoice Total",
+            "type": "string"
+          },
+          "quote_id": {
+            "format": "uuid",
+            "title": "Quote Id",
+            "type": "string"
+          },
+          "tolerance_amount": {
+            "default": "0.00",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Tolerance Amount",
+            "type": "string"
+          },
+          "vendor_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Vendor Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quote_id",
+          "invoice_number",
+          "vendor_name",
+          "invoice_currency",
+          "invoice_total",
+          "invoice_lines"
+        ],
+        "title": "InvoiceReconciliationCreateIn",
+        "type": "object"
+      },
+      "InvoiceReconciliationListOut": {
+        "description": "List response for tenant invoice variance analyses.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceReconciliationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "InvoiceReconciliationListOut",
+        "type": "object"
+      },
+      "InvoiceReconciliationOut": {
+        "description": "Serialized invoice-vs-quote variance analysis with explicit non-payment guard.",
+        "properties": {
+          "approved_quote_total": {
+            "title": "Approved Quote Total",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_user_id": {
+            "format": "uuid",
+            "title": "Created By User Id",
+            "type": "string"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "exception_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exception Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice_currency": {
+            "title": "Invoice Currency",
+            "type": "string"
+          },
+          "invoice_number": {
+            "title": "Invoice Number",
+            "type": "string"
+          },
+          "invoice_total": {
+            "title": "Invoice Total",
+            "type": "string"
+          },
+          "line_mappings": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLineVarianceOut"
+            },
+            "title": "Line Mappings",
+            "type": "array"
+          },
+          "payment_action_permitted": {
+            "title": "Payment Action Permitted",
+            "type": "boolean"
+          },
+          "payment_authorized": {
+            "title": "Payment Authorized",
+            "type": "boolean"
+          },
+          "quote_currency": {
+            "title": "Quote Currency",
+            "type": "string"
+          },
+          "quote_id": {
+            "format": "uuid",
+            "title": "Quote Id",
+            "type": "string"
+          },
+          "quote_revision_id": {
+            "format": "uuid",
+            "title": "Quote Revision Id",
+            "type": "string"
+          },
+          "review_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Note"
+          },
+          "reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed At"
+          },
+          "reviewed_by_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed By User Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "tolerance_amount": {
+            "title": "Tolerance Amount",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "variance_amount": {
+            "title": "Variance Amount",
+            "type": "string"
+          },
+          "variance_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variance Percent"
+          },
+          "vendor_name": {
+            "title": "Vendor Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "quote_id",
+          "quote_revision_id",
+          "document_id",
+          "exception_id",
+          "invoice_number",
+          "vendor_name",
+          "quote_currency",
+          "invoice_currency",
+          "approved_quote_total",
+          "invoice_total",
+          "variance_amount",
+          "variance_percent",
+          "tolerance_amount",
+          "status",
+          "line_mappings",
+          "payment_authorized",
+          "payment_action_permitted",
+          "created_by_user_id",
+          "reviewed_by_user_id",
+          "review_note",
+          "reviewed_at",
+          "created_at",
+          "updated_at",
+          "version"
+        ],
+        "title": "InvoiceReconciliationOut",
+        "type": "object"
+      },
       "JobOut": {
         "additionalProperties": false,
         "properties": {
@@ -8628,6 +9008,232 @@
         "summary": "Create Privacy Export Endpoint",
         "tags": [
           "privacy"
+        ]
+      }
+    },
+    "/api/v1/finance/reconciliations": {
+      "get": {
+        "description": "List tenant invoice variance records.",
+        "operationId": "list_invoice_reconciliations_endpoint_api_v1_finance_reconciliations_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceReconciliationListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Invoice Reconciliations Endpoint",
+        "tags": [
+          "finance-reconciliation"
+        ]
+      },
+      "post": {
+        "description": "Compare vendor invoice lines against approved quote (never authorizes payment).",
+        "operationId": "create_invoice_reconciliation_endpoint_api_v1_finance_reconciliations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceReconciliationCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceReconciliationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Invoice Reconciliation Endpoint",
+        "tags": [
+          "finance-reconciliation"
+        ]
+      }
+    },
+    "/api/v1/finance/reconciliations/{reconciliation_id}/acknowledge": {
+      "post": {
+        "description": "Acknowledge variance review note with MFA (never triggers or approves payment).",
+        "operationId": "acknowledge_reconciliation_endpoint_api_v1_finance_reconciliations__reconciliation_id__acknowledge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reconciliation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Reconciliation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceReconciliationAckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceReconciliationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acknowledge Reconciliation Endpoint",
+        "tags": [
+          "finance-reconciliation"
         ]
       }
     },

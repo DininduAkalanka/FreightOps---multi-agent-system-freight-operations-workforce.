@@ -58,6 +58,8 @@ def test_alembic_postgres_offline_upgrade_and_downgrade_sql(
         assert "uq_outbound_effects_active_lock" in up_sql
         assert "CREATE TABLE mail_oauth_connections" in up_sql
         assert "CREATE TABLE tracking_events" in up_sql
+        assert "CREATE TABLE invoice_reconciliations" in up_sql
+        assert "ck_invoice_reconcile_no_payment" in up_sql
         assert "FORCE ROW LEVEL SECURITY" in up_sql
 
         assert "CREATE POLICY inbound_aliases_webhook_lookup" in up_sql
@@ -65,8 +67,9 @@ def test_alembic_postgres_offline_upgrade_and_downgrade_sql(
         cfg_down = Config(str(backend_dir / "alembic.ini"))
         cfg_down.set_main_option("path_separator", "os")
         cfg_down.set_main_option("script_location", str(backend_dir / "migrations"))
-        command.downgrade(cfg_down, "0011_p1_mail_and_tracking:base", sql=True)
+        command.downgrade(cfg_down, "0012_p2_invoice_reconcile:base", sql=True)
         down_sql = capsys.readouterr().out
+        assert "DROP TABLE invoice_reconciliations" in down_sql
         assert "DROP TABLE tracking_events" in down_sql
         assert "DROP TABLE mail_oauth_connections" in down_sql
         assert "DROP TABLE outbound_effects" in down_sql

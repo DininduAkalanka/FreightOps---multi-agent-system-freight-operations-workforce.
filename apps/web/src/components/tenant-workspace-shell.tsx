@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
+import { InvoiceReconciliationPanel } from "@/components/invoice-reconciliation-panel";
 import { KnowledgeRagPanel } from "@/components/knowledge-rag-panel";
 import { NativeMailPanel } from "@/components/native-mail-panel";
 import { OpsWorkspacePanel } from "@/components/ops-workspace-panel";
@@ -19,6 +20,7 @@ import {
   fetchInboxEmails,
   fetchInquiries,
   fetchInquiryDetail,
+  fetchInvoiceReconciliations,
   fetchMe,
   fetchKnowledgeDocuments,
   fetchMailConnections,
@@ -40,6 +42,7 @@ import {
   type InboundAliasOut,
   type InquiryDetailOut,
   type InquirySummaryOut,
+  type InvoiceReconciliationOut,
   type KnowledgeDocumentOut,
   type MailOAuthConnectionOut,
   type MeResponse,
@@ -58,6 +61,7 @@ export type WorkspaceTabId =
   | "quotations"
   | "review"
   | "operations"
+  | "finance"
   | "knowledge"
   | "analytics"
   | "settings";
@@ -124,6 +128,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   const [privacyExports, setPrivacyExports] = useState<PrivacyExportOut[]>([]);
   const [deletionRequests, setDeletionRequests] = useState<DeletionRequestOut[]>([]);
   const [knowledgeDocuments, setKnowledgeDocuments] = useState<KnowledgeDocumentOut[]>([]);
+  const [reconciliations, setReconciliations] = useState<InvoiceReconciliationOut[]>([]);
   const [mailConnections, setMailConnections] = useState<MailOAuthConnectionOut[]>([]);
   const [activeRole, setActiveRole] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -156,6 +161,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setPrivacyExports([]);
     setDeletionRequests([]);
     setKnowledgeDocuments([]);
+    setReconciliations([]);
     setMailConnections([]);
   }
 
@@ -224,6 +230,12 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
       setKnowledgeDocuments(docsRes.items);
     } else {
       setKnowledgeDocuments([]);
+    }
+    if (capabilities?.p2_capabilities?.invoice_reconciliation) {
+      const finRes = await fetchInvoiceReconciliations(token, tenantId);
+      setReconciliations(finRes.items);
+    } else {
+      setReconciliations([]);
     }
     if (
       capabilities?.p1_capabilities?.native_mail &&
@@ -371,6 +383,14 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
       id: "operations",
       label: "Shipments & Exceptions",
       count: me ? shipments.length + exceptions.length : undefined,
+    },
+    {
+      id: "finance",
+      label: "Finance Variance",
+      count:
+        me && capabilities?.p2_capabilities?.invoice_reconciliation
+          ? reconciliations.length
+          : undefined,
     },
     {
       id: "knowledge",
@@ -702,6 +722,25 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               exceptions={exceptions}
               usage={usageSummary}
               metrics={metricsSummary}
+              onRefresh={async () => {
+                const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
+                await loadTenantData(
+                  tokenInput.trim(),
+                  selectedTenantId,
+                  membership?.role ?? "coordinator",
+                );
+              }}
+            />
+          ) : null}
+
+          {me && selectedTenantId && activeTab === "finance" ? (
+            <InvoiceReconciliationPanel
+              token={tokenInput.trim()}
+              tenantId={selectedTenantId}
+              role={activeRole || "coordinator"}
+              financeEnabled={Boolean(capabilities?.p2_capabilities?.invoice_reconciliation)}
+              quotes={quotes}
+              reconciliations={reconciliations}
               onRefresh={async () => {
                 const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
                 await loadTenantData(

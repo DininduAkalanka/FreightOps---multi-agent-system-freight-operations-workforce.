@@ -45,15 +45,13 @@ def test_production_rejects_synthetic_seed_flag() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    "flag_name",
-    [
-        "enable_invoice_reconciliation",
-    ],
-)
-def test_p0_prohibits_deferred_capability_flags(flag_name: str) -> None:
-    with pytest.raises(ValidationError):
-        Settings(app_env="test", **{flag_name: True})
+def test_all_phase2_capabilities_default_disabled() -> None:
+    cfg = Settings(app_env="test")
+    assert cfg.enable_knowledge_rag is False
+    assert cfg.enable_outbound_send is False
+    assert cfg.enable_native_mail is False
+    assert cfg.enable_carrier_tracking is False
+    assert cfg.enable_invoice_reconciliation is False
 
 
 def test_production_rejects_mock_native_mail_or_tracking() -> None:

@@ -10,6 +10,7 @@ import app.core.idempotency  # noqa: F401
 import app.customers.models  # noqa: F401
 import app.documents.models  # noqa: F401
 import app.exceptions.models  # noqa: F401
+import app.finance.models  # noqa: F401
 import app.inbox.models  # noqa: F401
 import app.inquiries.models  # noqa: F401
 import app.knowledge.models  # noqa: F401
