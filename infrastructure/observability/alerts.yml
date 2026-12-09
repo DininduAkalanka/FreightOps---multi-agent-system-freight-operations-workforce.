@@ -105,3 +105,27 @@ groups:
         annotations:
           summary: "PostgreSQL application role connection pool utilization > 90%"
           runbook: "Verify non-owner session release paths and worker pool sizing"
+
+  - name: freightops.security.abuse
+    rules:
+      - alert: FreightOpsRateLimitSurge
+        expr: sum(increase(freightops_http_rate_limited_total[10m])) > 50
+        for: 5m
+        labels:
+          severity: warning
+          requirement: SEC-12
+          tc_id: TC-35
+        annotations:
+          summary: "More than 50 API requests rejected by SEC-12 rate limits in 10 minutes"
+          runbook: "Split by scope label; check correlation IDs in RATE_LIMITED logs, confirm client retry behaviour, escalate to security if strict scope dominates"
+
+      - alert: FreightOpsUnauthorizedAttemptSpike
+        expr: sum(increase(freightops_http_requests_total{status=~"401|403"}[10m])) > 50
+        for: 5m
+        labels:
+          severity: warning
+          requirement: SEC-01
+          tc_id: TC-35
+        annotations:
+          summary: "More than 50 unauthenticated or forbidden API requests in 10 minutes"
+          runbook: "Inspect routes in freightops_http_requests_total by status; review audit events for denied actions; treat suspected credential stuffing as a security incident"

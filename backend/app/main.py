@@ -23,6 +23,7 @@ from app.core.database import (
 )
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, trace_id_ctx
+from app.core.rate_limit import RateLimitMiddleware, TokenBucketRateLimiter
 from app.core.telemetry import telemetry_registry
 from app.customers.router import router as customers_router
 from app.documents.router import router as documents_router
@@ -75,6 +76,13 @@ def create_app(
     app.state.session_factory = build_session_factory(db_engine)
     app.state.object_storage = storage
 
+    # SEC-12: registered before CORS so it runs inside CORS and correlation middleware,
+    # letting 429 responses carry CORS, X-Request-ID and security headers.
+    if cfg.rate_limit_enabled:
+        limiter = TokenBucketRateLimiter(max_tracked_keys=cfg.rate_limit_max_tracked_clients)
+        app.state.rate_limiter = limiter
+        app.add_middleware(RateLimitMiddleware, settings=cfg, limiter=limiter)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_allowed_origins,
@@ -89,6 +97,7 @@ def create_app(
             "X-Tenant-ID",
             "X-Upload-Token",
         ],
+        expose_headers=["Retry-After", "X-Request-ID"],
     )
 
     @app.middleware("http")
