@@ -1,4 +1,8 @@
-import { toApiProblemError } from "./api-problem";
+import { fetchOrNetworkProblem, toApiProblemError } from "./api-problem";
+
+/** All API calls go through this so transport failures surface as typed `network` problems. */
+const apiFetch = (action: string, input: string, init?: RequestInit) =>
+  fetchOrNetworkProblem(action, input, init);
 
 export { ApiProblemError } from "./api-problem";
 export type { ApiErrorKind } from "./api-problem";
@@ -450,7 +454,7 @@ export function getApiBaseUrl(): string {
 export async function fetchSystemCapabilities(
   signal?: AbortSignal,
 ): Promise<SystemCapabilities> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/system/capabilities`, {
+  const response = await apiFetch("Backend capability probe", `${getApiBaseUrl()}/api/v1/system/capabilities`, {
     method: "GET",
     headers: { Accept: "application/json" },
     cache: "no-store",
@@ -468,7 +472,7 @@ export async function issueMockToken(input: {
   display_name: string;
   mfa_verified?: boolean;
 }): Promise<{ access_token: string; mock: boolean; warning: string }> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/auth/mock-token`, {
+  const response = await apiFetch("Mock token issuance", `${getApiBaseUrl()}/api/v1/auth/mock-token`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -493,7 +497,7 @@ export async function issueMockToken(input: {
 }
 
 export async function fetchMe(token: string): Promise<MeResponse> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/me`, {
+  const response = await apiFetch("Session check", `${getApiBaseUrl()}/api/v1/me`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -511,7 +515,7 @@ export async function fetchInboundAliases(
   token: string,
   tenantId: string,
 ): Promise<CursorPage<InboundAliasOut>> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/inbound-aliases`, {
+  const response = await apiFetch("Inbound alias lookup", `${getApiBaseUrl()}/api/v1/inbound-aliases`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -530,7 +534,7 @@ export async function fetchInboxEmails(
   token: string,
   tenantId: string,
 ): Promise<CursorPage<EmailSummaryOut>> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/emails`, {
+  const response = await apiFetch("Inbox lookup", `${getApiBaseUrl()}/api/v1/emails`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -550,7 +554,7 @@ export async function fetchEmailDetail(
   tenantId: string,
   emailId: string,
 ): Promise<EmailDetailOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/emails/${emailId}`, {
+  const response = await apiFetch("Email detail lookup", `${getApiBaseUrl()}/api/v1/emails/${emailId}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -570,7 +574,7 @@ export async function triggerEmailExtraction(
   tenantId: string,
   emailId: string,
 ): Promise<InquiryDetailOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/emails/${emailId}/extract`, {
+  const response = await apiFetch("Email extraction", `${getApiBaseUrl()}/api/v1/emails/${emailId}/extract`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -589,7 +593,7 @@ export async function fetchInquiries(
   token: string,
   tenantId: string,
 ): Promise<CursorPage<InquirySummaryOut>> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/inquiries`, {
+  const response = await apiFetch("Inquiry list", `${getApiBaseUrl()}/api/v1/inquiries`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -609,7 +613,7 @@ export async function fetchInquiryDetail(
   tenantId: string,
   inquiryId: string,
 ): Promise<InquiryDetailOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/inquiries/${inquiryId}`, {
+  const response = await apiFetch("Inquiry detail", `${getApiBaseUrl()}/api/v1/inquiries/${inquiryId}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -630,7 +634,7 @@ export async function correctInquiry(
   inquiryId: string,
   payload: InquiryCorrectionIn,
 ): Promise<InquiryDetailOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/inquiries/${inquiryId}`, {
+  const response = await apiFetch("Inquiry correction", `${getApiBaseUrl()}/api/v1/inquiries/${inquiryId}`, {
     method: "PATCH",
     headers: {
       Accept: "application/json",
@@ -653,7 +657,7 @@ export async function confirmInquiry(
   inquiryId: string,
   payload: InquiryConfirmIn,
 ): Promise<InquiryDetailOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/inquiries/${inquiryId}/confirm`, {
+  const response = await apiFetch("Inquiry confirmation", `${getApiBaseUrl()}/api/v1/inquiries/${inquiryId}/confirm`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -674,7 +678,7 @@ export async function fetchRateVersions(
   token: string,
   tenantId: string,
 ): Promise<CursorPage<RateVersionSummaryOut>> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/rate-versions`, {
+  const response = await apiFetch("Rate version list", `${getApiBaseUrl()}/api/v1/rate-versions`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -695,7 +699,7 @@ export async function importRateCsv(
   name: string,
   csvContent: string,
 ): Promise<RateVersionOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/rate-imports`, {
+  const response = await apiFetch("Rate CSV import", `${getApiBaseUrl()}/api/v1/rate-imports`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -718,7 +722,7 @@ export async function publishRateVersion(
   rateVersionId: string,
   expectedVersion: number,
 ): Promise<RateVersionOut> {
-  const response = await fetch(
+  const response = await apiFetch("Rate version publish", 
     `${getApiBaseUrl()}/api/v1/rate-versions/${rateVersionId}/publish`,
     {
       method: "POST",
@@ -742,7 +746,7 @@ export async function fetchQuotes(
   token: string,
   tenantId: string,
 ): Promise<CursorPage<QuoteSummaryOut>> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes`, {
+  const response = await apiFetch("Quote list", `${getApiBaseUrl()}/api/v1/quotes`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -762,7 +766,7 @@ export async function fetchQuoteDetail(
   tenantId: string,
   quoteId: string,
 ): Promise<QuoteDetailOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes/${quoteId}`, {
+  const response = await apiFetch("Quote detail", `${getApiBaseUrl()}/api/v1/quotes/${quoteId}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -782,7 +786,7 @@ export async function createQuote(
   tenantId: string,
   payload: QuoteCreateIn,
 ): Promise<QuoteDetailOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes`, {
+  const response = await apiFetch("Quote creation", `${getApiBaseUrl()}/api/v1/quotes`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -807,7 +811,7 @@ export async function submitQuote(
   expectedVersion: number,
   expectedPayloadHash: string,
 ): Promise<ApprovalOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes/${quoteId}/submit`, {
+  const response = await apiFetch("Quote submit", `${getApiBaseUrl()}/api/v1/quotes/${quoteId}/submit`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -832,7 +836,7 @@ export async function fetchApprovals(
   token: string,
   tenantId: string,
 ): Promise<CursorPage<ApprovalOut>> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/approvals`, {
+  const response = await apiFetch("Approval queue", `${getApiBaseUrl()}/api/v1/approvals`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -856,7 +860,7 @@ export async function decideApproval(
   expectedPayloadHash: string,
   expectedVersion: number,
 ): Promise<ApprovalOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/approvals/${approvalId}/decision`, {
+  const response = await apiFetch("Approval decision", `${getApiBaseUrl()}/api/v1/approvals/${approvalId}/decision`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -883,7 +887,7 @@ export async function exportApprovedQuote(
   tenantId: string,
   quoteId: string,
 ): Promise<QuoteExportOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes/${quoteId}/export`, {
+  const response = await apiFetch("Quote export", `${getApiBaseUrl()}/api/v1/quotes/${quoteId}/export`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -902,7 +906,7 @@ export async function fetchCustomers(
   token: string,
   tenantId: string,
 ): Promise<CursorPage<CustomerOut>> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/customers`, {
+  const response = await apiFetch("Customer list", `${getApiBaseUrl()}/api/v1/customers`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -922,7 +926,7 @@ export async function createCustomer(
   tenantId: string,
   payload: { name: string; external_ref: string; contact_email: string },
 ): Promise<CustomerOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/customers`, {
+  const response = await apiFetch("Customer creation", `${getApiBaseUrl()}/api/v1/customers`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -943,7 +947,7 @@ export async function fetchShipments(
   token: string,
   tenantId: string,
 ): Promise<CursorPage<ShipmentOut>> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/shipments`, {
+  const response = await apiFetch("Shipment list", `${getApiBaseUrl()}/api/v1/shipments`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -969,7 +973,7 @@ export async function createShipment(
     destination_code: string;
   },
 ): Promise<ShipmentOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/shipments`, {
+  const response = await apiFetch("Shipment creation", `${getApiBaseUrl()}/api/v1/shipments`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -994,7 +998,7 @@ export async function updateShipmentStatus(
   expectedVersion: number,
   cancellationReason?: string,
 ): Promise<ShipmentOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/shipments/${shipmentId}`, {
+  const response = await apiFetch("Shipment update", `${getApiBaseUrl()}/api/v1/shipments/${shipmentId}`, {
     method: "PATCH",
     headers: {
       Accept: "application/json",
@@ -1019,7 +1023,7 @@ export async function fetchExceptions(
   token: string,
   tenantId: string,
 ): Promise<CursorPage<ExceptionOut>> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/exceptions`, {
+  const response = await apiFetch("Exception list", `${getApiBaseUrl()}/api/v1/exceptions`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1041,7 +1045,7 @@ export async function resolveException(
   resolutionReason: string,
   expectedVersion: number,
 ): Promise<ExceptionOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/exceptions/${exceptionId}/resolve`, {
+  const response = await apiFetch("Exception resolve", `${getApiBaseUrl()}/api/v1/exceptions/${exceptionId}/resolve`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1068,7 +1072,7 @@ export async function reopenException(
   reason: string,
   expectedVersion: number,
 ): Promise<ExceptionOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/exceptions/${exceptionId}/reopen`, {
+  const response = await apiFetch("Exception reopen", `${getApiBaseUrl()}/api/v1/exceptions/${exceptionId}/reopen`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1089,7 +1093,7 @@ export async function fetchUsageSummary(
   token: string,
   tenantId: string,
 ): Promise<UsageSummaryOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/usage`, {
+  const response = await apiFetch("Usage lookup", `${getApiBaseUrl()}/api/v1/usage`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1108,7 +1112,7 @@ export async function fetchDashboardMetrics(
   token: string,
   tenantId: string,
 ): Promise<DashboardMetricsOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/metrics`, {
+  const response = await apiFetch("Metrics lookup", `${getApiBaseUrl()}/api/v1/metrics`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1127,7 +1131,7 @@ export async function fetchPrivacyExports(
   token: string,
   tenantId: string,
 ): Promise<PrivacyExportOut[]> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/exports`, {
+  const response = await apiFetch("Privacy export lookup", `${getApiBaseUrl()}/api/v1/exports`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1146,7 +1150,7 @@ export async function createPrivacyExport(
   token: string,
   tenantId: string,
 ): Promise<PrivacyExportOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/exports`, {
+  const response = await apiFetch("Privacy export", `${getApiBaseUrl()}/api/v1/exports`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1167,7 +1171,7 @@ export async function fetchDeletionRequests(
   token: string,
   tenantId: string,
 ): Promise<DeletionRequestOut[]> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/deletion-requests`, {
+  const response = await apiFetch("Deletion request list", `${getApiBaseUrl()}/api/v1/deletion-requests`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1186,7 +1190,7 @@ export async function triggerTombstoneReconcile(
   token: string,
   tenantId: string,
 ): Promise<{ tombstones_checked: number; records_rescrubbed: number }> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/privacy/restore-reconcile`, {
+  const response = await apiFetch("Tombstone reconcile", `${getApiBaseUrl()}/api/v1/privacy/restore-reconcile`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1253,7 +1257,7 @@ export async function fetchKnowledgeDocuments(
   token: string,
   tenantId: string,
 ): Promise<KnowledgeDocumentListOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/documents`, {
+  const response = await apiFetch("Knowledge documents lookup", `${getApiBaseUrl()}/api/v1/knowledge/documents`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1278,7 +1282,7 @@ export async function createKnowledgeDocument(
     content: string;
   },
 ): Promise<KnowledgeDocumentOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/documents`, {
+  const response = await apiFetch("Create SOP", `${getApiBaseUrl()}/api/v1/knowledge/documents`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1302,7 +1306,7 @@ export async function approveKnowledgeDocument(
   expectedDocVersion: number,
   expectedSourceSha256: string,
 ): Promise<KnowledgeDocumentOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/documents/${documentId}/approve`, {
+  const response = await apiFetch("Approve SOP", `${getApiBaseUrl()}/api/v1/knowledge/documents/${documentId}/approve`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1328,7 +1332,7 @@ export async function revokeKnowledgeDocument(
   documentId: string,
   reason: string,
 ): Promise<KnowledgeDocumentOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/documents/${documentId}/revoke`, {
+  const response = await apiFetch("Revoke SOP", `${getApiBaseUrl()}/api/v1/knowledge/documents/${documentId}/revoke`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1351,7 +1355,7 @@ export async function queryKnowledgeRag(
   query: string,
   maxResults = 3,
 ): Promise<KnowledgeQueryOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/knowledge/query`, {
+  const response = await apiFetch("Knowledge query", `${getApiBaseUrl()}/api/v1/knowledge/query`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1404,7 +1408,7 @@ export async function fetchQuoteOutboundEffects(
   tenantId: string,
   quoteId: string,
 ): Promise<OutboundEffectListOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes/${quoteId}/outbound-effects`, {
+  const response = await apiFetch("Outbound effects lookup", `${getApiBaseUrl()}/api/v1/quotes/${quoteId}/outbound-effects`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1430,7 +1434,7 @@ export async function sendApprovedQuote(
   },
   idempotencyKey?: string,
 ): Promise<OutboundEffectOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/quotes/${quoteId}/send`, {
+  const response = await apiFetch("Outbound dispatch", `${getApiBaseUrl()}/api/v1/quotes/${quoteId}/send`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1459,7 +1463,7 @@ export async function reconcileOutboundEffect(
     provider_event_id?: string;
   },
 ): Promise<OutboundEffectOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/outbound-effects/${effectId}/reconcile`, {
+  const response = await apiFetch("Outbound reconcile", `${getApiBaseUrl()}/api/v1/outbound-effects/${effectId}/reconcile`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1525,7 +1529,7 @@ export async function fetchMailConnections(
   token: string,
   tenantId: string,
 ): Promise<{ items: MailOAuthConnectionOut[]; total: number }> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/mail-connections`, {
+  const response = await apiFetch("Mail connections lookup", `${getApiBaseUrl()}/api/v1/mail-connections`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1550,7 +1554,7 @@ export async function startMailOAuth(
     scopes: string[];
   },
 ): Promise<{ connection_id: string; state: string; authorization_url: string }> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/mail-connections/start`, {
+  const response = await apiFetch("OAuth start", `${getApiBaseUrl()}/api/v1/mail-connections/start`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1577,7 +1581,7 @@ export async function completeMailOAuthCallback(
   connectionId: string,
   payload: { state: string; code: string; account_binding: string },
 ): Promise<MailOAuthConnectionOut> {
-  const response = await fetch(
+  const response = await apiFetch("OAuth callback", 
     `${getApiBaseUrl()}/api/v1/mail-connections/${connectionId}/callback`,
     {
       method: "POST",
@@ -1602,7 +1606,7 @@ export async function syncMailConnection(
   tenantId: string,
   connectionId: string,
 ): Promise<{ fetched_count: number; ingested_count: number; deduplicated_count: number }> {
-  const response = await fetch(
+  const response = await apiFetch("Mailbox sync", 
     `${getApiBaseUrl()}/api/v1/mail-connections/${connectionId}/sync`,
     {
       method: "POST",
@@ -1630,7 +1634,7 @@ export async function revokeMailConnection(
   connectionId: string,
   reason: string,
 ): Promise<MailOAuthConnectionOut> {
-  const response = await fetch(
+  const response = await apiFetch("Revoke", 
     `${getApiBaseUrl()}/api/v1/mail-connections/${connectionId}/revoke`,
     {
       method: "POST",
@@ -1655,7 +1659,7 @@ export async function syncShipmentTracking(
   tenantId: string,
   shipmentId: string,
 ): Promise<ShipmentTrackingTimelineOut> {
-  const response = await fetch(
+  const response = await apiFetch("Tracking sync", 
     `${getApiBaseUrl()}/api/v1/shipments/${shipmentId}/tracking/sync`,
     {
       method: "POST",
@@ -1719,7 +1723,7 @@ export async function fetchInvoiceReconciliations(
   token: string,
   tenantId: string,
 ): Promise<{ items: InvoiceReconciliationOut[]; total: number }> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/finance/reconciliations`, {
+  const response = await apiFetch("Invoice reconciliation list", `${getApiBaseUrl()}/api/v1/finance/reconciliations`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1747,7 +1751,7 @@ export async function createInvoiceReconciliation(
     invoice_lines: Array<{ charge_code: string; description?: string; amount: string }>;
   },
 ): Promise<InvoiceReconciliationOut> {
-  const response = await fetch(`${getApiBaseUrl()}/api/v1/finance/reconciliations`, {
+  const response = await apiFetch("Reconciliation", `${getApiBaseUrl()}/api/v1/finance/reconciliations`, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -1770,7 +1774,7 @@ export async function acknowledgeInvoiceReconciliation(
   reconciliationId: string,
   payload: { review_note: string; expected_version: number },
 ): Promise<InvoiceReconciliationOut> {
-  const response = await fetch(
+  const response = await apiFetch("Acknowledge", 
     `${getApiBaseUrl()}/api/v1/finance/reconciliations/${reconciliationId}/acknowledge`,
     {
       method: "POST",

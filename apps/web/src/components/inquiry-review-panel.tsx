@@ -7,6 +7,7 @@ import {
   type InquiryDetailOut,
   type InquirySummaryOut,
 } from "@/lib/api-client";
+import { confirmWorkspaceNavigation, useUnsavedChangesGuard } from "@/lib/use-browser-state";
 
 interface InquiryReviewPanelProps {
   token: string;
@@ -40,6 +41,17 @@ export function InquiryReviewPanel({
       ? selectedInquiry.revisions[selectedInquiry.revisions.length - 1]
       : null;
 
+  // A draft differs from the latest saved revision, or carries an unsaved correction reason.
+  const hasUnsavedDraft = latestRevision
+    ? modeInput !== (latestRevision.mode ?? "") ||
+      originInput !== (latestRevision.origin_code ?? "") ||
+      destInput !== (latestRevision.destination_code ?? "") ||
+      weightInput !== (latestRevision.gross_weight ?? "") ||
+      weightUnitInput !== (latestRevision.weight_unit ?? "kg") ||
+      reasonInput.trim() !== ""
+    : false;
+  useUnsavedChangesGuard(hasUnsavedDraft);
+
   useEffect(() => {
     if (!selectedInquiry) return;
     const rev = selectedInquiry.revisions[selectedInquiry.revisions.length - 1];
@@ -64,6 +76,7 @@ export function InquiryReviewPanel({
   }
 
   async function handleInspect(inquiryId: string) {
+    if (selectedInquiry?.id !== inquiryId && !confirmWorkspaceNavigation()) return;
     setErrorMessage(null);
     setStatusMessage(null);
     await onSelectInquiry(inquiryId);

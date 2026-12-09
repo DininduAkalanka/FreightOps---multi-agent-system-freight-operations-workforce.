@@ -9,6 +9,7 @@ import { OpsWorkspacePanel } from "@/components/ops-workspace-panel";
 import { PrivacyGovernancePanel } from "@/components/privacy-governance-panel";
 import { QuoteEditorPanel } from "@/components/quote-editor-panel";
 import { ReviewQueuePanel } from "@/components/review-queue-panel";
+import { confirmWorkspaceNavigation, useOnlineStatus } from "@/lib/use-browser-state";
 import {
   fetchApprovals,
   fetchCustomers,
@@ -133,6 +134,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   const [activeRole, setActiveRole] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const isOnline = useOnlineStatus();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -281,6 +283,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   }
 
   async function handleQuickDemoSignIn(persona: (typeof MOCK_DEMO_PERSONAS)[number]) {
+    if (!confirmWorkspaceNavigation()) return;
     setLoading(true);
     setErrorMessage(null);
     setMe(null);
@@ -302,6 +305,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   }
 
   async function handleSwitchTenant(newTenantId: string) {
+    if (newTenantId === selectedTenantId || !confirmWorkspaceNavigation()) return;
     setSelectedTenantId(newTenantId);
     resetTenantCollections();
     setErrorMessage(null);
@@ -430,7 +434,11 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                     type="button"
                     aria-current={active ? "page" : undefined}
                     disabled={loading}
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => {
+                      if (item.id !== activeTab && confirmWorkspaceNavigation()) {
+                        setActiveTab(item.id);
+                      }
+                    }}
                     className={`flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm transition disabled:opacity-60 ${
                       active
                         ? "bg-slate-800 font-semibold text-white"
@@ -471,6 +479,18 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
         </header>
 
         <main id="main-content" className="min-w-0 flex-1 space-y-6 p-6">
+          <div role="status" aria-live="polite" className="empty:my-0">
+            {isOnline ? null : (
+              <p
+                id="offline-banner"
+                className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+              >
+                <strong>Offline:</strong> this browser has lost its network connection. Records
+                shown may be out of date, and changes cannot be saved until the connection
+                returns.
+              </p>
+            )}
+          </div>
           <section
             aria-labelledby="tenant-session-heading"
             className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs space-y-4"
@@ -517,7 +537,9 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               />
               <button
                 type="button"
-                onClick={() => signInWithToken(tokenInput)}
+                onClick={() => {
+                  if (confirmWorkspaceNavigation()) void signInWithToken(tokenInput);
+                }}
                 disabled={loading}
                 className="shrink-0 rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
               >

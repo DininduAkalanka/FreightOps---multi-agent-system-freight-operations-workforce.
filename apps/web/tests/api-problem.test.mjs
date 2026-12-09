@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import {
   ApiProblemError,
   buildApiProblemError,
+  buildNetworkProblemError,
   classifyApiError,
+  fetchOrNetworkProblem,
   parseRetryAfter,
   toApiProblemError,
 } from "../src/lib/api-problem.ts";
@@ -138,4 +140,57 @@ test("api-client routes every failed response through the typed problem parser",
   assert.ok(!source.includes("errText"), "raw response bodies must not be surfaced");
   const typedThrows = source.match(/throw await toApiProblemError\("/g) ?? [];
   assert.ok(typedThrows.length >= 52, `expected >= 52 typed throw sites, got ${typedThrows.length}`);
+});
+
+test("UX offline: transport failures become a typed network problem without raw error text", async () => {
+  const failing = async () => {
+    throw new TypeError("Failed to fetch http://internal-api.local:8000");
+  };
+  await assert.rejects(
+    fetchOrNetworkProblem("Inbox lookup", "http://api.example.invalid/x", undefined, failing),
+    (err) => {
+      assert.ok(err instanceof ApiProblemError);
+      assert.equal(err.kind, "network");
+      assert.equal(err.status, 0);
+      assert.equal(err.code, null);
+      assert.match(err.message, /^Inbox lookup failed \(network\): The FreightOps API could not be reached/);
+      assert.match(err.message, /reload to confirm the current state before retrying/);
+      assert.ok(!err.message.includes("internal-api"), "raw transport error text must not leak");
+      return true;
+    },
+  );
+  assert.equal(buildNetworkProblemError("Quote export").kind, "network");
+});
+
+test("UX offline: caller aborts are rethrown unchanged and are never reported as outages", async () => {
+  const abort = new DOMException("The operation was aborted.", "AbortError");
+  const aborting = async () => {
+    throw abort;
+  };
+  await assert.rejects(
+    fetchOrNetworkProblem("Backend capability probe", "http://api.example.invalid/x", undefined, aborting),
+    (err) => err === abort,
+  );
+});
+
+test("UX offline: successful and HTTP-error responses pass through untouched", async () => {
+  const calls = [];
+  const response = new Response("{}", { status: 503 });
+  const ok = async (url, init) => {
+    calls.push([url, init]);
+    return response;
+  };
+  const init = { method: "POST" };
+  const result = await fetchOrNetworkProblem("Rate import", "http://api.example.invalid/r", init, ok);
+  assert.equal(result, response, "HTTP errors stay on the problem-details path");
+  assert.deepEqual(calls, [["http://api.example.invalid/r", init]]);
+});
+
+test("api-client sends every request through the network-aware wrapper with its action label", () => {
+  const source = fs.readFileSync(path.join(webRoot, "src", "lib", "api-client.ts"), "utf8");
+  assert.ok(!/await fetch\(/.test(source), "raw fetch calls must not return");
+  const wrapped = source.match(/await apiFetch\("/g) ?? [];
+  const typedThrows = source.match(/throw await toApiProblemError\("/g) ?? [];
+  assert.equal(wrapped.length, typedThrows.length, "each request pairs with one typed error path");
+  assert.ok(wrapped.length >= 52, `expected >= 52 wrapped requests, got ${wrapped.length}`);
 });
