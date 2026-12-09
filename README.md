@@ -59,7 +59,7 @@ International freight forwarders run mission-critical trade operations across un
 2. **Verifiable Source Grounding:** Every extracted field links directly to exact character offsets inside sanitized source text—missing facts stay explicitly `null`, never hallucinated.
 3. **Engine-Enforced Tenant Isolation:** Isolation lives inside PostgreSQL 16 (`FORCE ROW LEVEL SECURITY` + composite `(tenant_id, id)` keys + `NOBYPASSRLS`), not fragile application `WHERE` clauses.
 4. **Resilient Under AI Outage (`AI_KILL_SWITCH_ENABLED`):** Pausing AI extraction—via kill switch or tenant quota caps (`429`)—never blocks manual RFQ entry, quoting, approvals, or export.
-5. **Dual-Control Approval Gate:** Both rate publishing and quote export enforce distinct reviewers, MFA, cryptographic `payload_hash` pinning, and full append-only audit trails.
+5. **Dual-Control Approval Gate:** Both rate publishing and quote export enforce distinct reviewers, MFA, cryptographic `payload_hash` pinning, and full append-only audit trails. The review queue shows the exact bound quote revision (line items, totals, rate source, requester, expiry) and only offers Approve when its revision number and `payload_hash` match the request.
 
 ---
 
