@@ -33,3 +33,8 @@ addopts = "-q"
 markers = [
     "postgres_rls: requires live PostgreSQL 16 instance with non-owner freightops_app role",
 ]
+
+[tool.coverage.report]
+# Enforced statement-coverage floor for `pytest --cov=app` (NFR-11 / TC-34 quality gate).
+fail_under = 90
+precision = 2

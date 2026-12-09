@@ -38,9 +38,8 @@ blob-report/
 *.log
 *.tmp
 
-# Terraform
+# Terraform (commit .terraform.lock.hcl so provider versions and checksums are reproducible)
 infrastructure/terraform/.terraform/
-infrastructure/terraform/.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 *.tfvars
