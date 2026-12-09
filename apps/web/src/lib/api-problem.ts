@@ -17,6 +17,7 @@ export type ApiErrorKind =
   | "quota_paused"
   | "unavailable"
   | "server_error"
+  | "network"
   | "unknown";
 
 export interface HeaderLookup {
@@ -39,6 +40,8 @@ const KIND_HINTS: Record<ApiErrorKind, string> = {
     "AI processing is paused for this workspace. Manual workflows remain available.",
   unavailable: "A dependent service is temporarily unavailable.",
   server_error: "An unexpected server error occurred.",
+  network:
+    "The FreightOps API could not be reached. Check your connection, then reload to confirm the current state before retrying.",
   unknown: "The request could not be completed.",
 };
 
@@ -168,4 +171,51 @@ export async function toApiProblemError(
     }
   }
   return buildApiProblemError(action, response.status, body, response.headers);
+}
+
+/** Status used for requests that never produced an HTTP response (offline, DNS, CORS, reset). */
+export const NETWORK_ERROR_STATUS = 0;
+
+/** Build a typed error for a request that failed before any HTTP response was received. */
+export function buildNetworkProblemError(action: string): ApiProblemError {
+  return new ApiProblemError({
+    message: `${action} failed (network): ${KIND_HINTS.network}`,
+    status: NETWORK_ERROR_STATUS,
+    kind: "network",
+    code: null,
+    detail: null,
+    traceId: null,
+    retryAfterSeconds: null,
+  });
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === "object" &&
+    "name" in error &&
+    (error as { name: unknown }).name === "AbortError"
+  );
+}
+
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * `fetch` wrapper that converts transport failures into a typed `network` problem.
+ *
+ * Caller-initiated aborts are rethrown unchanged so cancellation is never reported as an outage.
+ * The browser's raw error text is not surfaced; it can contain internal hostnames.
+ */
+export async function fetchOrNetworkProblem(
+  action: string,
+  input: string,
+  init?: RequestInit,
+  fetchImpl: FetchLike = (url, options) => globalThis.fetch(url, options),
+): Promise<Response> {
+  try {
+    return await fetchImpl(input, init);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    throw buildNetworkProblemError(action);
+  }
 }

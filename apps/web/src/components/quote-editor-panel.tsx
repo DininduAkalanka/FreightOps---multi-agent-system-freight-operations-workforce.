@@ -20,6 +20,7 @@ import {
   type QuoteSummaryOut,
   type RateVersionSummaryOut,
 } from "@/lib/api-client";
+import { useUnsavedChangesGuard } from "@/lib/use-browser-state";
 
 interface QuoteEditorPanelProps {
   token: string;
@@ -60,6 +61,9 @@ export function QuoteEditorPanel({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // An unimported rate draft would be lost when this panel unmounts or the page unloads.
+  useUnsavedChangesGuard(rateName.trim() !== "" || rateCsv.trim() !== "");
 
   const confirmedInquiries = inquiries.filter((i) => i.status === "confirmed" || i.status === "clarification");
   const publishedRates = rateVersions.filter((rv) => rv.status === "published");

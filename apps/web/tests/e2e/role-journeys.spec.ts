@@ -90,6 +90,16 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(page.getByText(/Attachments \(/i)).toBeVisible();
     await assertZeroSeriousA11yViolations(page, "Coordinator Inbox");
 
+    // Offline state: connectivity loss is announced and failed requests show a typed network error.
+    await page.context().setOffline(true);
+    await expect(page.locator("#offline-banner")).toContainText("Offline:");
+    await inspectBtn.click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("failed (network)");
+    await page.context().setOffline(false);
+    await expect(page.locator("#offline-banner")).toHaveCount(0);
+    await inspectBtn.click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+
     // Switch to Inquiries, review inquiry, auto-populated fields check (DEF-FE-02), correct & confirm.
     const nav = page.getByRole("navigation");
     const main = page.getByRole("main");
@@ -114,8 +124,17 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await page.getByRole("button", { name: "Validate & Import Draft" }).click();
     await expect(main.getByRole("alert")).toContainText("403");
 
+    // Unsaved-changes guard: leaving the unimported rate draft must ask before discarding it.
+    const unsavedPrompts: string[] = [];
+    page.once("dialog", async (dialog) => {
+      unsavedPrompts.push(`${dialog.type()}: ${dialog.message()}`);
+      await dialog.accept();
+    });
     // Shipments & Exceptions tab (DEF-FE-03): create Customer + Manual Shipment + advance milestone.
     await nav.getByRole("button", { name: /Shipments & Exceptions/i }).click();
+    await expect.poll(() => unsavedPrompts).toEqual([
+      "confirm: You have unsaved changes on this screen. Leave and discard them?",
+    ]);
     const custRef = `E2E-CUST-${suffix}`;
     const shipRef = `E2E-SHP-${suffix}`;
     await page.getByLabel("Customer Name").fill(`E2E Customer ${suffix}`);
