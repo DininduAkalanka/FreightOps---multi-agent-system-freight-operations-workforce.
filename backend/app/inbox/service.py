@@ -25,7 +25,8 @@ from app.documents.models import Document, StoredObject
 from app.documents.security import inspect_and_scan_bytes, scrub_email_html
 from app.documents.storage import ObjectStoragePort
 from app.inbox.models import Email
-from app.inbox.schemas import SignedEmailWebhookIn
+from app.inbox.schemas import EmailReviewReason, EmailSummaryOut, SignedEmailWebhookIn
+from app.inquiries.models import Inquiry
 from app.organizations.models import InboundAlias
 from app.workflows.models import Job, OutboxEvent
 
@@ -307,3 +308,65 @@ def sign_webhook_body(body: dict[str, object], *, timestamp: int, secret: str) -
         hashlib.sha256,
     ).hexdigest()
     return raw, f"sha256={sig}"
+
+
+def derive_email_review_reasons(
+    *,
+    scan_state: str,
+    classification: str,
+    inquiry_review_required: bool | None,
+) -> list[EmailReviewReason]:
+    """Return deterministic reasons a message still needs human attention (UX inbox triage).
+
+    Reasons are fixed codes derived from stored state only; no message or model text is echoed.
+    `inquiry_review_required` is None when no inquiry has been extracted from the message.
+    """
+    reasons: list[EmailReviewReason] = []
+    if scan_state == "partial_blocked":
+        reasons.append("attachment_blocked")
+    elif scan_state != "clean":
+        reasons.append("scan_pending")
+    if classification == "pending":
+        reasons.append("unclassified")
+    elif classification == "unknown":
+        reasons.append("unknown_type")
+    if inquiry_review_required:
+        reasons.append("inquiry_review_required")
+    return reasons
+
+
+def summarize_inbox_emails(
+    db: Session,
+    *,
+    tenant_id: uuid.UUID,
+    emails: list[Email],
+) -> list[EmailSummaryOut]:
+    """Build inbox rows with the latest linked inquiry and review reasons in one tenant query."""
+    latest_inquiry: dict[uuid.UUID, tuple[uuid.UUID, bool]] = {}
+    email_ids = [e.id for e in emails]
+    if email_ids:
+        rows = db.execute(
+            select(Inquiry.email_id, Inquiry.id, Inquiry.review_required)
+            .where(Inquiry.tenant_id == tenant_id, Inquiry.email_id.in_(email_ids))
+            .order_by(Inquiry.created_at.asc(), Inquiry.id.asc())
+        ).all()
+        for email_id, inquiry_id, review_required in rows:
+            if email_id is not None:
+                latest_inquiry[email_id] = (inquiry_id, bool(review_required))
+
+    summaries: list[EmailSummaryOut] = []
+    for email in emails:
+        linked = latest_inquiry.get(email.id)
+        summaries.append(
+            EmailSummaryOut.model_validate(email).model_copy(
+                update={
+                    "linked_inquiry_id": linked[0] if linked else None,
+                    "review_reasons": derive_email_review_reasons(
+                        scan_state=email.scan_state,
+                        classification=email.classification,
+                        inquiry_review_required=linked[1] if linked else None,
+                    ),
+                }
+            )
+        )
+    return summaries

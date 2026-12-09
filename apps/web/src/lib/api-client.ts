@@ -1,4 +1,5 @@
 import { fetchOrNetworkProblem, toApiProblemError } from "./api-problem";
+import { EMPTY_INBOX_FILTERS, inboxFilterQuery, type EmailReviewReason, type InboxFilters } from "./inbox-triage";
 
 /** All API calls go through this so transport failures surface as typed `network` problems. */
 const apiFetch = (action: string, input: string, init?: RequestInit) =>
@@ -78,6 +79,8 @@ export interface EmailSummaryOut {
   scan_state: string;
   received_at: string;
   created_at: string;
+  linked_inquiry_id: string | null;
+  review_reasons: EmailReviewReason[];
 }
 
 export interface EmailAttachmentSummaryOut {
@@ -533,8 +536,10 @@ export async function fetchInboundAliases(
 export async function fetchInboxEmails(
   token: string,
   tenantId: string,
+  filters: InboxFilters = EMPTY_INBOX_FILTERS,
 ): Promise<CursorPage<EmailSummaryOut>> {
-  const response = await apiFetch("Inbox lookup", `${getApiBaseUrl()}/api/v1/emails`, {
+  const query = inboxFilterQuery(filters);
+  const response = await apiFetch("Inbox lookup", `${getApiBaseUrl()}/api/v1/emails${query}`, {
     method: "GET",
     headers: {
       Accept: "application/json",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
 import { InvoiceReconciliationPanel } from "@/components/invoice-reconciliation-panel";
 import { KnowledgeRagPanel } from "@/components/knowledge-rag-panel";
@@ -9,6 +9,17 @@ import { OpsWorkspacePanel } from "@/components/ops-workspace-panel";
 import { PrivacyGovernancePanel } from "@/components/privacy-governance-panel";
 import { QuoteEditorPanel } from "@/components/quote-editor-panel";
 import { ReviewQueuePanel } from "@/components/review-queue-panel";
+import {
+  CLASSIFICATION_OPTIONS,
+  EMPTY_INBOX_FILTERS,
+  SCAN_STATE_OPTIONS,
+  classificationLabel,
+  describeReviewReasons,
+  hasActiveInboxFilters,
+  scanStateLabel,
+  type InboxFilters,
+} from "@/lib/inbox-triage";
+import { formatAuditTimestamp } from "@/lib/provenance";
 import { confirmWorkspaceNavigation, useOnlineStatus } from "@/lib/use-browser-state";
 import {
   fetchApprovals,
@@ -115,6 +126,8 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   const [selectedTenantId, setSelectedTenantId] = useState<string>("");
   const [aliases, setAliases] = useState<InboundAliasOut[]>([]);
   const [emails, setEmails] = useState<EmailSummaryOut[]>([]);
+  const [inboxFilters, setInboxFilters] = useState<InboxFilters>(EMPTY_INBOX_FILTERS);
+  const inboxRequestSeq = useRef(0);
   const [selectedEmail, setSelectedEmail] = useState<EmailDetailOut | null>(null);
   const [inquiries, setInquiries] = useState<InquirySummaryOut[]>([]);
   const [selectedInquiry, setSelectedInquiry] = useState<InquiryDetailOut | null>(null);
@@ -149,6 +162,8 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   function resetTenantCollections() {
     setAliases([]);
     setEmails([]);
+    setInboxFilters(EMPTY_INBOX_FILTERS);
+    inboxRequestSeq.current += 1;
     setSelectedEmail(null);
     setInquiries([]);
     setSelectedInquiry(null);
@@ -172,6 +187,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     const aliasPage = await fetchInboundAliases(token, tenantId);
     setAliases(aliasPage.items);
     if (role !== "tenant_admin") {
+      const inboxSeq = ++inboxRequestSeq.current;
       const [
         inboxPage,
         inquiryPage,
@@ -195,7 +211,8 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
         fetchUsageSummary(token, tenantId),
         fetchDashboardMetrics(token, tenantId),
       ]);
-      setEmails(inboxPage.items);
+      // A filter applied while this initial (unfiltered) load was in flight takes precedence.
+      if (inboxSeq === inboxRequestSeq.current) setEmails(inboxPage.items);
       setInquiries(inquiryPage.items);
       setRateVersions(ratesPage.items);
       setQuotes(quotesPage.items);
@@ -338,12 +355,39 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     try {
       const extracted = await triggerEmailExtraction(tokenInput.trim(), selectedTenantId, emailId);
       setSelectedInquiry(extracted);
-      const inquiryPage = await fetchInquiries(tokenInput.trim(), selectedTenantId);
+      const requestSeq = ++inboxRequestSeq.current;
+      const [inquiryPage, inboxPage] = await Promise.all([
+        fetchInquiries(tokenInput.trim(), selectedTenantId),
+        fetchInboxEmails(tokenInput.trim(), selectedTenantId, inboxFilters),
+      ]);
       setInquiries(inquiryPage.items);
+      if (requestSeq === inboxRequestSeq.current) setEmails(inboxPage.items);
       setActiveTab("inquiries");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to extract inquiry");
     }
+  }
+
+  async function handleInboxFilterChange(next: InboxFilters) {
+    setInboxFilters(next);
+    if (!selectedTenantId || !tokenInput.trim()) return;
+    const requestSeq = ++inboxRequestSeq.current;
+    setErrorMessage(null);
+    try {
+      const page = await fetchInboxEmails(tokenInput.trim(), selectedTenantId, next);
+      // Ignore responses that were overtaken by a newer filter change or tenant switch.
+      if (requestSeq === inboxRequestSeq.current) setEmails(page.items);
+    } catch (err) {
+      if (requestSeq === inboxRequestSeq.current) {
+        setErrorMessage(err instanceof Error ? err.message : "Failed to filter inbox");
+      }
+    }
+  }
+
+  async function handleOpenLinkedInquiry(inquiryId: string) {
+    if (!inquiryId || !confirmWorkspaceNavigation()) return;
+    await handleSelectInquiry(inquiryId);
+    setActiveTab("inquiries");
   }
 
   async function handleSelectInquiry(inquiryId: string) {
@@ -608,9 +652,52 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                 <span className="text-xs text-slate-600">{emails.length} message(s)</span>
               </div>
 
+              <div className="mt-3 flex flex-wrap items-end gap-3">
+                <div>
+                  <label htmlFor="inbox-scan-filter" className="block text-xs font-medium text-slate-700">
+                    Scan status
+                  </label>
+                  <select
+                    id="inbox-scan-filter"
+                    value={inboxFilters.scanState}
+                    onChange={(e) =>
+                      handleInboxFilterChange({ ...inboxFilters, scanState: e.target.value })
+                    }
+                    className="mt-1 rounded border border-slate-300 px-2 py-1.5 text-sm text-slate-900"
+                  >
+                    {SCAN_STATE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="inbox-type-filter" className="block text-xs font-medium text-slate-700">
+                    Message type
+                  </label>
+                  <select
+                    id="inbox-type-filter"
+                    value={inboxFilters.classification}
+                    onChange={(e) =>
+                      handleInboxFilterChange({ ...inboxFilters, classification: e.target.value })
+                    }
+                    className="mt-1 rounded border border-slate-300 px-2 py-1.5 text-sm text-slate-900"
+                  >
+                    {CLASSIFICATION_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               {emails.length === 0 ? (
-                <p className="mt-2 text-sm text-slate-600">
-                  No ingested emails visible for this role/workspace.
+                <p className="mt-3 text-sm text-slate-600">
+                  {hasActiveInboxFilters(inboxFilters)
+                    ? "No messages match the selected filters."
+                    : "No ingested emails visible for this role/workspace."}
                 </p>
               ) : (
                 <div
@@ -623,13 +710,22 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                     <thead>
                       <tr className="border-b border-slate-200 text-slate-700">
                         <th scope="col" className="py-2 pr-4 font-medium">
+                          Received (UTC)
+                        </th>
+                        <th scope="col" className="py-2 pr-4 font-medium">
                           Sender
                         </th>
                         <th scope="col" className="py-2 pr-4 font-medium">
                           Subject
                         </th>
                         <th scope="col" className="py-2 pr-4 font-medium">
+                          Type
+                        </th>
+                        <th scope="col" className="py-2 pr-4 font-medium">
                           Scan Status
+                        </th>
+                        <th scope="col" className="py-2 pr-4 font-medium">
+                          Needs Review
                         </th>
                         <th scope="col" className="py-2 font-medium">
                           Action
@@ -637,31 +733,62 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                       </tr>
                     </thead>
                     <tbody>
-                      {emails.map((email) => (
-                        <tr key={email.id} className="border-b border-slate-100 last:border-b-0">
-                          <td className="py-2 pr-4 text-slate-800">{email.sender}</td>
-                          <td className="py-2 pr-4 font-medium text-slate-900">{email.subject}</td>
-                          <td className="py-2 pr-4 text-slate-700">{email.scan_state}</td>
-                          <td className="py-2">
-                            <div className="flex flex-wrap gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleSelectEmail(email.id)}
-                                className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
-                              >
-                                Inspect
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleExtractEmail(email.id)}
-                                className="rounded bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
-                              >
-                                Extract Inquiry
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                      {emails.map((email) => {
+                        const reasons = describeReviewReasons(email.review_reasons);
+                        return (
+                          <tr key={email.id} className="border-b border-slate-100 last:border-b-0">
+                            <td className="py-2 pr-4 whitespace-nowrap text-slate-700">
+                              {formatAuditTimestamp(email.received_at)}
+                            </td>
+                            <td className="py-2 pr-4 text-slate-800">{email.sender}</td>
+                            <td className="py-2 pr-4 font-medium text-slate-900">{email.subject}</td>
+                            <td className="py-2 pr-4 text-slate-700">
+                              {classificationLabel(email.classification)}
+                            </td>
+                            <td className="py-2 pr-4 text-slate-700">
+                              {scanStateLabel(email.scan_state)}
+                            </td>
+                            <td className="py-2 pr-4 text-slate-700">
+                              {reasons.length === 0 ? (
+                                "No"
+                              ) : (
+                                <ul className="list-disc space-y-0.5 pl-4 text-xs">
+                                  {reasons.map((reason) => (
+                                    <li key={reason}>{reason}</li>
+                                  ))}
+                                </ul>
+                              )}
+                            </td>
+                            <td className="py-2">
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectEmail(email.id)}
+                                  className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                                >
+                                  Inspect
+                                </button>
+                                {email.linked_inquiry_id ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenLinkedInquiry(email.linked_inquiry_id ?? "")}
+                                    className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                                  >
+                                    Open Linked Inquiry
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() => handleExtractEmail(email.id)}
+                                  className="rounded bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                                >
+                                  Extract Inquiry
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
