@@ -214,16 +214,23 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
 
     // Creator self-approval attempt in Review Queue -> 403 blocked cleanly.
     await nav.getByRole("button", { name: /Review Queue/i }).click();
+    await main.getByRole("button", { name: "Review Decision" }).first().click();
+    await expect(main).toContainText("Evidence check passed");
     await page.locator("#review-decision-reason").fill("Self approval negative test");
-    await main.getByRole("button", { name: "Approve" }).first().click();
+    await main.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(main.getByRole("alert")).toContainText("403");
 
     // --- ROLE 3 AGAIN: DISTINCT REVIEWER approves & exports quote ---
     await page.getByRole("button", { name: "Demo Reviewer (MFA)" }).click();
     await expect(page.getByText(/Signed in as.*Acme Reviewer/i)).toBeVisible();
     await expect(page.getByRole("heading", { name: /Review Queue/i })).toBeVisible();
+    // Reviewer must see the bound revision's evidence (lines, totals, hash check) before approving.
+    await main.getByRole("button", { name: "Review Decision" }).first().click();
+    await expect(main).toContainText("Evidence check passed");
+    await expect(main).toContainText("Total: 1300.00 USD");
+    await expect(main.getByRole("region", { name: "Quote revision line items" })).toBeVisible();
     await page.locator("#review-decision-reason").fill(`Approved E2E golden quote (${suffix})`);
-    await main.getByRole("button", { name: "Approve" }).first().click();
+    await main.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(page.getByText(/Recorded approved on quote revision/i)).toBeVisible();
     await assertZeroSeriousA11yViolations(page, "Reviewer Approval Queue");
 
