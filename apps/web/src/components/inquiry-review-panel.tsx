@@ -7,6 +7,7 @@ import {
   type InquiryDetailOut,
   type InquirySummaryOut,
 } from "@/lib/api-client";
+import { describeRevisionSource, formatAuditTimestamp, shortUserRef } from "@/lib/provenance";
 import { confirmWorkspaceNavigation, useUnsavedChangesGuard } from "@/lib/use-browser-state";
 
 interface InquiryReviewPanelProps {
@@ -51,6 +52,7 @@ export function InquiryReviewPanel({
       reasonInput.trim() !== ""
     : false;
   useUnsavedChangesGuard(hasUnsavedDraft);
+  const latestProvenance = latestRevision ? describeRevisionSource(latestRevision.source_kind) : null;
 
   useEffect(() => {
     if (!selectedInquiry) return;
@@ -244,6 +246,13 @@ export function InquiryReviewPanel({
               </button>
             </div>
 
+            <p className="mt-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+              <span className="font-semibold text-slate-900">
+                Current values: {latestProvenance?.label}
+              </span>{" "}
+              (revision {latestRevision.revision}). {latestProvenance?.description}
+            </p>
+
             {selectedInquiry.missing_fields.length > 0 ? (
               <p className="mt-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                 Missing required fields: {selectedInquiry.missing_fields.join(", ")}
@@ -357,6 +366,57 @@ export function InquiryReviewPanel({
               </button>
             </div>
           </div>
+
+          <section
+            aria-labelledby="inquiry-history-heading"
+            className="rounded border border-slate-200 bg-white p-4 text-sm lg:col-span-2"
+          >
+            <h3 id="inquiry-history-heading" className="font-semibold text-slate-900">
+              Revision History &amp; Provenance ({selectedInquiry.revisions.length})
+            </h3>
+            <p className="mt-1 text-xs text-slate-600">
+              Every revision is immutable. Newest first; AI-proposed values are never trusted until
+              a person confirms them.
+            </p>
+            <ol className="mt-3 space-y-2" aria-label="Inquiry revisions, newest first">
+              {[...selectedInquiry.revisions].reverse().map((rev) => {
+                const provenance = describeRevisionSource(rev.source_kind);
+                return (
+                  <li
+                    key={rev.id}
+                    data-testid="inquiry-revision"
+                    className="rounded border border-slate-200 px-3 py-2 text-xs text-slate-700"
+                  >
+                    <p className="font-semibold text-slate-900">
+                      Revision {rev.revision} · {provenance.label}
+                      {rev.revision === selectedInquiry.current_revision ? " · current" : ""}
+                    </p>
+                    <p className="mt-0.5">
+                      Created {formatAuditTimestamp(rev.created_at)} by{" "}
+                      <span title={rev.created_by_user_id ?? undefined}>
+                        {shortUserRef(rev.created_by_user_id)}
+                      </span>
+                      . Evidence spans: {rev.evidence.length}.
+                    </p>
+                    {rev.correction_reason ? (
+                      <p className="mt-0.5">Correction reason: {rev.correction_reason}</p>
+                    ) : null}
+                    {rev.confirmed_at ? (
+                      <p className="mt-0.5">
+                        Human confirmation: {formatAuditTimestamp(rev.confirmed_at)} by{" "}
+                        <span title={rev.confirmed_by_user_id ?? undefined}>
+                          {shortUserRef(rev.confirmed_by_user_id)}
+                        </span>
+                        .
+                      </p>
+                    ) : (
+                      <p className="mt-0.5">Human confirmation: not confirmed.</p>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
         </div>
       ) : null}
     </section>
