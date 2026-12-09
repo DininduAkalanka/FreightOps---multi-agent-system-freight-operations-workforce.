@@ -62,3 +62,26 @@ class ShipmentOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     version: int
+
+
+class ShipmentMilestoneOut(BaseModel):
+    """One manual milestone, projected from the append-only audit trail (allowlisted fields)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event: Literal["created", "updated"]
+    from_status: str | None
+    to_status: str | None
+    version: int | None
+    actor_user_id: uuid.UUID | None
+    recorded_at: datetime
+
+
+class ShipmentHistoryOut(BaseModel):
+    """Manual milestone history for one shipment, oldest first."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    shipment_id: uuid.UUID
+    milestones: list[ShipmentMilestoneOut]
+    truncated: bool

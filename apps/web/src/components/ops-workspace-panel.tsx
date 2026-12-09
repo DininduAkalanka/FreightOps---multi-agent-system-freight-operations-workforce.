@@ -15,6 +15,7 @@ import {
   type ShipmentTrackingTimelineOut,
   type UsageSummaryOut,
 } from "@/lib/api-client";
+import { ShipmentDetailPanel } from "@/components/shipment-detail-panel";
 
 interface OpsWorkspacePanelProps {
   token: string;
@@ -59,6 +60,8 @@ export function OpsWorkspacePanel({
   const [shipDest, setShipDest] = useState("");
   const [excReason, setExcReason] = useState("");
   const [selectedTimeline, setSelectedTimeline] = useState<ShipmentTrackingTimelineOut | null>(null);
+  const [detailShipmentId, setDetailShipmentId] = useState<string | null>(null);
+  const [detailRefreshKey, setDetailRefreshKey] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -127,6 +130,7 @@ export function OpsWorkspacePanel({
     try {
       await updateShipmentStatus(token, tenantId, sh.id, nextStatus, sh.version);
       await onRefresh();
+      if (sh.id === detailShipmentId) setDetailRefreshKey((key) => key + 1);
       setStatusMessage(`Transitioned ${sh.external_ref} to ${nextStatus} (manual P0 milestone).`);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Shipment transition failed");
@@ -364,6 +368,16 @@ export function OpsWorkspacePanel({
                         Sync Tracking
                       </button>
                     ) : null}
+                    <button
+                      type="button"
+                      aria-expanded={detailShipmentId === sh.id}
+                      onClick={() =>
+                        setDetailShipmentId((current) => (current === sh.id ? null : sh.id))
+                      }
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5 text-slate-800 hover:bg-slate-50"
+                    >
+                      {detailShipmentId === sh.id ? "Hide Details" : "View Details"}
+                    </button>
                     {nextSt ? (
                       <button
                         type="button"
@@ -379,6 +393,20 @@ export function OpsWorkspacePanel({
               );
             })}
           </ul>
+          {(() => {
+            const detailShipment = shipments.find((sh) => sh.id === detailShipmentId);
+            return detailShipment ? (
+              <ShipmentDetailPanel
+                token={token}
+                tenantId={tenantId}
+                shipment={detailShipment}
+                customers={customers}
+                exceptions={exceptions}
+                refreshKey={detailRefreshKey}
+                onClose={() => setDetailShipmentId(null)}
+              />
+            ) : null;
+          })()}
           {selectedTimeline ? (
             <div className="mt-3 rounded border border-slate-200 bg-slate-50 p-3 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">

@@ -175,6 +175,19 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     ).toBeVisible();
     await expect(page.getByText(shipRef).first()).toBeVisible();
 
+    // Shipment detail (UX): manual milestone history, linked documents and exception list.
+    await page.locator("li", { hasText: shipRef }).getByRole("button", { name: "Mark booked" }).click();
+    await expect(page.getByText(`Transitioned ${shipRef} to booked`)).toBeVisible();
+    await page.locator("li", { hasText: shipRef }).getByRole("button", { name: "View Details" }).click();
+    await expect(page.getByRole("heading", { name: `Shipment Detail · ${shipRef}` })).toBeVisible();
+    const milestones = page.getByTestId("shipment-milestone");
+    await expect(milestones).toHaveCount(2);
+    await expect(milestones.nth(0)).toContainText("Created as planned");
+    await expect(milestones.nth(1)).toContainText("planned → booked");
+    await expect(main).toContainText("No documents linked to this shipment.");
+    await expect(main).toContainText("No exceptions on this shipment or its linked documents.");
+    await assertZeroSeriousA11yViolations(page, "Coordinator Shipment Detail");
+
     // --- ROLE 2: PRICING OFFICER (CSV import + self-publish 403 block) ---
     await page.getByRole("button", { name: "Demo Pricing Officer" }).click();
     await expect(page.getByText(/Signed in as.*Acme Pricing/i)).toBeVisible();

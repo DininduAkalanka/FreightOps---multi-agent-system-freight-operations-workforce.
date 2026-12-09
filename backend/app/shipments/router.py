@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from app.audit.models import AuditEvent
 from app.audit.service import record_audit_event
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
 from app.core.config import Settings
@@ -25,7 +27,13 @@ from app.customers.models import Customer
 from app.documents.models import Document
 from app.quotations.models import Quote
 from app.shipments.models import Shipment
-from app.shipments.schemas import ShipmentCreateIn, ShipmentOut, ShipmentUpdateIn
+from app.shipments.schemas import (
+    ShipmentCreateIn,
+    ShipmentHistoryOut,
+    ShipmentMilestoneOut,
+    ShipmentOut,
+    ShipmentUpdateIn,
+)
 
 router = APIRouter(tags=["shipments"])
 
@@ -352,4 +360,85 @@ def update_shipment_endpoint(
         payload=payload,
         if_match_version=if_match_ver,
         correlation_id=getattr(request.state, "trace_id", None),
+    )
+
+
+_MAX_HISTORY_EVENTS = 500
+_STATUS_VALUE = re.compile(r"^[a-z_]{1,32}$")
+_MILESTONE_ACTIONS: dict[str, Literal["created", "updated"]] = {
+    "shipment.created": "created",
+    "shipment.updated": "updated",
+}
+
+
+def _safe_status(value: Any) -> str | None:
+    return value if isinstance(value, str) and _STATUS_VALUE.fullmatch(value) else None
+
+
+def _safe_version(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
+def _safe_user_id(value: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None
+
+
+def project_shipment_milestone(event: AuditEvent) -> ShipmentMilestoneOut:
+    """Map one audit event to an allowlisted milestone; other delta keys are never exposed."""
+    kind = _MILESTONE_ACTIONS[event.action]
+    delta = event.redacted_delta if isinstance(event.redacted_delta, dict) else {}
+    from_status: str | None
+    to_status: str | None
+    version: int | None
+    if kind == "created":
+        from_status, to_status, version = None, _safe_status(delta.get("status")), 1
+    else:
+        from_status = _safe_status(delta.get("from_status"))
+        to_status = _safe_status(delta.get("to_status"))
+        version = _safe_version(delta.get("version"))
+    return ShipmentMilestoneOut(
+        event=kind,
+        from_status=from_status,
+        to_status=to_status,
+        version=version,
+        actor_user_id=_safe_user_id(event.actor_id) if event.actor_kind == "user" else None,
+        recorded_at=event.created_at,
+    )
+
+
+@router.get("/shipments/{shipment_id}/history", response_model=ShipmentHistoryOut)
+def get_shipment_history_endpoint(
+    shipment_id: uuid.UUID,
+    ctx: Annotated[TenantContext, Depends(require_roles(*_READ_ROLES))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ShipmentHistoryOut:
+    """Return manual milestone history (oldest first) from the tenant's append-only audit trail."""
+    exists = db.scalar(
+        select(Shipment.id).where(Shipment.tenant_id == ctx.tenant_id, Shipment.id == shipment_id)
+    )
+    if exists is None:
+        raise AppProblemError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="SHIPMENT_NOT_FOUND",
+            title="Shipment not found",
+            detail="No shipment exists in active tenant with that identifier.",
+        )
+    events = db.scalars(
+        select(AuditEvent)
+        .where(
+            AuditEvent.tenant_id == ctx.tenant_id,
+            AuditEvent.resource_type == "shipment",
+            AuditEvent.resource_id == str(shipment_id),
+            AuditEvent.action.in_(tuple(_MILESTONE_ACTIONS)),
+        )
+        .order_by(AuditEvent.created_at.asc(), AuditEvent.id.asc())
+        .limit(_MAX_HISTORY_EVENTS + 1)
+    ).all()
+    return ShipmentHistoryOut(
+        shipment_id=shipment_id,
+        milestones=[project_shipment_milestone(e) for e in events[:_MAX_HISTORY_EVENTS]],
+        truncated=len(events) > _MAX_HISTORY_EVENTS,
     )
