@@ -1,3 +1,8 @@
+import { toApiProblemError } from "./api-problem";
+
+export { ApiProblemError } from "./api-problem";
+export type { ApiErrorKind } from "./api-problem";
+
 export interface SystemCapabilities {
   product: string;
   version: string;
@@ -452,7 +457,7 @@ export async function fetchSystemCapabilities(
     signal,
   });
   if (!response.ok) {
-    throw new Error(`Backend capability probe failed (${response.status})`);
+    throw await toApiProblemError("Backend capability probe", response);
   }
   return (await response.json()) as SystemCapabilities;
 }
@@ -478,7 +483,7 @@ export async function issueMockToken(input: {
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Mock token issuance failed (${response.status})`);
+    throw await toApiProblemError("Mock token issuance", response);
   }
   return (await response.json()) as {
     access_token: string;
@@ -497,7 +502,7 @@ export async function fetchMe(token: string): Promise<MeResponse> {
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Session check failed (${response.status})`);
+    throw await toApiProblemError("Session check", response);
   }
   return (await response.json()) as MeResponse;
 }
@@ -516,7 +521,7 @@ export async function fetchInboundAliases(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Inbound alias lookup failed (${response.status})`);
+    throw await toApiProblemError("Inbound alias lookup", response);
   }
   return (await response.json()) as CursorPage<InboundAliasOut>;
 }
@@ -535,7 +540,7 @@ export async function fetchInboxEmails(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Inbox lookup failed (${response.status})`);
+    throw await toApiProblemError("Inbox lookup", response);
   }
   return (await response.json()) as CursorPage<EmailSummaryOut>;
 }
@@ -555,7 +560,7 @@ export async function fetchEmailDetail(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Email detail lookup failed (${response.status})`);
+    throw await toApiProblemError("Email detail lookup", response);
   }
   return (await response.json()) as EmailDetailOut;
 }
@@ -575,7 +580,7 @@ export async function triggerEmailExtraction(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Email extraction failed (${response.status})`);
+    throw await toApiProblemError("Email extraction", response);
   }
   return (await response.json()) as InquiryDetailOut;
 }
@@ -594,7 +599,7 @@ export async function fetchInquiries(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Inquiry list failed (${response.status})`);
+    throw await toApiProblemError("Inquiry list", response);
   }
   return (await response.json()) as CursorPage<InquirySummaryOut>;
 }
@@ -614,7 +619,7 @@ export async function fetchInquiryDetail(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Inquiry detail failed (${response.status})`);
+    throw await toApiProblemError("Inquiry detail", response);
   }
   return (await response.json()) as InquiryDetailOut;
 }
@@ -637,7 +642,7 @@ export async function correctInquiry(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Inquiry correction failed (${response.status})`);
+    throw await toApiProblemError("Inquiry correction", response);
   }
   return (await response.json()) as InquiryDetailOut;
 }
@@ -660,7 +665,7 @@ export async function confirmInquiry(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Inquiry confirmation failed (${response.status})`);
+    throw await toApiProblemError("Inquiry confirmation", response);
   }
   return (await response.json()) as InquiryDetailOut;
 }
@@ -679,7 +684,7 @@ export async function fetchRateVersions(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Rate version list failed (${response.status})`);
+    throw await toApiProblemError("Rate version list", response);
   }
   return (await response.json()) as CursorPage<RateVersionSummaryOut>;
 }
@@ -702,7 +707,7 @@ export async function importRateCsv(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Rate CSV import failed (${response.status})`);
+    throw await toApiProblemError("Rate CSV import", response);
   }
   return (await response.json()) as RateVersionOut;
 }
@@ -728,7 +733,7 @@ export async function publishRateVersion(
     },
   );
   if (!response.ok) {
-    throw new Error(`Rate version publish failed (${response.status})`);
+    throw await toApiProblemError("Rate version publish", response);
   }
   return (await response.json()) as RateVersionOut;
 }
@@ -747,7 +752,7 @@ export async function fetchQuotes(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Quote list failed (${response.status})`);
+    throw await toApiProblemError("Quote list", response);
   }
   return (await response.json()) as CursorPage<QuoteSummaryOut>;
 }
@@ -767,7 +772,7 @@ export async function fetchQuoteDetail(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Quote detail failed (${response.status})`);
+    throw await toApiProblemError("Quote detail", response);
   }
   return (await response.json()) as QuoteDetailOut;
 }
@@ -789,7 +794,7 @@ export async function createQuote(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Quote creation failed (${response.status})`);
+    throw await toApiProblemError("Quote creation", response);
   }
   return (await response.json()) as QuoteDetailOut;
 }
@@ -818,7 +823,7 @@ export async function submitQuote(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Quote submit failed (${response.status})`);
+    throw await toApiProblemError("Quote submit", response);
   }
   return (await response.json()) as ApprovalOut;
 }
@@ -837,7 +842,7 @@ export async function fetchApprovals(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Approval queue failed (${response.status})`);
+    throw await toApiProblemError("Approval queue", response);
   }
   return (await response.json()) as CursorPage<ApprovalOut>;
 }
@@ -868,7 +873,7 @@ export async function decideApproval(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Approval decision failed (${response.status})`);
+    throw await toApiProblemError("Approval decision", response);
   }
   return (await response.json()) as ApprovalOut;
 }
@@ -888,7 +893,7 @@ export async function exportApprovedQuote(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Quote export failed (${response.status})`);
+    throw await toApiProblemError("Quote export", response);
   }
   return (await response.json()) as QuoteExportOut;
 }
@@ -907,7 +912,7 @@ export async function fetchCustomers(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Customer list failed (${response.status})`);
+    throw await toApiProblemError("Customer list", response);
   }
   return (await response.json()) as CursorPage<CustomerOut>;
 }
@@ -929,7 +934,7 @@ export async function createCustomer(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Customer creation failed (${response.status})`);
+    throw await toApiProblemError("Customer creation", response);
   }
   return (await response.json()) as CustomerOut;
 }
@@ -948,7 +953,7 @@ export async function fetchShipments(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Shipment list failed (${response.status})`);
+    throw await toApiProblemError("Shipment list", response);
   }
   return (await response.json()) as CursorPage<ShipmentOut>;
 }
@@ -976,7 +981,7 @@ export async function createShipment(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Shipment creation failed (${response.status})`);
+    throw await toApiProblemError("Shipment creation", response);
   }
   return (await response.json()) as ShipmentOut;
 }
@@ -1005,7 +1010,7 @@ export async function updateShipmentStatus(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Shipment update failed (${response.status})`);
+    throw await toApiProblemError("Shipment update", response);
   }
   return (await response.json()) as ShipmentOut;
 }
@@ -1024,7 +1029,7 @@ export async function fetchExceptions(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Exception list failed (${response.status})`);
+    throw await toApiProblemError("Exception list", response);
   }
   return (await response.json()) as CursorPage<ExceptionOut>;
 }
@@ -1051,7 +1056,7 @@ export async function resolveException(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Exception resolve failed (${response.status})`);
+    throw await toApiProblemError("Exception resolve", response);
   }
   return (await response.json()) as ExceptionOut;
 }
@@ -1075,7 +1080,7 @@ export async function reopenException(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Exception reopen failed (${response.status})`);
+    throw await toApiProblemError("Exception reopen", response);
   }
   return (await response.json()) as ExceptionOut;
 }
@@ -1094,7 +1099,7 @@ export async function fetchUsageSummary(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Usage lookup failed (${response.status})`);
+    throw await toApiProblemError("Usage lookup", response);
   }
   return (await response.json()) as UsageSummaryOut;
 }
@@ -1113,7 +1118,7 @@ export async function fetchDashboardMetrics(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Metrics lookup failed (${response.status})`);
+    throw await toApiProblemError("Metrics lookup", response);
   }
   return (await response.json()) as DashboardMetricsOut;
 }
@@ -1132,7 +1137,7 @@ export async function fetchPrivacyExports(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Privacy export lookup failed (${response.status})`);
+    throw await toApiProblemError("Privacy export lookup", response);
   }
   return (await response.json()) as PrivacyExportOut[];
 }
@@ -1153,7 +1158,7 @@ export async function createPrivacyExport(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Privacy export failed (${response.status})`);
+    throw await toApiProblemError("Privacy export", response);
   }
   return (await response.json()) as PrivacyExportOut;
 }
@@ -1172,7 +1177,7 @@ export async function fetchDeletionRequests(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Deletion request list failed (${response.status})`);
+    throw await toApiProblemError("Deletion request list", response);
   }
   return (await response.json()) as DeletionRequestOut[];
 }
@@ -1191,7 +1196,7 @@ export async function triggerTombstoneReconcile(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Tombstone reconcile failed (${response.status})`);
+    throw await toApiProblemError("Tombstone reconcile", response);
   }
   return (await response.json()) as {
     tombstones_checked: number;
@@ -1258,7 +1263,7 @@ export async function fetchKnowledgeDocuments(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Knowledge documents lookup failed (${response.status})`);
+    throw await toApiProblemError("Knowledge documents lookup", response);
   }
   return (await response.json()) as KnowledgeDocumentListOut;
 }
@@ -1285,8 +1290,7 @@ export async function createKnowledgeDocument(
     cache: "no-store",
   });
   if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Create SOP failed (${response.status}): ${errText}`);
+    throw await toApiProblemError("Create SOP", response);
   }
   return (await response.json()) as KnowledgeDocumentOut;
 }
@@ -1313,8 +1317,7 @@ export async function approveKnowledgeDocument(
     cache: "no-store",
   });
   if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Approve SOP failed (${response.status}): ${errText}`);
+    throw await toApiProblemError("Approve SOP", response);
   }
   return (await response.json()) as KnowledgeDocumentOut;
 }
@@ -1337,8 +1340,7 @@ export async function revokeKnowledgeDocument(
     cache: "no-store",
   });
   if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Revoke SOP failed (${response.status}): ${errText}`);
+    throw await toApiProblemError("Revoke SOP", response);
   }
   return (await response.json()) as KnowledgeDocumentOut;
 }
@@ -1361,8 +1363,7 @@ export async function queryKnowledgeRag(
     cache: "no-store",
   });
   if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Knowledge query failed (${response.status}): ${errText}`);
+    throw await toApiProblemError("Knowledge query", response);
   }
   return (await response.json()) as KnowledgeQueryOut;
 }
@@ -1413,7 +1414,7 @@ export async function fetchQuoteOutboundEffects(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Outbound effects lookup failed (${response.status})`);
+    throw await toApiProblemError("Outbound effects lookup", response);
   }
   return (await response.json()) as OutboundEffectListOut;
 }
@@ -1442,8 +1443,7 @@ export async function sendApprovedQuote(
     cache: "no-store",
   });
   if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Outbound dispatch failed (${response.status}): ${errText}`);
+    throw await toApiProblemError("Outbound dispatch", response);
   }
   return (await response.json()) as OutboundEffectOut;
 }
@@ -1471,8 +1471,7 @@ export async function reconcileOutboundEffect(
     cache: "no-store",
   });
   if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Outbound reconcile failed (${response.status}): ${errText}`);
+    throw await toApiProblemError("Outbound reconcile", response);
   }
   return (await response.json()) as OutboundEffectOut;
 }
@@ -1536,7 +1535,7 @@ export async function fetchMailConnections(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Mail connections lookup failed (${response.status})`);
+    throw await toApiProblemError("Mail connections lookup", response);
   }
   return (await response.json()) as { items: MailOAuthConnectionOut[]; total: number };
 }
@@ -1563,7 +1562,7 @@ export async function startMailOAuth(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`OAuth start failed (${response.status})`);
+    throw await toApiProblemError("OAuth start", response);
   }
   return (await response.json()) as {
     connection_id: string;
@@ -1593,7 +1592,7 @@ export async function completeMailOAuthCallback(
     },
   );
   if (!response.ok) {
-    throw new Error(`OAuth callback failed (${response.status})`);
+    throw await toApiProblemError("OAuth callback", response);
   }
   return (await response.json()) as MailOAuthConnectionOut;
 }
@@ -1616,7 +1615,7 @@ export async function syncMailConnection(
     },
   );
   if (!response.ok) {
-    throw new Error(`Mailbox sync failed (${response.status})`);
+    throw await toApiProblemError("Mailbox sync", response);
   }
   return (await response.json()) as {
     fetched_count: number;
@@ -1646,7 +1645,7 @@ export async function revokeMailConnection(
     },
   );
   if (!response.ok) {
-    throw new Error(`Revoke failed (${response.status})`);
+    throw await toApiProblemError("Revoke", response);
   }
   return (await response.json()) as MailOAuthConnectionOut;
 }
@@ -1669,7 +1668,7 @@ export async function syncShipmentTracking(
     },
   );
   if (!response.ok) {
-    throw new Error(`Tracking sync failed (${response.status})`);
+    throw await toApiProblemError("Tracking sync", response);
   }
   return (await response.json()) as ShipmentTrackingTimelineOut;
 }
@@ -1730,7 +1729,7 @@ export async function fetchInvoiceReconciliations(
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new Error(`Invoice reconciliation list failed (${response.status})`);
+    throw await toApiProblemError("Invoice reconciliation list", response);
   }
   return (await response.json()) as { items: InvoiceReconciliationOut[]; total: number };
 }
@@ -1760,8 +1759,7 @@ export async function createInvoiceReconciliation(
     cache: "no-store",
   });
   if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Reconciliation failed (${response.status}): ${errText}`);
+    throw await toApiProblemError("Reconciliation", response);
   }
   return (await response.json()) as InvoiceReconciliationOut;
 }
@@ -1787,8 +1785,7 @@ export async function acknowledgeInvoiceReconciliation(
     },
   );
   if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Acknowledge failed (${response.status}): ${errText}`);
+    throw await toApiProblemError("Acknowledge", response);
   }
   return (await response.json()) as InvoiceReconciliationOut;
 }
