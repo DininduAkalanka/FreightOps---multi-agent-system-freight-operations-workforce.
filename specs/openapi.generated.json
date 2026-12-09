@@ -1601,6 +1601,18 @@
             "title": "Id",
             "type": "string"
           },
+          "linked_inquiry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Inquiry Id"
+          },
           "provider": {
             "title": "Provider",
             "type": "string"
@@ -1613,6 +1625,20 @@
           "recipient_alias": {
             "title": "Recipient Alias",
             "type": "string"
+          },
+          "review_reasons": {
+            "items": {
+              "enum": [
+                "scan_pending",
+                "attachment_blocked",
+                "unclassified",
+                "unknown_type",
+                "inquiry_review_required"
+              ],
+              "type": "string"
+            },
+            "title": "Review Reasons",
+            "type": "array"
           },
           "scan_state": {
             "title": "Scan State",
@@ -8138,7 +8164,7 @@
     },
     "/api/v1/emails": {
       "get": {
-        "description": "List tenant-scoped inbox messages with bounded cursor pagination.",
+        "description": "List tenant-scoped inbox messages with triage fields, filters and cursor pagination.",
         "operationId": "list_inbox_emails_api_v1_emails_get",
         "parameters": [
           {
@@ -8167,6 +8193,56 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scan_state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "quarantined",
+                    "clean",
+                    "partial_blocked"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scan State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "classification",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "rfq",
+                    "booking_request",
+                    "documents_received",
+                    "tracking_inquiry",
+                    "schedule_change",
+                    "complaint",
+                    "shipment_update",
+                    "invoice",
+                    "other",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Classification"
             }
           },
           {

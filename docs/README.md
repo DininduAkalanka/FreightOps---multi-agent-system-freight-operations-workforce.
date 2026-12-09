@@ -13,6 +13,6 @@ This directory provides the technical architecture, multi-agent orchestration de
 
 ## Related Machine-Readable Specifications
 
-- **API Contract:** [`specs/openapi.generated.json`](../specs/openapi.generated.json) (OpenAPI 3.1, 59 verified endpoints)
+- **API Contract:** [`specs/openapi.generated.json`](../specs/openapi.generated.json) (OpenAPI 3.1, 78 verified paths)
 - **Software Bill of Materials:** [`specs/sbom.cdx.json`](../specs/sbom.cdx.json) (CycloneDX 1.5, 35 components)
 - **Security Policy:** [`SECURITY.md`](../SECURITY.md)

@@ -100,6 +100,19 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await inspectBtn.click();
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
 
+    // Inbox triage (UX): received time, type and review columns plus allowlisted server-side filters.
+    await expect(page.getByRole("columnheader", { name: "Received (UTC)" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Needs Review" })).toBeVisible();
+    const filteredInbox = page.waitForResponse((res) =>
+      res.url().includes("/api/v1/emails?scan_state=clean"),
+    );
+    await page.locator("#inbox-scan-filter").selectOption("clean");
+    expect((await filteredInbox).status()).toBe(200);
+    const unfilteredInbox = page.waitForResponse((res) => res.url().endsWith("/api/v1/emails"));
+    await page.locator("#inbox-scan-filter").selectOption("");
+    expect((await unfilteredInbox).status()).toBe(200);
+    await expect(inspectBtn).toBeVisible();
+
     // Switch to Inquiries, review inquiry, auto-populated fields check (DEF-FE-02), correct & confirm.
     const nav = page.getByRole("navigation");
     const main = page.getByRole("main");

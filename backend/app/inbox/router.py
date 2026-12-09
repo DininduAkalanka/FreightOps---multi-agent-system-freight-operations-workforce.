@@ -24,12 +24,18 @@ from app.documents.storage import ObjectStoragePort
 from app.inbox.models import Email
 from app.inbox.schemas import (
     EmailAttachmentSummaryOut,
+    EmailClassificationFilter,
     EmailDetailOut,
+    EmailScanStateFilter,
     EmailSummaryOut,
     SignedEmailWebhookIn,
     WebhookAckOut,
 )
-from app.inbox.service import ingest_signed_webhook_email, verify_webhook_signature
+from app.inbox.service import (
+    ingest_signed_webhook_email,
+    summarize_inbox_emails,
+    verify_webhook_signature,
+)
 
 router = APIRouter(tags=["inbox"])
 
@@ -102,16 +108,22 @@ async def receive_email_webhook(
 def list_inbox_emails(
     cursor: str | None = Query(default=None),
     limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
+    scan_state: EmailScanStateFilter | None = Query(default=None),
+    classification: EmailClassificationFilter | None = Query(default=None),
     ctx: TenantContext = Depends(
         require_roles("coordinator", "pricing_officer", "reviewer", "manager")
     ),
     settings: Settings = Depends(get_settings_dep),
     db: Session = Depends(get_db),
 ) -> CursorPage[EmailSummaryOut]:
-    """List tenant-scoped inbox messages with bounded cursor pagination."""
+    """List tenant-scoped inbox messages with triage fields, filters and cursor pagination."""
     secret = settings.secret_key.get_secret_value()
     route = "/api/v1/emails"
     stmt = select(Email).where(Email.tenant_id == ctx.tenant_id)
+    if scan_state is not None:
+        stmt = stmt.where(Email.scan_state == scan_state)
+    if classification is not None:
+        stmt = stmt.where(Email.classification == classification)
     if cursor is not None:
         c_time, c_id = decode_cursor(
             cursor,
@@ -140,7 +152,7 @@ def list_inbox_emails(
             item_id=last.id,
         )
     return CursorPage(
-        items=[EmailSummaryOut.model_validate(r) for r in page_rows],
+        items=summarize_inbox_emails(db, tenant_id=ctx.tenant_id, emails=list(page_rows)),
         next_cursor=next_cursor,
         has_more=has_more,
     )

@@ -1,6 +1,6 @@
 # REST API Contract & Deterministic Pricing Specification
 
-**Machine-Readable Contract:** [`specs/openapi.generated.json`](../specs/openapi.generated.json) (**59 verified paths**, diff-checked on every test run via `test_tc34_openapi_contract_matches_generated_snapshot`).
+**Machine-Readable Contract:** [`specs/openapi.generated.json`](../specs/openapi.generated.json) (**78 verified paths**, diff-checked on every test run via `test_tc34_openapi_contract_matches_generated_snapshot`).
 
 ---
 
@@ -10,6 +10,7 @@
 - **RFC 9457 Problem Details (`core/errors.py`):** Structured `application/problem+json` error payloads include `type`, `title`, `status`, `code`, `detail`, `trace_id`, and safe `errors[]` without leaking internal paths, secrets, or cross-tenant existence.
 - **Client Error Rendering (`apps/web/src/lib/api-problem.ts`):** The workspace parses every failed response into a typed `ApiProblemError` (`status`, `code`, `detail`, `trace_id`, `Retry-After`) and maps it to UX states (permission denied, conflict, validation, rate-limited, AI quota paused, unavailable). Only JSON problem bodies are read; raw HTML/text is never shown, and details are length-bounded and control-character free.
 - **Offline & Unsaved-Change States (`apps/web/src/lib/use-browser-state.ts`):** Requests that fail before any HTTP response (offline, DNS, reset) surface as a typed `network` problem naming the action, and tell the user to reload and confirm state before retrying (a lost response does not prove a write failed). Caller aborts are not reported as outages. A live status banner announces loss of connectivity. Editable drafts (inquiry corrections, unimported rate sheets) register with an unsaved-changes guard: tab, tenant and persona switches ask for confirmation, and page unload triggers the browser's leave-page prompt.
+- **Inbox Triage (`GET /api/v1/emails`):** Each row carries `linked_inquiry_id` (latest inquiry extracted from the message, looked up within the caller's tenant) and `review_reasons`, a list of fixed codes (`scan_pending`, `attachment_blocked`, `unclassified`, `unknown_type`, `inquiry_review_required`) derived from stored state only, so no message or model text is echoed. Optional `scan_state` and `classification` query filters are allowlisted; any other value returns RFC 9457 `422`.
 - **Idempotency (`core/idempotency.py`):** `POST` mutations accept `Idempotency-Key` bound to `(tenant_id, actor, route, SHA-256 request_hash)`, returning cached identical responses on replay or `409 Conflict` when reused with a different payload.
 - **Optimistic Concurrency:** Mutable workflows (`inquiries`, `quotes`, `shipments`) require `If-Match` / `expected_version` (`409` on stale concurrent update).
 - **Opaque Signed Cursor Pagination (`core/pagination.py`):** Bounds page sizes and binds pagination cursors with HMAC-SHA256 signatures pinned to active filter parameters.

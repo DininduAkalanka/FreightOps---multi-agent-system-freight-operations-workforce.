@@ -4,8 +4,36 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+EmailScanStateFilter = Literal["quarantined", "clean", "partial_blocked"]
+"""Message-level scan states an inbox list may be filtered by."""
+
+EmailClassificationFilter = Literal[
+    "pending",
+    "rfq",
+    "booking_request",
+    "documents_received",
+    "tracking_inquiry",
+    "schedule_change",
+    "complaint",
+    "shipment_update",
+    "invoice",
+    "other",
+    "unknown",
+]
+"""`pending` plus every `EmailClassification` value (drift is guarded by a unit test)."""
+
+EmailReviewReason = Literal[
+    "scan_pending",
+    "attachment_blocked",
+    "unclassified",
+    "unknown_type",
+    "inquiry_review_required",
+]
+"""Stable, machine-readable reasons a message still needs human attention."""
 
 
 class WebhookAttachmentIn(BaseModel):
@@ -54,6 +82,8 @@ class EmailSummaryOut(BaseModel):
     scan_state: str
     received_at: datetime
     created_at: datetime
+    linked_inquiry_id: uuid.UUID | None = None
+    review_reasons: list[EmailReviewReason] = Field(default_factory=list)
 
 
 class EmailAttachmentSummaryOut(BaseModel):
