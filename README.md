@@ -136,7 +136,7 @@ flowchart LR
    - Inbound HTML scrubbing removes `<script>`, inline JS, tracking pixels, and SSRF link-local hosts (`169.254.169.254`); rate CSV imports block spreadsheet formulas (`=`, `+`, `-`, `@`).
    - Document extraction keeps `gross_weight` vs. `net_weight` strictly distinct and holds ambiguous shipment links as `review_required`.
 2. **Human-in-the-Loop (HITL) AI Controls:**
-   - **Split-Source Extraction Review:** Every AI-extracted value maps to exact character offsets inside sanitized text; uncorroborated values stay `null`, and human corrections create immutable `inquiry_revisions` with actor rationale.
+   - **Split-Source Extraction Review:** Every AI-extracted value maps to exact character offsets inside sanitized text; uncorroborated values stay `null`, and human corrections create immutable `inquiry_revisions` with actor rationale. The review screen labels every revision as AI-proposed, human-corrected or manual entry and lists the full history with creator, correction reason and human confirmer.
    - **Segregation of Duties & Cryptographic Approval Locks:** Tariff publishing and customer quote approval both forbid creator self-approval (`403`), enforce MFA + active membership, pin exact SHA-256 `payload_hash` + `expires_at`, and block unapproved/expired exports (`422`) and live outbound sends (`403 FEATURE_DISABLED_IN_P0`).
 3. **Continuous AI Governance & Safety Controls:**
    - **Model & Prompt Lineage:** `extraction_runs` logs prompt ID (`P-INQ-001`), model version, validation status, and `trace_id` correlation without raw prompt-attack leakage.

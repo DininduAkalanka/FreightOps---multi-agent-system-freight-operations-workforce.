@@ -115,6 +115,14 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(page.getByText(/Saved immutable revision/i)).toBeVisible();
     await page.getByRole("button", { name: /Confirm Revision/i }).click();
     await expect(page.getByText(/Confirmed revision.*status: confirmed/i)).toBeVisible();
+    // FR-08 provenance: the newest immutable revision shows human origin, reason and confirmer.
+    const newestRevision = page.getByTestId("inquiry-revision").first();
+    await expect(newestRevision).toContainText("Human-corrected · current");
+    await expect(newestRevision).toContainText(`Correction reason: E2E verified 350 kg (${suffix})`);
+    await expect(newestRevision).toContainText(
+      /Human confirmation: \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC by user [0-9a-f]{8}\./,
+    );
+    await expect(main).toContainText("Current values: Human-corrected (revision");
     await assertZeroSeriousA11yViolations(page, "Coordinator Inquiry Review");
 
     // Coordinator RBAC negative check on Quotations & Rates CSV import -> must be 403 blocked.
