@@ -263,7 +263,7 @@ erDiagram
 │   ├── quality-and-testing.md      # CI gates, Playwright E2E, SAST & live-stack defect root causes
 │   └── release-process.md          # Build-once/promote-by-digest release & supply-chain process
 ├── specs/
-│   ├── openapi.generated.json      # Canonical OpenAPI 3.1 schema snapshot (78 paths)
+│   ├── openapi.generated.json      # Canonical OpenAPI 3.1 schema snapshot (79 paths)
 │   └── sbom.cdx.json               # Deterministic CycloneDX 1.5 SBOM (35 components)
 ├── apps/web/                       # Next.js 15 TypeScript UI + Playwright E2E & WCAG test suites
 ├── backend/
@@ -386,4 +386,4 @@ Every pull request to `main` and every push to `main` executes five automated CI
 | **API & Pricing Spec** | [docs/api-and-pricing-spec.md](docs/api-and-pricing-spec.md) | RFC 9457 errors, idempotency, `Decimal` `ROUND_HALF_UP` pricing & dual-control approvals |
 | **Quality & E2E Evidence** | [docs/quality-and-testing.md](docs/quality-and-testing.md) | Verification matrix, Playwright/`axe-core` role journeys & live-stack defect root causes |
 | **Release & Supply Chain** | [docs/release-process.md](docs/release-process.md) | Build-once GHCR images, SBOM + Sigstore provenance, digest promotion & rollback (no deployment) |
-| **Contracts & Policy** | [specs/openapi.generated.json](specs/openapi.generated.json) · [specs/sbom.cdx.json](specs/sbom.cdx.json) · [SECURITY.md](SECURITY.md) | OpenAPI 3.1 schema (78 paths), CycloneDX 1.5 SBOM (36 components) & disclosure policy |
+| **Contracts & Policy** | [specs/openapi.generated.json](specs/openapi.generated.json) · [specs/sbom.cdx.json](specs/sbom.cdx.json) · [SECURITY.md](SECURITY.md) | OpenAPI 3.1 schema (79 paths), CycloneDX 1.5 SBOM (36 components) & disclosure policy |

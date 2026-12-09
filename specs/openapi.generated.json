@@ -6171,6 +6171,109 @@
         "title": "ShipmentCreateIn",
         "type": "object"
       },
+      "ShipmentHistoryOut": {
+        "additionalProperties": false,
+        "description": "Manual milestone history for one shipment, oldest first.",
+        "properties": {
+          "milestones": {
+            "items": {
+              "$ref": "#/components/schemas/ShipmentMilestoneOut"
+            },
+            "title": "Milestones",
+            "type": "array"
+          },
+          "shipment_id": {
+            "format": "uuid",
+            "title": "Shipment Id",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shipment_id",
+          "milestones",
+          "truncated"
+        ],
+        "title": "ShipmentHistoryOut",
+        "type": "object"
+      },
+      "ShipmentMilestoneOut": {
+        "additionalProperties": false,
+        "description": "One manual milestone, projected from the append-only audit trail (allowlisted fields).",
+        "properties": {
+          "actor_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor User Id"
+          },
+          "event": {
+            "enum": [
+              "created",
+              "updated"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "from_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Status"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "to_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Status"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "event",
+          "from_status",
+          "to_status",
+          "version",
+          "actor_user_id",
+          "recorded_at"
+        ],
+        "title": "ShipmentMilestoneOut",
+        "type": "object"
+      },
       "ShipmentOut": {
         "description": "Serialized shipment detail.",
         "properties": {
@@ -13374,6 +13477,82 @@
           }
         },
         "summary": "Update Shipment Endpoint",
+        "tags": [
+          "shipments"
+        ]
+      }
+    },
+    "/api/v1/shipments/{shipment_id}/history": {
+      "get": {
+        "description": "Return manual milestone history (oldest first) from the tenant's append-only audit trail.",
+        "operationId": "get_shipment_history_endpoint_api_v1_shipments__shipment_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shipment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Shipment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShipmentHistoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Shipment History Endpoint",
         "tags": [
           "shipments"
         ]

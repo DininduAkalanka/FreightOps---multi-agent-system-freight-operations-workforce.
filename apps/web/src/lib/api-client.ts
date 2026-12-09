@@ -967,6 +967,73 @@ export async function fetchShipments(
   return (await response.json()) as CursorPage<ShipmentOut>;
 }
 
+export interface ShipmentMilestoneOut {
+  event: "created" | "updated";
+  from_status: string | null;
+  to_status: string | null;
+  version: number | null;
+  actor_user_id: string | null;
+  recorded_at: string;
+}
+
+export interface ShipmentHistoryOut {
+  shipment_id: string;
+  milestones: ShipmentMilestoneOut[];
+  truncated: boolean;
+}
+
+export interface LinkedDocumentOut {
+  id: string;
+  shipment_id: string | null;
+  filename: string;
+  doc_type: string;
+  revision: number;
+  parse_status: string;
+  scan_state: string;
+}
+
+export async function fetchShipmentHistory(
+  token: string,
+  tenantId: string,
+  shipmentId: string,
+): Promise<ShipmentHistoryOut> {
+  const url = `${getApiBaseUrl()}/api/v1/shipments/${encodeURIComponent(shipmentId)}/history`;
+  const response = await apiFetch("Shipment history", url, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Shipment history", response);
+  }
+  return (await response.json()) as ShipmentHistoryOut;
+}
+
+export async function fetchLinkedDocument(
+  token: string,
+  tenantId: string,
+  documentId: string,
+): Promise<LinkedDocumentOut> {
+  const url = `${getApiBaseUrl()}/api/v1/documents/${encodeURIComponent(documentId)}`;
+  const response = await apiFetch("Linked document lookup", url, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Linked document lookup", response);
+  }
+  return (await response.json()) as LinkedDocumentOut;
+}
+
 export async function createShipment(
   token: string,
   tenantId: string,
