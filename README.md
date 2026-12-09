@@ -245,6 +245,7 @@ erDiagram
 .
 ├── .github/workflows/ci.yml        # 5-gate CI: hygiene, backend, PG16 RLS, frontend & containers
 ├── .github/workflows/codeql.yml    # CodeQL SAST (Python, TypeScript, GitHub Actions)
+├── .github/workflows/release.yml   # Build-once GHCR images, SBOM/provenance attestation, digest promotion
 ├── .github/CODEOWNERS              # Ownership of security-, pricing- and delivery-critical paths
 ├── .devcontainer/                  # Python 3.12 + Node 22 dev container matching CI
 ├── .githooks/pre-commit            # Local commit guard (blocks protected paths & personal emails)
@@ -258,7 +259,8 @@ erDiagram
 │   ├── database-and-rls.md         # Multi-tenant PostgreSQL 16 FORCE RLS & tombstone design
 │   ├── ai-safety-and-evals.md      # Prompt-injection defenses, span verification & eval harness
 │   ├── api-and-pricing-spec.md     # RFC 9457 REST conventions & Decimal golden fixture
-│   └── quality-and-testing.md      # CI gates, Playwright E2E, SAST & live-stack defect root causes
+│   ├── quality-and-testing.md      # CI gates, Playwright E2E, SAST & live-stack defect root causes
+│   └── release-process.md          # Build-once/promote-by-digest release & supply-chain process
 ├── specs/
 │   ├── openapi.generated.json      # Canonical OpenAPI 3.1 schema snapshot (59 paths)
 │   └── sbom.cdx.json               # Deterministic CycloneDX 1.5 SBOM (35 components)
@@ -382,4 +384,5 @@ Every pull request to `main` and every push to `main` executes five automated CI
 | **AI Trust & Governance** | [docs/ai-safety-and-evals.md](docs/ai-safety-and-evals.md) | Document AI quarantine security, HITL decision locks, zero raw tools, kill-switch & CI eval thresholds |
 | **API & Pricing Spec** | [docs/api-and-pricing-spec.md](docs/api-and-pricing-spec.md) | RFC 9457 errors, idempotency, `Decimal` `ROUND_HALF_UP` pricing & dual-control approvals |
 | **Quality & E2E Evidence** | [docs/quality-and-testing.md](docs/quality-and-testing.md) | Verification matrix, Playwright/`axe-core` role journeys & live-stack defect root causes |
+| **Release & Supply Chain** | [docs/release-process.md](docs/release-process.md) | Build-once GHCR images, SBOM + Sigstore provenance, digest promotion & rollback (no deployment) |
 | **Contracts & Policy** | [specs/openapi.generated.json](specs/openapi.generated.json) · [specs/sbom.cdx.json](specs/sbom.cdx.json) · [SECURITY.md](SECURITY.md) | OpenAPI 3.1 schema (59 paths), CycloneDX 1.5 SBOM (36 components) & disclosure policy |

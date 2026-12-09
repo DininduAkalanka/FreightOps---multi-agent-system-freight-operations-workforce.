@@ -1,0 +1,218 @@
+name: Release
+
+# Build once, promote by digest:
+#   1. publish: after CI succeeds on a push to main, build api/worker/web exactly once,
+#      push them to GHCR as immutable `sha-<commit>` tags with SBOM + provenance,
+#      sign a GitHub build-provenance attestation and Trivy-scan the pushed digest.
+#   2. promote: when a `vX.Y.Z` tag is pushed for a commit on main, verify versions,
+#      attestations and vulnerabilities, then add the version tag to the SAME digests
+#      (no rebuild) and create a GitHub pre-release recording commit and digests.
+# Nothing here deploys anywhere; staging/production remain human-gated (G2-G4).
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.event.workflow_run.head_sha || github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  publish:
+    name: Publish ${{ matrix.image }} image
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: api
+            dockerfile: backend/Dockerfile
+          - image: worker
+            dockerfile: workers/Dockerfile
+          - image: web
+            dockerfile: apps/web/Dockerfile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Compute immutable image reference
+        id: ref
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "name=${REGISTRY}/${owner}/freightops-${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push (SBOM + max provenance)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: ${{ steps.ref.outputs.name }}:${{ steps.ref.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
+            org.opencontainers.image.title=freightops-${{ matrix.image }}
+            org.opencontainers.image.description=FreightOps AI ${{ matrix.image }} (synthetic baseline; not production-approved)
+
+      - name: Attest build provenance (Sigstore, keyless)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.ref.outputs.name }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Scan pushed digest with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ steps.ref.outputs.name }}@${{ steps.build.outputs.digest }}
+          vuln-type: library
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Record digest in job summary
+        env:
+          NAME: ${{ steps.ref.outputs.name }}
+          TAG: ${{ steps.ref.outputs.tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "### ${NAME}"
+            echo ""
+            echo "| Tag | Digest |"
+            echo "|---|---|"
+            echo "| \`${TAG}\` | \`${DIGEST}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    name: Promote release by digest
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      attestations: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Gate - tag format, commit on main and version consistency
+        id: gate
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${TAG}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::Tag '${TAG}' is not strict semver vX.Y.Z."; exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "::error::Tagged commit ${GITHUB_SHA} is not on main."; exit 1
+          fi
+          py=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/pyproject.toml)
+          web=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' apps/web/package.json | head -1)
+          app=$(sed -n 's/^    app_version: str = "\(.*\)"$/\1/p' backend/app/core/config.py)
+          echo "tag=${version} pyproject=${py} package.json=${web} app_version=${app}"
+          if [[ "${py}" != "${version}" || "${web}" != "${version}" || "${app}" != "${version}" ]]; then
+            echo "::error::Version mismatch between tag and source manifests."; exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify attestations and add version tags to existing digests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          : > digests.md
+          for image in api worker web; do
+            name="${REGISTRY}/${owner}/freightops-${image}"
+            src="${name}:sha-${GITHUB_SHA}"
+            if ! digest=$(docker buildx imagetools inspect "${src}" --format '{{json .Manifest.Digest}}' | tr -d '"'); then
+              echo "::error::${src} not found. Wait for the Release 'publish' run for this commit to succeed, then re-run this job."
+              exit 1
+            fi
+            gh attestation verify "oci://${name}@${digest}" --repo "${GITHUB_REPOSITORY}"
+            docker buildx imagetools create --tag "${name}:${TAG}" "${name}@${digest}"
+            promoted=$(docker buildx imagetools inspect "${name}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+            if [[ "${promoted}" != "${digest}" ]]; then
+              echo "::error::Promotion changed digest for ${name} (${digest} -> ${promoted})."; exit 1
+            fi
+            echo "| \`freightops-${image}\` | \`${name}@${digest}\` |" >> digests.md
+          done
+
+      - name: Create GitHub pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## FreightOps AI ${TAG} (synthetic baseline)"
+            echo ""
+            echo "> Not a production release. Mock adapters are the default, P1/P2 capabilities are"
+            echo "> disabled by default, and release gates G1-G4 still require recorded human sign-off."
+            echo ""
+            echo "- **Commit:** \`${GITHUB_SHA}\`"
+            echo "- **Images** (immutable; deploy by digest, verify with \`gh attestation verify oci://<image> --repo ${GITHUB_REPOSITORY}\`):"
+            echo ""
+            echo "| Image | Reference |"
+            echo "|---|---|"
+            cat digests.md
+            echo ""
+          } > notes.md
+          gh release create "${TAG}" --verify-tag --prerelease \
+            --title "${TAG} - synthetic baseline (not production)" \
+            --notes-file notes.md --generate-notes
