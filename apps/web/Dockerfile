@@ -1,4 +1,4 @@
-FROM node:22-slim AS builder_base
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS builder_base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN corepack enable && corepack prepare pnpm@12.21.0 --activate
@@ -13,7 +13,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY apps/web ./
 RUN pnpm run build
 
-FROM node:22-slim AS runner
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runner
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production

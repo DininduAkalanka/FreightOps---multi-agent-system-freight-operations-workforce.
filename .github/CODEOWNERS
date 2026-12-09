@@ -1,0 +1,25 @@
+# Code owners for FreightOps AI.
+# Security-, pricing-, data- and delivery-critical paths are listed explicitly so that
+# ownership stays clear as reviewers are added (engineering handbook: independent review).
+
+*                                   @DininduAkalanka
+
+# CI/CD, supply chain and repository policy
+/.github/                           @DininduAkalanka
+/.githooks/                         @DininduAkalanka
+/infrastructure/                    @DininduAkalanka
+/compose.yaml                       @DininduAkalanka
+/**/Dockerfile                      @DininduAkalanka
+
+# Tenant isolation, auth, approvals and privacy
+/backend/migrations/                @DininduAkalanka
+/backend/app/core/                  @DininduAkalanka
+/backend/app/auth/                  @DininduAkalanka
+/backend/app/approvals/             @DininduAkalanka
+/backend/app/privacy/               @DininduAkalanka
+
+# Deterministic pricing and AI policy
+/backend/app/rates/                 @DininduAkalanka
+/backend/app/quotations/            @DininduAkalanka
+/backend/app/inquiries/             @DininduAkalanka
+/ai-evaluations/                    @DininduAkalanka

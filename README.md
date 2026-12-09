@@ -244,6 +244,9 @@ erDiagram
 ```text
 .
 ├── .github/workflows/ci.yml        # 5-gate CI: hygiene, backend, PG16 RLS, frontend & containers
+├── .github/workflows/codeql.yml    # CodeQL SAST (Python, TypeScript, GitHub Actions)
+├── .github/CODEOWNERS              # Ownership of security-, pricing- and delivery-critical paths
+├── .devcontainer/                  # Python 3.12 + Node 22 dev container matching CI
 ├── .githooks/pre-commit            # Local commit guard (blocks protected paths & personal emails)
 ├── .env.example                    # Synthetic environment template (never commit .env)
 ├── compose.yaml                    # Multi-container stack (PG16, Redis, MinIO, API, Worker, Web)
@@ -359,9 +362,9 @@ pnpm run test:e2e
 
 ## Verification & CI Gates
 
-Every pull request and push executes five automated CI gates in [.github/workflows/ci.yml](.github/workflows/ci.yml):
+Every pull request to `main` and every push to `main` executes five automated CI gates in [.github/workflows/ci.yml](.github/workflows/ci.yml), plus CodeQL static analysis in [.github/workflows/codeql.yml](.github/workflows/codeql.yml). All third-party GitHub Actions are pinned to full commit SHAs, and base/service container images are pinned by `sha256` digest:
 1. **Repository Hygiene & Secret Guard** — blocks `.env`, secret patterns, protected internal directories/files, and exposed personal emails in commit metadata.
-2. **Backend Lint, Typecheck, Security & Tests** — Ruff, strict Mypy, Bandit SAST, `pip-audit`, Pytest suite (`90%` coverage baseline, `89` unit/API + PG16 RLS/DR CI), OpenAPI contract diff (`specs/openapi.generated.json`), AI extraction/prompt-injection & `TC-29` latency/budget gates, DR restore/tombstone drills (`TC-30`), and `25`-VU concurrency benchmark (`TC-28`).
+2. **Backend Lint, Typecheck, Security & Tests** — Ruff, strict Mypy, Bandit SAST, `pip-audit`, Pytest suite (`90%` statement-coverage floor enforced via `[tool.coverage.report] fail_under`), OpenAPI contract diff (`specs/openapi.generated.json`), AI extraction/prompt-injection & `TC-29` latency/budget gates, DR restore/tombstone drills (`TC-30`), and `25`-VU concurrency benchmark (`TC-28`).
 3. **PostgreSQL 16 Non-Owner RLS & Live DR Drill** — verifies cross-tenant isolation, append-only audit grants, webhook alias policies under non-owner role `freightops_app`, and live `pg_dump` / isolated `pg_restore` tombstone reconciliation (`pg16_dr_restore_drill.py`).
 4. **Frontend Lint, Typecheck, Build & Live E2E** — TypeScript, ESLint, Next.js standalone production build, DOM/CSP checks, plus automated multi-container Playwright + `@axe-core/playwright` cross-role E2E (`compose-e2e-playwright`).
 5. **Container Build, Trivy CVE Scan, Terraform & SBOM Supply Chain** — Compose configuration validation, `terraform fmt -check` & `terraform validate` on the non-applied AWS baseline ([infrastructure/terraform/](infrastructure/terraform/README.md)), CycloneDX 1.5 SBOM verification (`specs/sbom.cdx.json`), multi-stage Docker builds (`api`, `worker`, `web`), Trivy (`CRITICAL,HIGH`, `ignore-unfixed: true`) vulnerability gates, and SLO alert rules ([infrastructure/observability/alerts.yml](infrastructure/observability/alerts.yml)).
