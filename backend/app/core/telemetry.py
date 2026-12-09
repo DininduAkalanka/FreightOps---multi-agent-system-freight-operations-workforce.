@@ -24,6 +24,7 @@ _HTTP_BUCKETS: tuple[float, ...] = (
     5.0,
 )
 _MODEL_GATEWAY_BUCKETS: tuple[float, ...] = (0.05, 0.25, 1.0, 2.5, 5.0, 15.0, 30.0, 60.0)
+_RATE_LIMIT_SCOPES: tuple[str, ...] = ("default", "strict")
 
 
 def _escape_label(value: str) -> str:
@@ -58,6 +59,7 @@ class TelemetryRegistry:
         self._gw_hist_count: dict[str, int] = defaultdict(int)
 
         self._quarantine_blocked: dict[str, int] = defaultdict(int)
+        self._rate_limited: dict[str, int] = defaultdict(int)
         self._jobs_dlq_total: int = 0
         self._tenant_quota: dict[str, tuple[int, int]] = {}
 
@@ -72,6 +74,7 @@ class TelemetryRegistry:
             self._gw_hist_sum.clear()
             self._gw_hist_count.clear()
             self._quarantine_blocked.clear()
+            self._rate_limited.clear()
             self._jobs_dlq_total = 0
             self._tenant_quota.clear()
 
@@ -122,6 +125,12 @@ class TelemetryRegistry:
         with self._lock:
             self._quarantine_blocked[bounded_reason] += 1
 
+    def record_rate_limited(self, *, scope: str) -> None:
+        """Increment SEC-12 rejected-request counter (bounded to known scopes)."""
+        bounded_scope = scope if scope in _RATE_LIMIT_SCOPES else "default"
+        with self._lock:
+            self._rate_limited[bounded_scope] += 1
+
     def adjust_jobs_dlq(self, delta: int) -> None:
         """Adjust in-process dead-lettered job gauge cleanly on failure/replay."""
         with self._lock:
@@ -148,6 +157,7 @@ class TelemetryRegistry:
             gw_count = dict(self._gw_hist_count)
 
             quarantine_blocked = dict(self._quarantine_blocked)
+            rate_limited = dict(self._rate_limited)
             dlq_total = self._jobs_dlq_total
             tenant_quota = dict(self._tenant_quota)
 
@@ -214,6 +224,16 @@ class TelemetryRegistry:
         for reason, count in sorted(quarantine_blocked.items()):
             lbl = _format_labels({"reason": reason})
             lines.append(f"freightops_quarantine_blocked_total{lbl} {count}")
+
+        lines.extend(
+            [
+                "# HELP freightops_http_rate_limited_total Requests rejected by SEC-12 limits.",
+                "# TYPE freightops_http_rate_limited_total counter",
+            ]
+        )
+        for scope in _RATE_LIMIT_SCOPES:
+            lbl = _format_labels({"scope": scope})
+            lines.append(f"freightops_http_rate_limited_total{lbl} {rate_limited.get(scope, 0)}")
 
         lines.extend(
             [

@@ -11,6 +11,10 @@
 - **Idempotency (`core/idempotency.py`):** `POST` mutations accept `Idempotency-Key` bound to `(tenant_id, actor, route, SHA-256 request_hash)`, returning cached identical responses on replay or `409 Conflict` when reused with a different payload.
 - **Optimistic Concurrency:** Mutable workflows (`inquiries`, `quotes`, `shipments`) require `If-Match` / `expected_version` (`409` on stale concurrent update).
 - **Opaque Signed Cursor Pagination (`core/pagination.py`):** Bounds page sizes and binds pagination cursors with HMAC-SHA256 signatures pinned to active filter parameters.
+- **Request Rate Limiting (`core/rate_limit.py`, `SEC-12`):** Token-bucket limits per caller return `429 RATE_LIMITED` (`application/problem+json`) with a `Retry-After` header (exposed to the browser via CORS).
+  - **Caller identity:** SHA-256 digest of the bearer token (raw tokens are never stored or logged); anonymous requests fall back to client IP. `X-Forwarded-For` is honoured only for `RATE_LIMIT_TRUSTED_PROXY_HOPS` trusted proxies, so clients cannot spoof their identity.
+  - **Scopes:** `default` (`RATE_LIMIT_DEFAULT_PER_MINUTE`, 600) for general traffic; `strict` (`RATE_LIMIT_STRICT_PER_MINUTE`, 30) for `POST` credential issuance (`/auth/*`) and privacy mutations (`/exports`, `/deletion-requests`, `/privacy/*`). Health, readiness, metrics and CORS preflight are exempt.
+  - **Operations:** rejections increment `freightops_http_rate_limited_total{scope}` and feed the `FreightOpsRateLimitSurge` alert; staging/production refuse to start with `RATE_LIMIT_ENABLED=false`. Limits are enforced per API process, so multi-replica deployments pair them with edge limits (load balancer / WAF).
 
 ---
 

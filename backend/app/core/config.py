@@ -91,6 +91,13 @@ class Settings(BaseSettings):
     # Synthetic data guard (must remain False outside local/test)
     allow_synthetic_seed: bool = False
 
+    # SEC-12 API request rate limiting (per API process; mandatory in staging/production)
+    rate_limit_enabled: bool = True
+    rate_limit_default_per_minute: int = Field(default=600, ge=10, le=100_000)
+    rate_limit_strict_per_minute: int = Field(default=30, ge=1, le=10_000)
+    rate_limit_trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    rate_limit_max_tracked_clients: int = Field(default=50_000, ge=1_000, le=1_000_000)
+
     # P1 Approved Capability Flags (feature-flagged, disabled by default)
     enable_knowledge_rag: bool = False
     enable_outbound_send: bool = False
@@ -115,6 +122,8 @@ class Settings(BaseSettings):
                 raise ValueError("oidc_mode='mock' is forbidden in staging or production")
             if self.allow_synthetic_seed:
                 raise ValueError("allow_synthetic_seed cannot be True in staging or production")
+            if not self.rate_limit_enabled:
+                raise ValueError("rate_limit_enabled cannot be False in staging or production")
             if self.model_gateway_mode == "mock":
                 raise ValueError("model_gateway_mode='mock' is forbidden in staging or production")
             if self.model_gateway_mode == "http":

@@ -90,6 +90,7 @@ def test_prometheus_endpoint_emits_all_alerts_yml_series_and_bounds_cardinality(
         "freightops_jobs_dlq_total",
         "freightops_db_pool_checked_out",
         "freightops_db_pool_size",
+        "freightops_http_rate_limited_total",
     ):
         assert metric_name in alerts_text
         assert metric_name in body
