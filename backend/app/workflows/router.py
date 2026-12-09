@@ -4,17 +4,38 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import TenantContext, get_db, require_roles
 from app.core.errors import AppProblemError
 from app.workflows.models import Job
-from app.workflows.schemas import JobOut
-from app.workflows.service import retry_dead_letter_job
+from app.workflows.schemas import JobEnqueueIn, JobOut
+from app.workflows.service import enqueue_workflow_job, retry_dead_letter_job
 
 router = APIRouter(tags=["workflows"])
+
+
+@router.post("/jobs", response_model=JobOut, status_code=status.HTTP_202_ACCEPTED)
+def enqueue_job_endpoint(
+    payload: JobEnqueueIn,
+    request: Request,
+    ctx: TenantContext = Depends(require_roles("coordinator", "manager", "tenant_admin")),
+    db: Session = Depends(get_db),
+) -> JobOut:
+    """Enqueue an asynchronous P0/P1 workflow job into the tenant outbox (FR-22)."""
+    job = enqueue_workflow_job(
+        db,
+        ctx=ctx,
+        workflow_type=payload.workflow_type,
+        subject_id=payload.subject_id,
+        max_attempts=payload.max_attempts,
+        correlation_id=getattr(request.state, "trace_id", None),
+    )
+    db.commit()
+    db.refresh(job)
+    return JobOut.model_validate(job)
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut)

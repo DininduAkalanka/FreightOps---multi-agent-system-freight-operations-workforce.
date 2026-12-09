@@ -115,17 +115,29 @@ def sync_shipment_tracking(
     db: Session,
     *,
     settings: Settings,
-    ctx: TenantContext,
     shipment_id: uuid.UUID,
+    ctx: TenantContext | None = None,
+    tenant_id: uuid.UUID | None = None,
+    actor_user_id: uuid.UUID | None = None,
     adapter: CarrierTrackingPort | None = None,
     now_override: datetime | None = None,
     correlation_id: str | None = None,
+    commit: bool = True,
 ) -> ShipmentTrackingTimelineOut:
     """Ingest normalized tracking milestones idempotently without ever guessing ETA."""
     _assert_tracking_enabled(settings)
+    effective_tenant_id = ctx.tenant_id if ctx is not None else tenant_id
+    if effective_tenant_id is None:
+        raise ValueError("sync_shipment_tracking requires ctx or tenant_id")
+    effective_actor_id = ctx.user.id if ctx is not None else actor_user_id
+    actor_kind = "user" if effective_actor_id is not None else "system"
+    actor_id_str = (
+        str(effective_actor_id) if effective_actor_id is not None else "worker-p1-tracking"
+    )
+
     shipment = db.scalar(
         select(Shipment).where(
-            Shipment.tenant_id == ctx.tenant_id,
+            Shipment.tenant_id == effective_tenant_id,
             Shipment.id == shipment_id,
         )
     )
@@ -139,7 +151,7 @@ def sync_shipment_tracking(
 
     active_adapter = adapter or build_carrier_tracking_adapter(settings)
     result = active_adapter.fetch_events(
-        tenant_id=ctx.tenant_id,
+        tenant_id=effective_tenant_id,
         shipment_id=shipment.id,
         external_ref=shipment.external_ref,
         mode=shipment.mode,
@@ -148,7 +160,7 @@ def sync_shipment_tracking(
     if result.outcome == "TIMEOUT":
         record_audit_event(
             db,
-            tenant_id=ctx.tenant_id,
+            tenant_id=effective_tenant_id,
             actor_kind="system",
             actor_id="carrier_tracking",
             action="tracking.sync_timeout",
@@ -158,7 +170,10 @@ def sync_shipment_tracking(
             delta={"error": result.error_detail},
             correlation_id=correlation_id,
         )
-        db.commit()
+        if commit:
+            db.commit()
+        else:
+            db.flush()
         raise AppProblemError(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
             code="TRACKING_PROVIDER_TIMEOUT",
@@ -192,7 +207,7 @@ def sync_shipment_tracking(
 
         existing = db.scalar(
             select(TrackingEvent).where(
-                TrackingEvent.tenant_id == ctx.tenant_id,
+                TrackingEvent.tenant_id == effective_tenant_id,
                 TrackingEvent.shipment_id == shipment.id,
                 TrackingEvent.provider_name == ev.provider_name,
                 TrackingEvent.provider_event_id == ev.provider_event_id,
@@ -204,7 +219,7 @@ def sync_shipment_tracking(
 
         db.add(
             TrackingEvent(
-                tenant_id=ctx.tenant_id,
+                tenant_id=effective_tenant_id,
                 id=uuid.uuid4(),
                 shipment_id=shipment.id,
                 provider_name=ev.provider_name,
@@ -235,7 +250,7 @@ def sync_shipment_tracking(
     timeline = _build_timeline_view(
         db,
         settings=settings,
-        tenant_id=ctx.tenant_id,
+        tenant_id=effective_tenant_id,
         shipment=shipment,
         now=now,
         ingested_new_count=ingested,
@@ -247,9 +262,9 @@ def sync_shipment_tracking(
 
     record_audit_event(
         db,
-        tenant_id=ctx.tenant_id,
-        actor_kind="user",
-        actor_id=str(ctx.user.id),
+        tenant_id=effective_tenant_id,
+        actor_kind=actor_kind,
+        actor_id=actor_id_str,
         action="tracking.synced",
         resource_type="shipment",
         resource_id=str(shipment.id),
@@ -257,7 +272,10 @@ def sync_shipment_tracking(
         delta={"ingested": ingested, "deduplicated": deduplicated, "is_stale": timeline.is_stale},
         correlation_id=correlation_id,
     )
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return timeline
 
 

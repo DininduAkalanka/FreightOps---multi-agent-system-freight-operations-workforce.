@@ -359,17 +359,27 @@ def sync_native_mailbox(
     db: Session,
     *,
     settings: Settings,
-    ctx: TenantContext,
-    connection_id: uuid.UUID,
     object_storage: ObjectStoragePort,
+    connection_id: uuid.UUID,
+    ctx: TenantContext | None = None,
+    tenant_id: uuid.UUID | None = None,
+    actor_user_id: uuid.UUID | None = None,
     adapter: NativeMailPort | None = None,
     correlation_id: str | None = None,
+    commit: bool = True,
 ) -> NativeMailSyncOut:
     """Fetch read-only messages via active OAuth connection into deduplicated Email rows."""
     _assert_native_mail_enabled(settings)
+    effective_tenant_id = ctx.tenant_id if ctx is not None else tenant_id
+    if effective_tenant_id is None:
+        raise ValueError("sync_native_mailbox requires ctx or tenant_id")
+    effective_actor_id = ctx.user.id if ctx is not None else actor_user_id
+    actor_kind = "user" if effective_actor_id is not None else "system"
+    actor_id_str = str(effective_actor_id) if effective_actor_id is not None else "worker-p1-mail"
+
     conn = db.scalar(
         select(MailOAuthConnection).where(
-            MailOAuthConnection.tenant_id == ctx.tenant_id,
+            MailOAuthConnection.tenant_id == effective_tenant_id,
             MailOAuthConnection.id == connection_id,
         )
     )
@@ -391,7 +401,7 @@ def sync_native_mailbox(
     access_token, _ = _decrypt_tokens(settings, conn.encrypted_token_ref)
     active_adapter = adapter or build_native_mail_adapter(settings)
     result = active_adapter.fetch_messages(
-        tenant_id=ctx.tenant_id,
+        tenant_id=effective_tenant_id,
         provider=conn.provider,
         account_binding=conn.account_binding,
         access_token=access_token,
@@ -406,7 +416,7 @@ def sync_native_mailbox(
         conn.version += 1
         record_audit_event(
             db,
-            tenant_id=ctx.tenant_id,
+            tenant_id=effective_tenant_id,
             actor_kind="system",
             actor_id=conn.provider,
             action="native_mail.provider_token_revoked",
@@ -444,7 +454,7 @@ def sync_native_mailbox(
 
         existing = db.scalar(
             select(Email).where(
-                Email.tenant_id == ctx.tenant_id,
+                Email.tenant_id == effective_tenant_id,
                 Email.provider == conn.provider,
                 Email.account_id == conn.account_binding,
                 Email.provider_event_id == msg.provider_event_id,
@@ -456,12 +466,12 @@ def sync_native_mailbox(
 
         clean_preview = scrub_email_html(msg.body_text)[:10_000]
         raw_bytes = clean_preview.encode("utf-8")
-        stored_blob = object_storage.put_object(tenant_id=ctx.tenant_id, data=raw_bytes)
+        stored_blob = object_storage.put_object(tenant_id=effective_tenant_id, data=raw_bytes)
         obj_id = uuid.uuid4()
 
         db.add(
             StoredObject(
-                tenant_id=ctx.tenant_id,
+                tenant_id=effective_tenant_id,
                 id=obj_id,
                 object_key=stored_blob.object_key,
                 sha256=stored_blob.sha256,
@@ -475,7 +485,7 @@ def sync_native_mailbox(
         db.flush()
         db.add(
             Email(
-                tenant_id=ctx.tenant_id,
+                tenant_id=effective_tenant_id,
                 id=uuid.uuid4(),
                 provider=conn.provider,
                 account_id=conn.account_binding,
@@ -498,9 +508,9 @@ def sync_native_mailbox(
     conn.version += 1
     record_audit_event(
         db,
-        tenant_id=ctx.tenant_id,
-        actor_kind="user",
-        actor_id=str(ctx.user.id),
+        tenant_id=effective_tenant_id,
+        actor_kind=actor_kind,
+        actor_id=actor_id_str,
         action="native_mail.synced",
         resource_type="mail_oauth_connection",
         resource_id=str(conn.id),
@@ -508,7 +518,10 @@ def sync_native_mailbox(
         delta={"fetched": len(result.messages), "ingested": ingested, "deduplicated": deduplicated},
         correlation_id=correlation_id,
     )
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
 
     return NativeMailSyncOut(
         connection_id=conn.id,

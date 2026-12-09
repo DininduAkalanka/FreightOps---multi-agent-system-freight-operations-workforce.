@@ -3331,6 +3331,39 @@
         "title": "InvoiceReconciliationOut",
         "type": "object"
       },
+      "JobEnqueueIn": {
+        "additionalProperties": false,
+        "properties": {
+          "max_attempts": {
+            "default": 3,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "subject_id": {
+            "format": "uuid",
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "workflow_type": {
+            "enum": [
+              "email_intake",
+              "native_mail_sync",
+              "tracking_refresh",
+              "knowledge_embedding_refresh"
+            ],
+            "title": "Workflow Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_type",
+          "subject_id"
+        ],
+        "title": "JobEnqueueIn",
+        "type": "object"
+      },
       "JobOut": {
         "additionalProperties": false,
         "properties": {
@@ -9864,6 +9897,82 @@
         "summary": "Confirm Inquiry Endpoint",
         "tags": [
           "inquiries"
+        ]
+      }
+    },
+    "/api/v1/jobs": {
+      "post": {
+        "description": "Enqueue an asynchronous P0/P1 workflow job into the tenant outbox (FR-22).",
+        "operationId": "enqueue_job_endpoint_api_v1_jobs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobEnqueueIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enqueue Job Endpoint",
+        "tags": [
+          "workflows"
         ]
       }
     },

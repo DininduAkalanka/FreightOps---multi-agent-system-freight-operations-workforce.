@@ -533,6 +533,79 @@ def reindex_knowledge_document(
     return _serialize_document(doc, chunk_count=len(draft_chunks))
 
 
+def refresh_knowledge_document_embeddings(
+    db: Session,
+    *,
+    settings: Settings,
+    tenant_id: uuid.UUID,
+    document_id: uuid.UUID,
+    actor_user_id: uuid.UUID | None = None,
+    correlation_id: str | None = None,
+    commit: bool = True,
+) -> KnowledgeDocumentOut:
+    """Recompute chunk embeddings for an approved SOP without altering approval state."""
+    assert_knowledge_rag_enabled(settings)
+    doc = db.scalar(
+        select(KnowledgeDocument).where(
+            KnowledgeDocument.tenant_id == tenant_id,
+            KnowledgeDocument.id == document_id,
+        )
+    )
+    if doc is None:
+        raise AppProblemError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="KNOWLEDGE_DOCUMENT_NOT_FOUND",
+            title="Knowledge document not found",
+            detail="Target SOP document does not exist.",
+        )
+    if doc.status == "revoked":
+        raise AppProblemError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="KNOWLEDGE_REVOKED",
+            title="Revoked knowledge document cannot be refreshed",
+            detail="Revoked SOP chunks remain purged.",
+        )
+    if doc.status != "approved":
+        raise AppProblemError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="KNOWLEDGE_NOT_APPROVED",
+            title="Approved knowledge document required",
+            detail="Background embedding refresh only operates on approved SOPs.",
+        )
+
+    chunks = list(
+        db.scalars(
+            select(KnowledgeChunk).where(
+                KnowledgeChunk.tenant_id == tenant_id,
+                KnowledgeChunk.document_id == doc.id,
+                KnowledgeChunk.status == "approved",
+            )
+        ).all()
+    )
+    now = datetime.now(tz=UTC)
+    for chunk in chunks:
+        chunk.embedding = compute_deterministic_embedding(chunk.content)
+    doc.updated_at = now
+
+    record_audit_event(
+        db,
+        tenant_id=tenant_id,
+        actor_kind="user" if actor_user_id is not None else "system",
+        actor_id=str(actor_user_id) if actor_user_id is not None else "worker-p1-knowledge",
+        action="knowledge.embeddings_refreshed",
+        resource_type="knowledge_document",
+        resource_id=str(doc.id),
+        policy_result="allowed",
+        delta={"doc_version": doc.doc_version, "refreshed_chunks": len(chunks)},
+        correlation_id=correlation_id,
+    )
+    if commit:
+        db.commit()
+    else:
+        db.flush()
+    return _serialize_document(doc, chunk_count=len(chunks))
+
+
 def revoke_knowledge_document(
     db: Session,
     *,

@@ -4,8 +4,22 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class JobEnqueueIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    workflow_type: Literal[
+        "email_intake",
+        "native_mail_sync",
+        "tracking_refresh",
+        "knowledge_embedding_refresh",
+    ]
+    subject_id: uuid.UUID
+    max_attempts: int = Field(default=3, ge=1, le=5)
 
 
 class JobOut(BaseModel):
