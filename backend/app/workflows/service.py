@@ -384,3 +384,56 @@ def retry_dead_letter_job(
         delta={"workflow_type": job.workflow_type},
     )
     return job
+
+
+def enqueue_workflow_job(
+    db: Session,
+    *,
+    ctx: TenantContext,
+    workflow_type: str,
+    subject_id: uuid.UUID,
+    max_attempts: int = 3,
+    correlation_id: str | None = None,
+) -> Job:
+    """Create a durable queued job and pending outbox event atomically (FR-22)."""
+    now = datetime.now(tz=UTC)
+    corr = (correlation_id or f"job-{uuid.uuid4()}")[:64]
+    job = Job(
+        tenant_id=ctx.tenant_id,
+        id=uuid.uuid4(),
+        workflow_type=workflow_type,
+        subject_id=subject_id,
+        stage="queued",
+        attempts=0,
+        max_attempts=max_attempts,
+        next_run_at=now,
+        correlation_id=corr,
+    )
+    db.add(job)
+    db.flush()
+
+    db.add(
+        OutboxEvent(
+            tenant_id=ctx.tenant_id,
+            id=uuid.uuid4(),
+            job_id=job.id,
+            event_type=f"workflows.{workflow_type}.v1",
+            payload_version=1,
+            state="pending",
+            attempts=0,
+            next_run_at=now,
+        )
+    )
+    record_audit_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        actor_kind="user",
+        actor_id=str(ctx.user.id),
+        action="job.enqueued",
+        resource_type="job",
+        resource_id=str(job.id),
+        policy_result="allowed",
+        delta={"workflow_type": workflow_type, "subject_id": str(subject_id)},
+        correlation_id=corr,
+    )
+    return job
