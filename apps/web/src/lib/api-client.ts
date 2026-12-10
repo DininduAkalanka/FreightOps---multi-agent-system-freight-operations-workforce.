@@ -1,11 +1,11 @@
 import { fetchOrNetworkProblem, toApiProblemError } from "./api-problem";
-import { documentListQuery } from "./documents";
 import { EMPTY_INBOX_FILTERS, inboxFilterQuery, type EmailReviewReason, type InboxFilters } from "./inbox-triage";
 
 /** All API calls go through this so transport failures surface as typed `network` problems. */
 const apiFetch = (action: string, input: string, init?: RequestInit) =>
   fetchOrNetworkProblem(action, input, init);
 
+import { documentListQuery } from "./documents";
 export { ApiProblemError } from "./api-problem";
 export type { ApiErrorKind } from "./api-problem";
 
