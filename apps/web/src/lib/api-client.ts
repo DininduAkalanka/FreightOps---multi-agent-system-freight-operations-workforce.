@@ -537,8 +537,9 @@ export async function fetchInboxEmails(
   token: string,
   tenantId: string,
   filters: InboxFilters = EMPTY_INBOX_FILTERS,
+  cursor: string | null = null,
 ): Promise<CursorPage<EmailSummaryOut>> {
-  const query = inboxFilterQuery(filters);
+  const query = inboxFilterQuery(filters, cursor);
   const response = await apiFetch("Inbox lookup", `${getApiBaseUrl()}/api/v1/emails${query}`, {
     method: "GET",
     headers: {
