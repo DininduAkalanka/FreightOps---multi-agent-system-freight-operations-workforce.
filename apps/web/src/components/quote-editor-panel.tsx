@@ -20,6 +20,15 @@ import {
   type QuoteSummaryOut,
   type RateVersionSummaryOut,
 } from "@/lib/api-client";
+import { formatAuditTimestamp } from "@/lib/provenance";
+import {
+  blockedDetail,
+  canSubmitRevision,
+  describeQuoteInputs,
+  hasFirmPrice,
+  listBlockedFields,
+  quoteExpiryState,
+} from "@/lib/quote-evidence";
 import { useUnsavedChangesGuard } from "@/lib/use-browser-state";
 
 interface QuoteEditorPanelProps {
@@ -71,6 +80,20 @@ export function QuoteEditorPanel({
     selectedQuote && selectedQuote.revisions.length > 0
       ? selectedQuote.revisions[selectedQuote.revisions.length - 1]
       : null;
+  const quoteRateVersion = latestQuoteRev?.rate_version_id
+    ? (rateVersions.find((rv) => rv.id === latestQuoteRev.rate_version_id) ?? null)
+    : null;
+  const quoteInputs = latestQuoteRev ? describeQuoteInputs(latestQuoteRev.input_snapshot) : [];
+  const quoteBlockedFields = latestQuoteRev ? listBlockedFields(latestQuoteRev.input_snapshot) : [];
+  const quoteBlockedDetail = latestQuoteRev ? blockedDetail(latestQuoteRev.input_snapshot) : null;
+  const quoteExpiry = latestQuoteRev ? quoteExpiryState(latestQuoteRev.expires_at) : "unknown";
+
+  // Export text and dispatch effects belong to one quote; never carry them over to another.
+  function showQuote(detail: QuoteDetailOut) {
+    setSelectedQuote(detail);
+    setExportedQuote(null);
+    setOutboundEffects([]);
+  }
 
   async function refreshAll() {
     const [rvPage, qPage] = await Promise.all([
@@ -133,7 +156,7 @@ export function QuoteEditorPanel({
         currency,
         allow_clarification_draft: allowClarification,
       });
-      setSelectedQuote(detail);
+      showQuote(detail);
       await refreshAll();
       setStatusMessage(`Created quote revision ${detail.current_revision} (${detail.status}).`);
     } catch (err) {
@@ -145,10 +168,9 @@ export function QuoteEditorPanel({
 
   async function handleInspectQuote(quoteId: string) {
     setErrorMessage(null);
-    setExportedQuote(null);
     try {
       const detail = await fetchQuoteDetail(token, tenantId, quoteId);
-      setSelectedQuote(detail);
+      showQuote(detail);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to load quote detail");
     }
@@ -432,7 +454,10 @@ export function QuoteEditorPanel({
                   className="flex items-center justify-between rounded border border-slate-200 px-2.5 py-1.5"
                 >
                   <span>
-                    Quote rev {q.current_revision} · {q.status}
+                    Quote {q.id.slice(0, 8)} · rev {q.current_revision} · {q.status}
+                    <span className="block text-slate-600">
+                      Created {formatAuditTimestamp(q.created_at)}
+                    </span>
                   </span>
                   <button
                     type="button"
@@ -452,13 +477,104 @@ export function QuoteEditorPanel({
         <div className="mt-5 rounded border border-slate-200 bg-slate-50 p-4 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold text-slate-900">
-              Quote Revision {latestQuoteRev.revision} ({latestQuoteRev.status}) · Total:{" "}
-              {latestQuoteRev.total} {latestQuoteRev.currency}
+              Quote Revision {latestQuoteRev.revision} ({latestQuoteRev.status}) ·{" "}
+              {hasFirmPrice(latestQuoteRev.status)
+                ? `Total: ${latestQuoteRev.total} ${latestQuoteRev.currency}`
+                : "No price: clarification needed"}
             </h3>
-            <span className="font-mono text-xs text-slate-600">
+            <span
+              className="font-mono text-xs text-slate-600"
+              title={latestQuoteRev.payload_hash}
+            >
               hash: {latestQuoteRev.payload_hash.slice(0, 16)}
             </span>
           </div>
+          {quoteExpiry !== "valid" ? (
+            <p className="mt-2 text-xs font-medium text-amber-900">
+              {quoteExpiry === "expired"
+                ? "This revision has expired and cannot be submitted, approved or exported."
+                : "The expiry of this revision could not be read; treat it as unverified."}
+            </p>
+          ) : null}
+          {!hasFirmPrice(latestQuoteRev.status) ? (
+            <div className="mt-3 rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+              <h4 className="font-semibold">Missing or Blocked Fields</h4>
+              {quoteBlockedDetail ? <p className="mt-1">{quoteBlockedDetail}</p> : null}
+              {quoteBlockedFields.length > 0 ? (
+                <ul className="mt-1 list-disc pl-5">
+                  {quoteBlockedFields.map((f, index) => (
+                    <li key={`${index}-${f.field}`}>
+                      {f.field}: {f.reason}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1">No specific fields were recorded.</p>
+              )}
+            </div>
+          ) : null}
+          <dl className="mt-3 grid gap-x-4 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <dt className="font-medium text-slate-600">Rate version</dt>
+              <dd className="text-slate-900">
+                {latestQuoteRev.rate_version_id ? (
+                  <span title={latestQuoteRev.rate_version_id}>
+                    {quoteRateVersion
+                      ? `${quoteRateVersion.name} [${quoteRateVersion.status}]`
+                      : `Rate version ${latestQuoteRev.rate_version_id.slice(0, 8)}`}
+                  </span>
+                ) : (
+                  "None used"
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-slate-600">Pricing rules</dt>
+              <dd className="break-all text-slate-900">
+                {latestQuoteRev.rule_version}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-slate-600">Inquiry revision</dt>
+              <dd className="text-slate-900">
+                {latestQuoteRev.inquiry_revision}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-slate-600">Currency</dt>
+              <dd className="text-slate-900">
+                {latestQuoteRev.currency}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-slate-600">Subtotal</dt>
+              <dd className="text-slate-900">
+                {hasFirmPrice(latestQuoteRev.status)
+                  ? `${latestQuoteRev.subtotal} ${latestQuoteRev.currency}`
+                  : "Not priced"}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-slate-600">Valid until</dt>
+              <dd className="text-slate-900">
+                {formatAuditTimestamp(latestQuoteRev.expires_at)}
+                {quoteExpiry === "expired" ? " (expired)" : ""}
+              </dd>
+            </div>
+          </dl>
+          <h4 className="mt-4 text-xs font-semibold text-slate-900">Calculation Inputs</h4>
+          {quoteInputs.length > 0 ? (
+            <dl className="mt-1 grid gap-x-4 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
+              {quoteInputs.map((row) => (
+                <div key={row.label}>
+                  <dt className="font-medium text-slate-600">{row.label}</dt>
+                  <dd className="text-slate-900">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="mt-1 text-xs text-slate-600">No calculation inputs were recorded.</p>
+          )}
           {latestQuoteRev.lines.length > 0 ? (
             <div
               className="mt-3 overflow-x-auto"
@@ -471,9 +587,11 @@ export function QuoteEditorPanel({
                   <tr className="border-b border-slate-300 text-slate-700">
                     <th scope="col" className="py-1.5 pr-3">Code</th>
                     <th scope="col" className="py-1.5 pr-3">Description</th>
+                    <th scope="col" className="py-1.5 pr-3">Basis</th>
                     <th scope="col" className="py-1.5 pr-3">Qty</th>
                     <th scope="col" className="py-1.5 pr-3">Unit Price</th>
-                    <th scope="col" className="py-1.5">Amount</th>
+                    <th scope="col" className="py-1.5 pr-3">Amount</th>
+                    <th scope="col" className="py-1.5">Rate Source</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -481,10 +599,14 @@ export function QuoteEditorPanel({
                     <tr key={ln.id} className="border-b border-slate-200 last:border-b-0">
                       <td className="py-1.5 pr-3 font-medium">{ln.charge_code}</td>
                       <td className="py-1.5 pr-3">{ln.description}</td>
+                      <td className="py-1.5 pr-3">{ln.basis}</td>
                       <td className="py-1.5 pr-3">{ln.quantity}</td>
                       <td className="py-1.5 pr-3">{ln.unit_price}</td>
-                      <td className="py-1.5 font-medium">
+                      <td className="py-1.5 pr-3 font-medium">
                         {ln.amount} {ln.currency}
+                      </td>
+                      <td className="py-1.5">
+                        {ln.source_rate_row_id ? "Published rate row" : "No rate row (rule)"}
                       </td>
                     </tr>
                   ))}
@@ -492,11 +614,12 @@ export function QuoteEditorPanel({
               </table>
             </div>
           ) : null}
-          <pre className="mt-3 whitespace-pre-wrap rounded border border-slate-200 bg-white p-3 font-sans text-xs text-slate-800">
+          <h4 className="mt-4 text-xs font-semibold text-slate-900">Draft Preview</h4>
+          <pre className="mt-1 whitespace-pre-wrap rounded border border-slate-200 bg-white p-3 font-sans text-xs text-slate-800">
             {latestQuoteRev.draft_text}
           </pre>
           <div className="mt-3 flex flex-wrap gap-2">
-            {selectedQuote.status === "draft" ? (
+            {canSubmitRevision(selectedQuote.status, latestQuoteRev.status) ? (
               <button
                 type="button"
                 disabled={submitting}
