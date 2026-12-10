@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AdminWorkspacePanel } from "@/components/admin-workspace-panel";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
 import { InvoiceReconciliationPanel } from "@/components/invoice-reconciliation-panel";
 import { KnowledgeRagPanel } from "@/components/knowledge-rag-panel";
@@ -9,6 +10,7 @@ import { OpsWorkspacePanel } from "@/components/ops-workspace-panel";
 import { PrivacyGovernancePanel } from "@/components/privacy-governance-panel";
 import { QuoteEditorPanel } from "@/components/quote-editor-panel";
 import { ReviewQueuePanel } from "@/components/review-queue-panel";
+import { canViewAdminRecords } from "@/lib/admin-workspace";
 import {
   CLASSIFICATION_OPTIONS,
   EMPTY_INBOX_FILTERS,
@@ -1015,6 +1017,15 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                   </ul>
                 )}
               </section>
+
+              {canViewAdminRecords(activeRole) ? (
+                <AdminWorkspacePanel
+                  key={selectedTenantId}
+                  token={tokenInput.trim()}
+                  tenantId={selectedTenantId}
+                  usage={usageSummary}
+                />
+              ) : null}
 
               {activeRole === "tenant_admin" ? (
                 <div className="space-y-6">

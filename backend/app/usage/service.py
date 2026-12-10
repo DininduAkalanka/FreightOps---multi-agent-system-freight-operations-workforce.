@@ -171,7 +171,16 @@ def get_usage_summary(db: Session, *, tenant_id: uuid.UUID) -> UsageSummaryOut:
             .limit(100)
         ).all()
     )
-    used = sum(e.amount for e in events)
+    # Total every event in the period: the event list above is only the latest 100.
+    used = int(
+        db.scalar(
+            select(func.coalesce(func.sum(UsageEvent.amount), 0)).where(
+                UsageEvent.tenant_id == tenant_id,
+                UsageEvent.period_ym == period_ym,
+            )
+        )
+        or 0
+    )
     remaining = max(0, limit - used)
     telemetry_registry.set_tenant_ai_quota(
         tenant_pseudonym=pseudonymize_tenant_id(tenant_id),

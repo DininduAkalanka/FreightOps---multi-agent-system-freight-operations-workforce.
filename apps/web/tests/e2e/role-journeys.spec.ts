@@ -286,6 +286,12 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(page.getByText(/Generated tenant privacy export/i)).toBeVisible();
     await page.getByRole("button", { name: "Reconcile Tombstones" }).click();
     await expect(page.getByText(/Reconciled \d+ deletion tombstone/i)).toBeVisible();
+    // Admin records: members, usage limit and the append-only audit trail.
+    await expect(main.getByRole("region", { name: "Workspace members", exact: true })).toContainText("Tenant administrator");
+    await expect(main.getByText(/\d+ of \d+ AI operations used in/)).toBeVisible();
+    const auditRegion = main.getByRole("region", { name: "Audit trail events" });
+    await expect(auditRegion).toBeVisible();
+    await expect(auditRegion).toContainText("Allowed");
     await assertZeroSeriousA11yViolations(page, "Admin Privacy Governance");
 
     expect(server5xx, `Unexpected 5xx API responses: ${JSON.stringify(server5xx)}`).toEqual([]);

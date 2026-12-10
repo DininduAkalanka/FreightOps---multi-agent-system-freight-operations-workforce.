@@ -414,6 +414,31 @@ export interface UsageSummaryOut {
   quota_exceeded: boolean;
 }
 
+export interface TenantMemberOut {
+  id: string;
+  tenant_id: string;
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  status: string;
+  created_at: string;
+  version: number;
+}
+
+/** The API also returns a redacted change payload; the workspace deliberately does not use it. */
+export interface AuditEventOut {
+  id: string;
+  actor_kind: string;
+  actor_id: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  correlation_id: string;
+  policy_result: string;
+  created_at: string;
+}
+
 export interface DashboardMetricsOut {
   emails_total: number;
   inquiries_by_status: Record<string, number>;
@@ -1160,6 +1185,48 @@ export async function reopenException(
     throw await toApiProblemError("Exception reopen", response);
   }
   return (await response.json()) as ExceptionOut;
+}
+
+export async function fetchTenantMembers(
+  token: string,
+  tenantId: string,
+  cursor: string | null = null,
+): Promise<CursorPage<TenantMemberOut>> {
+  const query = cursor ? `?${new URLSearchParams({ cursor }).toString()}` : "";
+  const response = await apiFetch("Member lookup", `${getApiBaseUrl()}/api/v1/memberships/tenant${query}`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Member lookup", response);
+  }
+  return (await response.json()) as CursorPage<TenantMemberOut>;
+}
+
+export async function fetchAuditEvents(
+  token: string,
+  tenantId: string,
+  cursor: string | null = null,
+): Promise<CursorPage<AuditEventOut>> {
+  const query = cursor ? `?${new URLSearchParams({ cursor }).toString()}` : "";
+  const response = await apiFetch("Audit trail lookup", `${getApiBaseUrl()}/api/v1/audit${query}`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Audit trail lookup", response);
+  }
+  return (await response.json()) as CursorPage<AuditEventOut>;
 }
 
 export async function fetchUsageSummary(
