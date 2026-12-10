@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+DocumentScanStateFilter = Literal["registered", "clean", "blocked"]
+"""Scan states a document list may be filtered by."""
 
 
 class DocumentRegisterIn(BaseModel):
