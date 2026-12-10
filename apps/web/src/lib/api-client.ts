@@ -1,4 +1,5 @@
 import { fetchOrNetworkProblem, toApiProblemError } from "./api-problem";
+import { pageQuery, type PageRequest } from "./list-paging";
 import { EMPTY_INBOX_FILTERS, inboxFilterQuery, type EmailReviewReason, type InboxFilters } from "./inbox-triage";
 
 /** All API calls go through this so transport failures surface as typed `network` problems. */
@@ -542,8 +543,9 @@ export async function fetchMe(token: string): Promise<MeResponse> {
 export async function fetchInboundAliases(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<InboundAliasOut>> {
-  const response = await apiFetch("Inbound alias lookup", `${getApiBaseUrl()}/api/v1/inbound-aliases`, {
+  const response = await apiFetch("Inbound alias lookup", `${getApiBaseUrl()}/api/v1/inbound-aliases${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -623,8 +625,9 @@ export async function triggerEmailExtraction(
 export async function fetchInquiries(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<InquirySummaryOut>> {
-  const response = await apiFetch("Inquiry list", `${getApiBaseUrl()}/api/v1/inquiries`, {
+  const response = await apiFetch("Inquiry list", `${getApiBaseUrl()}/api/v1/inquiries${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -708,8 +711,9 @@ export async function confirmInquiry(
 export async function fetchRateVersions(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<RateVersionSummaryOut>> {
-  const response = await apiFetch("Rate version list", `${getApiBaseUrl()}/api/v1/rate-versions`, {
+  const response = await apiFetch("Rate version list", `${getApiBaseUrl()}/api/v1/rate-versions${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -776,8 +780,9 @@ export async function publishRateVersion(
 export async function fetchQuotes(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<QuoteSummaryOut>> {
-  const response = await apiFetch("Quote list", `${getApiBaseUrl()}/api/v1/quotes`, {
+  const response = await apiFetch("Quote list", `${getApiBaseUrl()}/api/v1/quotes${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -866,8 +871,9 @@ export async function submitQuote(
 export async function fetchApprovals(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<ApprovalOut>> {
-  const response = await apiFetch("Approval queue", `${getApiBaseUrl()}/api/v1/approvals`, {
+  const response = await apiFetch("Approval queue", `${getApiBaseUrl()}/api/v1/approvals${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -936,8 +942,9 @@ export async function exportApprovedQuote(
 export async function fetchCustomers(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<CustomerOut>> {
-  const response = await apiFetch("Customer list", `${getApiBaseUrl()}/api/v1/customers`, {
+  const response = await apiFetch("Customer list", `${getApiBaseUrl()}/api/v1/customers${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -977,8 +984,9 @@ export async function createCustomer(
 export async function fetchShipments(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<ShipmentOut>> {
-  const response = await apiFetch("Shipment list", `${getApiBaseUrl()}/api/v1/shipments`, {
+  const response = await apiFetch("Shipment list", `${getApiBaseUrl()}/api/v1/shipments${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1120,8 +1128,9 @@ export async function updateShipmentStatus(
 export async function fetchExceptions(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<ExceptionOut>> {
-  const response = await apiFetch("Exception list", `${getApiBaseUrl()}/api/v1/exceptions`, {
+  const response = await apiFetch("Exception list", `${getApiBaseUrl()}/api/v1/exceptions${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
