@@ -1,13 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   createQuote,
   exportApprovedQuote,
   fetchQuoteDetail,
   fetchQuoteOutboundEffects,
-  fetchQuotes,
-  fetchRateVersions,
   importRateCsv,
   publishRateVersion,
   reconcileOutboundEffect,
@@ -30,11 +28,11 @@ interface QuoteEditorPanelProps {
   inquiries: InquirySummaryOut[];
   rateVersions: RateVersionSummaryOut[];
   quotes: QuoteSummaryOut[];
-  onDataRefresh: (
-    nextRates: RateVersionSummaryOut[],
-    nextQuotes: QuoteSummaryOut[],
-  ) => void;
+  onDataRefresh: () => Promise<void>;
   onApprovalsChanged?: () => Promise<void>;
+  inquiriesLoadMore?: ReactNode;
+  ratesLoadMore?: ReactNode;
+  quotesLoadMore?: ReactNode;
 }
 
 export function QuoteEditorPanel({
@@ -47,6 +45,9 @@ export function QuoteEditorPanel({
   quotes,
   onDataRefresh,
   onApprovalsChanged,
+  inquiriesLoadMore,
+  ratesLoadMore,
+  quotesLoadMore,
 }: QuoteEditorPanelProps) {
   const [rateName, setRateName] = useState("");
   const [rateCsv, setRateCsv] = useState("");
@@ -73,11 +74,7 @@ export function QuoteEditorPanel({
       : null;
 
   async function refreshAll() {
-    const [rvPage, qPage] = await Promise.all([
-      fetchRateVersions(token, tenantId),
-      fetchQuotes(token, tenantId),
-    ]);
-    onDataRefresh(rvPage.items, qPage.items);
+    await onDataRefresh();
   }
 
   async function handleImportRateCsv() {
@@ -346,6 +343,7 @@ export function QuoteEditorPanel({
               </li>
             ))}
           </ul>
+          {ratesLoadMore}
         </div>
 
         <div className="rounded border border-slate-200 bg-white p-4 text-sm">
@@ -368,6 +366,7 @@ export function QuoteEditorPanel({
                   </option>
                 ))}
               </select>
+              {inquiriesLoadMore}
             </div>
             <div>
               <label htmlFor="quote-rate-select" className="block text-xs font-medium text-slate-700">
@@ -445,6 +444,7 @@ export function QuoteEditorPanel({
               ))}
             </ul>
           ) : null}
+          {quotesLoadMore}
         </div>
       </div>
 

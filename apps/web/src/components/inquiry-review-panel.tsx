@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   confirmInquiry,
   correctInquiry,
@@ -17,6 +17,7 @@ interface InquiryReviewPanelProps {
   selectedInquiry: InquiryDetailOut | null;
   onSelectInquiry: (inquiryId: string) => Promise<void>;
   onInquiryUpdated: (updated: InquiryDetailOut) => void;
+  loadMore?: ReactNode;
 }
 
 export function InquiryReviewPanel({
@@ -26,6 +27,7 @@ export function InquiryReviewPanel({
   selectedInquiry,
   onSelectInquiry,
   onInquiryUpdated,
+  loadMore,
 }: InquiryReviewPanelProps) {
   const [modeInput, setModeInput] = useState("");
   const [originInput, setOriginInput] = useState("");
@@ -202,6 +204,7 @@ export function InquiryReviewPanel({
           </table>
         </div>
       )}
+      {loadMore}
 
       {selectedInquiry && latestRevision ? (
         <div className="mt-5 grid gap-5 border-t border-slate-200 pt-5 lg:grid-cols-2">

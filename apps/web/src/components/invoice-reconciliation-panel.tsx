@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import {
   acknowledgeInvoiceReconciliation,
   createInvoiceReconciliation,
@@ -16,6 +16,7 @@ interface InvoiceReconciliationPanelProps {
   quotes: QuoteSummaryOut[];
   reconciliations: InvoiceReconciliationOut[];
   onRefresh: () => Promise<void>;
+  quotesLoadMore?: ReactNode;
 }
 
 export function InvoiceReconciliationPanel({
@@ -26,6 +27,7 @@ export function InvoiceReconciliationPanel({
   quotes,
   reconciliations,
   onRefresh,
+  quotesLoadMore,
 }: InvoiceReconciliationPanelProps) {
   const [selectedQuoteId, setSelectedQuoteId] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("INV-2026-001");
@@ -171,6 +173,7 @@ export function InvoiceReconciliationPanel({
                     ))
                   )}
                 </select>
+                {quotesLoadMore}
               </div>
               <div>
                 <label htmlFor="fin-inv-num" className="block font-medium text-slate-700">
