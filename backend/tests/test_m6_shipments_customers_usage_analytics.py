@@ -148,6 +148,54 @@ def test_tc16_customer_and_manual_shipment_optimistic_concurrency(
     assert bad_jump.json()["code"] == "INVALID_SHIPMENT_TRANSITION"
 
 
+def test_tc22_usage_summary_totals_every_event_beyond_the_listed_page(
+    client: TestClient,
+    mock_oidc: MockOIDCAdapter,
+    sqlite_engine: Engine,
+    seeded_tenants: SeededTenants,
+) -> None:
+    """The limit display must count all usage, not only the latest 100 listed events."""
+    token = mock_oidc.issue_mock_token(
+        subject="sub-admin-a",
+        email="admin@alpha.example.invalid",
+        display_name="Alpha Admin",
+        mfa_verified=True,
+    )
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "X-Tenant-ID": str(seeded_tenants.tenant_a_id),
+    }
+    limit_res = client.put(
+        "/api/v1/usage/quota", headers=headers, json={"monthly_ai_limit": 105}
+    )
+    assert limit_res.status_code == 200
+
+    with build_session_factory(sqlite_engine)() as db:
+        for i in range(105):
+            reserve_usage_event(
+                db,
+                tenant_id=seeded_tenants.tenant_a_id,
+                source_event_id=f"bulk-evt-{i}",
+                metric="ai_extraction",
+            )
+        # Another tenant's usage must never be added to this tenant's total.
+        reserve_usage_event(
+            db,
+            tenant_id=seeded_tenants.tenant_b_id,
+            source_event_id="other-tenant-evt",
+            metric="ai_extraction",
+        )
+        db.commit()
+
+    res = client.get("/api/v1/usage", headers=headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert len(body["events"]) == 100
+    assert body["used_this_period"] == 105
+    assert body["remaining_this_period"] == 0
+    assert body["quota_exceeded"] is True
+
+
 def test_tc22_usage_dedupe_quota_pause_and_manual_fallback(
     client: TestClient,
     mock_oidc: MockOIDCAdapter,
