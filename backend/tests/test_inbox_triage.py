@@ -180,3 +180,58 @@ def test_inquiry_link_lookup_is_bound_to_the_requesting_tenant(
     assert own[0].linked_inquiry_id is not None
     assert foreign[0].linked_inquiry_id is None
     assert empty == []
+
+
+def test_inbox_pages_are_complete_and_cursors_are_bound_to_filters(
+    client: TestClient,
+    mock_oidc: MockOIDCAdapter,
+    sqlite_engine: Engine,
+    seeded_tenants: SeededTenants,
+) -> None:
+    headers = _coordinator_headers(mock_oidc, seeded_tenants)
+
+    def seed(subject: str, scan_state: str) -> str:
+        return str(
+            _seed_email_row(
+                sqlite_engine,
+                tenant_id=seeded_tenants.tenant_a_id,
+                subject=subject,
+                body="Hello",
+                scan_state=scan_state,
+            )
+        )
+
+    clean = {seed(f"Clean {n}", "clean") for n in range(5)}
+    blocked = {seed(f"Blocked {n}", "partial_blocked") for n in range(2)}
+
+    def get(params: dict[str, str]) -> tuple[int, dict]:  # type: ignore[type-arg]
+        res = client.get("/api/v1/emails", headers=headers, params=params)
+        return res.status_code, res.json()
+
+    # Filtered and unfiltered walks each return every matching message exactly once.
+    for filters, expected in (({"scan_state": "clean"}, clean), ({}, clean | blocked)):
+        seen: list[str] = []
+        params = {**filters, "limit": "2"}
+        for _ in range(10):
+            code, page = get(params)
+            assert code == 200
+            seen += [item["id"] for item in page["items"]]
+            assert page["has_more"] is (page["next_cursor"] is not None)
+            if page["next_cursor"] is None:
+                break
+            params = {**filters, "limit": "2", "cursor": page["next_cursor"]}
+        assert len(seen) == len(expected)
+        assert set(seen) == expected
+
+    # A cursor issued under one filter set is rejected under any other.
+    filtered = get({"scan_state": "clean", "limit": "2"})[1]["next_cursor"]
+    unfiltered = get({"limit": "2"})[1]["next_cursor"]
+    for params in (
+        {"cursor": filtered},
+        {"cursor": filtered, "scan_state": "partial_blocked"},
+        {"cursor": filtered, "scan_state": "clean", "classification": "pending"},
+        {"cursor": unfiltered, "scan_state": "clean"},
+    ):
+        code, problem = get(params)
+        assert code == 400, params
+        assert problem["code"] == "INVALID_CURSOR"

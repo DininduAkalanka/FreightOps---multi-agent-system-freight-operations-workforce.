@@ -119,6 +119,11 @@ def list_inbox_emails(
     """List tenant-scoped inbox messages with triage fields, filters and cursor pagination."""
     secret = settings.secret_key.get_secret_value()
     route = "/api/v1/emails"
+    # Bind cursors to the active filters so a page cannot be continued under different ones.
+    # Unfiltered cursors keep the empty fingerprint. Values are allowlisted, so "|" is unambiguous.
+    filter_fp = (
+        f"{scan_state or ''}|{classification or ''}" if scan_state or classification else ""
+    )
     stmt = select(Email).where(Email.tenant_id == ctx.tenant_id)
     if scan_state is not None:
         stmt = stmt.where(Email.scan_state == scan_state)
@@ -130,6 +135,7 @@ def list_inbox_emails(
             secret=secret,
             expected_tenant_id=ctx.tenant_id,
             expected_route=route,
+            expected_filter_fingerprint=filter_fp,
         )
         stmt = stmt.where(
             or_(
@@ -150,6 +156,7 @@ def list_inbox_emails(
             route=route,
             created_at=last.created_at,
             item_id=last.id,
+            filter_fingerprint=filter_fp,
         )
     return CursorPage(
         items=summarize_inbox_emails(db, tenant_id=ctx.tenant_id, emails=list(page_rows)),

@@ -108,10 +108,35 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     );
     await page.locator("#inbox-scan-filter").selectOption("clean");
     expect((await filteredInbox).status()).toBe(200);
+    // Simulate a second page; signed cursors themselves are covered by the backend tests.
+    const isInboxList = (url: URL) => url.pathname === "/api/v1/emails";
+    await page.route(isInboxList, async (route) => {
+      const url = new URL(route.request().url());
+      const isSecondPage = url.searchParams.get("cursor") === "e2e-cursor";
+      url.searchParams.delete("cursor");
+      const response = await route.fetch({ url: url.toString() });
+      const body = await response.json();
+      const json = isSecondPage
+        ? {
+            items: [
+              { ...body.items[0], id: crypto.randomUUID(), subject: "E2E second page message" },
+            ],
+            next_cursor: null,
+            has_more: false,
+          }
+        : { ...body, next_cursor: "e2e-cursor", has_more: true };
+      await route.fulfill({ response, json });
+    });
     const unfilteredInbox = page.waitForResponse((res) => res.url().endsWith("/api/v1/emails"));
     await page.locator("#inbox-scan-filter").selectOption("");
     expect((await unfilteredInbox).status()).toBe(200);
     await expect(inspectBtn).toBeVisible();
+    const loadMore = page.getByRole("button", { name: "Load More Messages" });
+    await loadMore.click();
+    await expect(page.getByRole("cell", { name: "E2E second page message" })).toBeVisible();
+    await expect(inspectBtn).toBeVisible();
+    await expect(loadMore).toHaveCount(0);
+    await page.unroute(isInboxList);
 
     // Switch to Inquiries, review inquiry, auto-populated fields check (DEF-FE-02), correct & confirm.
     const nav = page.getByRole("navigation");

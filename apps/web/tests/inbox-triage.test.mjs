@@ -12,6 +12,7 @@ import {
   describeReviewReasons,
   hasActiveInboxFilters,
   inboxFilterQuery,
+  mergeInboxPage,
   scanStateLabel,
 } from "../src/lib/inbox-triage.ts";
 
@@ -39,6 +40,26 @@ test("UX inbox: filter query is allowlisted and URL-encoded by construction", ()
   assert.equal(inboxFilterQuery({ scanState: "clean&tenant=x", classification: "drop" }), "");
   assert.equal(hasActiveInboxFilters({ scanState: "", classification: "pending" }), true);
   assert.equal(hasActiveInboxFilters({ scanState: "bogus", classification: "" }), false);
+});
+
+test("UX inbox: paging cursor is encoded and combines with filters", () => {
+  assert.equal(inboxFilterQuery(EMPTY_INBOX_FILTERS, null), "");
+  assert.equal(inboxFilterQuery(EMPTY_INBOX_FILTERS, "a.b&c=d"), "?cursor=a.b%26c%3Dd");
+  assert.equal(
+    inboxFilterQuery({ scanState: "clean", classification: "" }, "abc.def"),
+    "?scan_state=clean&cursor=abc.def",
+  );
+});
+
+test("UX inbox: appended pages keep order and never repeat a row", () => {
+  const first = [{ id: "a", v: 1 }, { id: "b", v: 1 }];
+  const next = [{ id: "b", v: 2 }, { id: "c", v: 1 }];
+  assert.deepEqual(mergeInboxPage(first, next), [
+    { id: "a", v: 1 },
+    { id: "b", v: 2 },
+    { id: "c", v: 1 },
+  ]);
+  assert.deepEqual(first, [{ id: "a", v: 1 }, { id: "b", v: 1 }], "inputs are not mutated");
 });
 
 test("UX inbox: labels cover every option and unknown values are marked unrecognized", () => {

@@ -16,6 +16,7 @@ import {
   classificationLabel,
   describeReviewReasons,
   hasActiveInboxFilters,
+  mergeInboxPage,
   scanStateLabel,
   type InboxFilters,
 } from "@/lib/inbox-triage";
@@ -49,6 +50,7 @@ import {
   type DashboardMetricsOut,
   type DeletionRequestOut,
   type EmailDetailOut,
+  type CursorPage,
   type EmailSummaryOut,
   type ExceptionOut,
   type InboundAliasOut,
@@ -127,6 +129,10 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   const [aliases, setAliases] = useState<InboundAliasOut[]>([]);
   const [emails, setEmails] = useState<EmailSummaryOut[]>([]);
   const [inboxFilters, setInboxFilters] = useState<InboxFilters>(EMPTY_INBOX_FILTERS);
+  const [inboxCursor, setInboxCursor] = useState<string | null>(null);
+  const [inboxLoadingMore, setInboxLoadingMore] = useState(false);
+  const inboxLoadingMoreRef = useRef(false);
+  const inboxStatusRef = useRef<HTMLParagraphElement>(null);
   const inboxRequestSeq = useRef(0);
   const [selectedEmail, setSelectedEmail] = useState<EmailDetailOut | null>(null);
   const [inquiries, setInquiries] = useState<InquirySummaryOut[]>([]);
@@ -163,6 +169,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setAliases([]);
     setEmails([]);
     setInboxFilters(EMPTY_INBOX_FILTERS);
+    setInboxCursor(null);
     inboxRequestSeq.current += 1;
     setSelectedEmail(null);
     setInquiries([]);
@@ -212,7 +219,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
         fetchDashboardMetrics(token, tenantId),
       ]);
       // A filter applied while this initial (unfiltered) load was in flight takes precedence.
-      if (inboxSeq === inboxRequestSeq.current) setEmails(inboxPage.items);
+      if (inboxSeq === inboxRequestSeq.current) showFirstInboxPage(inboxPage);
       setInquiries(inquiryPage.items);
       setRateVersions(ratesPage.items);
       setQuotes(quotesPage.items);
@@ -361,22 +368,59 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
         fetchInboxEmails(tokenInput.trim(), selectedTenantId, inboxFilters),
       ]);
       setInquiries(inquiryPage.items);
-      if (requestSeq === inboxRequestSeq.current) setEmails(inboxPage.items);
+      if (requestSeq === inboxRequestSeq.current) showFirstInboxPage(inboxPage);
       setActiveTab("inquiries");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to extract inquiry");
     }
   }
 
+  function showFirstInboxPage(page: CursorPage<EmailSummaryOut>) {
+    setEmails(page.items);
+    setInboxCursor(page.next_cursor);
+  }
+
+  async function handleLoadMoreEmails() {
+    if (!inboxCursor || inboxLoadingMoreRef.current) return;
+    if (!selectedTenantId || !tokenInput.trim()) return;
+    // Not a new sequence: any filter change, extraction or tenant switch supersedes this page.
+    const requestSeq = inboxRequestSeq.current;
+    inboxLoadingMoreRef.current = true;
+    setInboxLoadingMore(true);
+    setErrorMessage(null);
+    try {
+      const page = await fetchInboxEmails(
+        tokenInput.trim(),
+        selectedTenantId,
+        inboxFilters,
+        inboxCursor,
+      );
+      if (requestSeq !== inboxRequestSeq.current) return;
+      // The button disappears after the last page, so move keyboard focus somewhere meaningful.
+      if (page.next_cursor === null) inboxStatusRef.current?.focus();
+      setEmails((current) => mergeInboxPage(current, page.items));
+      setInboxCursor(page.next_cursor);
+    } catch (err) {
+      if (requestSeq === inboxRequestSeq.current) {
+        setErrorMessage(err instanceof Error ? err.message : "Failed to load more messages");
+      }
+    } finally {
+      inboxLoadingMoreRef.current = false;
+      setInboxLoadingMore(false);
+    }
+  }
+
   async function handleInboxFilterChange(next: InboxFilters) {
     setInboxFilters(next);
+    // Cursors are bound to the filters they were issued for.
+    setInboxCursor(null);
     if (!selectedTenantId || !tokenInput.trim()) return;
     const requestSeq = ++inboxRequestSeq.current;
     setErrorMessage(null);
     try {
       const page = await fetchInboxEmails(tokenInput.trim(), selectedTenantId, next);
       // Ignore responses that were overtaken by a newer filter change or tenant switch.
-      if (requestSeq === inboxRequestSeq.current) setEmails(page.items);
+      if (requestSeq === inboxRequestSeq.current) showFirstInboxPage(page);
     } catch (err) {
       if (requestSeq === inboxRequestSeq.current) {
         setErrorMessage(err instanceof Error ? err.message : "Failed to filter inbox");
@@ -649,7 +693,9 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                 <h2 id="smart-inbox-heading" className="text-base font-semibold text-slate-900">
                   Smart Logistics Inbox (Sanitized Plain Text Only · M2)
                 </h2>
-                <span className="text-xs text-slate-600">{emails.length} message(s)</span>
+                <span className="text-xs text-slate-600">
+                  {emails.length} message(s){inboxCursor ? " loaded" : ""}
+                </span>
               </div>
 
               <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -793,6 +839,33 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                   </table>
                 </div>
               )}
+
+              {emails.length > 0 ? (
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <p
+                    ref={inboxStatusRef}
+                    role="status"
+                    tabIndex={-1}
+                    className="text-xs text-slate-600"
+                  >
+                    {inboxLoadingMore
+                      ? "Loading more messages…"
+                      : inboxCursor
+                        ? `Showing ${emails.length} messages. More are available.`
+                        : `Showing ${emails.length} message(s).`}
+                  </p>
+                  {inboxCursor ? (
+                    <button
+                      type="button"
+                      aria-disabled={inboxLoadingMore}
+                      onClick={handleLoadMoreEmails}
+                      className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      Load More Messages
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
 
               {selectedEmail ? (
                 <div className="mt-4 rounded border border-slate-200 bg-slate-50 p-4 text-sm">
