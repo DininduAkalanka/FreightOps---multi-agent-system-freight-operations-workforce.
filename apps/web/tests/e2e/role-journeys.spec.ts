@@ -213,6 +213,52 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(main).toContainText("No exceptions on this shipment or its linked documents.");
     await assertZeroSeriousA11yViolations(page, "Coordinator Shipment Detail");
 
+    // Documents: upload through the API, then verify the list and its scan filter.
+    const documentName = `e2e-packing-list-${suffix}.pdf`;
+    const documentBytes = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF";
+    const documentListRequest = page.waitForRequest(
+      (req) => req.method() === "GET" && req.url().endsWith("/api/v1/documents"),
+    );
+    await nav.getByRole("button", { name: "Documents", exact: true }).click();
+    const listRequest = await documentListRequest;
+    const documentsUrl = listRequest.url();
+    const authHeaders = {
+      Authorization: (await listRequest.headerValue("authorization")) ?? "",
+      "X-Tenant-ID": (await listRequest.headerValue("x-tenant-id")) ?? "",
+    };
+    const registered = await page.request.post(documentsUrl, {
+      headers: authHeaders,
+      data: {
+        filename: documentName,
+        declared_mime: "application/pdf",
+        expected_bytes: documentBytes.length,
+      },
+    });
+    expect(registered.status()).toBe(201);
+    const { document_id: documentId, upload_token: uploadToken } = await registered.json();
+    const completed = await page.request.post(`${documentsUrl}/${documentId}/complete`, {
+      headers: { ...authHeaders, "X-Upload-Token": uploadToken },
+      multipart: {
+        file: {
+          name: documentName,
+          mimeType: "application/pdf",
+          buffer: Buffer.from(documentBytes),
+        },
+      },
+    });
+    expect(completed.status()).toBe(200);
+    await page.getByRole("button", { name: "Refresh documents" }).click();
+    const documentRow = main.getByRole("row", { name: new RegExp(documentName) });
+    await expect(documentRow).toContainText("Clean");
+    await expect(documentRow).toContainText("Manual upload");
+    await assertZeroSeriousA11yViolations(page, "Coordinator Documents");
+    const blockedDocuments = page.waitForResponse((res) =>
+      res.url().endsWith("/api/v1/documents?scan_state=blocked"),
+    );
+    await page.locator("#document-scan-filter").selectOption("blocked");
+    expect((await blockedDocuments).status()).toBe(200);
+    await expect(documentRow).toHaveCount(0);
+
     // --- ROLE 2: PRICING OFFICER (CSV import + self-publish 403 block) ---
     await page.getByRole("button", { name: "Demo Pricing Officer" }).click();
     await expect(page.getByText(/Signed in as.*Acme Pricing/i)).toBeVisible();

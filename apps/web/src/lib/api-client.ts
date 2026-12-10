@@ -1,4 +1,5 @@
 import { fetchOrNetworkProblem, toApiProblemError } from "./api-problem";
+import { documentListQuery } from "./documents";
 import { EMPTY_INBOX_FILTERS, inboxFilterQuery, type EmailReviewReason, type InboxFilters } from "./inbox-triage";
 
 /** All API calls go through this so transport failures surface as typed `network` problems. */
@@ -1037,6 +1038,41 @@ export async function fetchShipmentHistory(
     throw await toApiProblemError("Shipment history", response);
   }
   return (await response.json()) as ShipmentHistoryOut;
+}
+
+export interface DocumentSummaryOut {
+  id: string;
+  email_id: string | null;
+  shipment_id: string | null;
+  filename: string;
+  doc_type: string;
+  parse_status: string;
+  scan_state: string;
+  scan_reason: string | null;
+  size_bytes: number;
+  created_at: string;
+}
+
+export async function fetchDocuments(
+  token: string,
+  tenantId: string,
+  scanState: string,
+  cursor: string | null,
+): Promise<CursorPage<DocumentSummaryOut>> {
+  const url = `${getApiBaseUrl()}/api/v1/documents${documentListQuery(scanState, cursor)}`;
+  const response = await apiFetch("Document list", url, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Document list", response);
+  }
+  return (await response.json()) as CursorPage<DocumentSummaryOut>;
 }
 
 export async function fetchLinkedDocument(

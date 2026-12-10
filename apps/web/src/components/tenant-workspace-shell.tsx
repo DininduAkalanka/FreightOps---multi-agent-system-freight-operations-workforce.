@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AdminWorkspacePanel } from "@/components/admin-workspace-panel";
+import { DocumentsPanel } from "@/components/documents-panel";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
 import { InvoiceReconciliationPanel } from "@/components/invoice-reconciliation-panel";
 import { KnowledgeRagPanel } from "@/components/knowledge-rag-panel";
@@ -77,6 +78,7 @@ export type WorkspaceTabId =
   | "quotations"
   | "review"
   | "operations"
+  | "documents"
   | "finance"
   | "knowledge"
   | "analytics"
@@ -478,6 +480,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
       label: "Shipments & Exceptions",
       count: me ? shipments.length + exceptions.length : undefined,
     },
+    { id: "documents", label: "Documents" },
     {
       id: "finance",
       label: "Finance Variance",
@@ -954,6 +957,15 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                   membership?.role ?? "coordinator",
                 );
               }}
+            />
+          ) : null}
+
+          {me && selectedTenantId && activeTab === "documents" ? (
+            <DocumentsPanel
+              key={selectedTenantId}
+              token={tokenInput.trim()}
+              tenantId={selectedTenantId}
+              role={activeRole}
             />
           ) : null}
 
