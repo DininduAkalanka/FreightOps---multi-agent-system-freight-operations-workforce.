@@ -194,11 +194,36 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await page.getByLabel("Shipment Reference").fill(shipRef);
     await page.getByLabel("Shipment Origin").fill("FRA");
     await page.getByLabel("Shipment Destination").fill("ORD");
+    // Simulate a second shipment page; signed cursors themselves are covered by the backend tests.
+    const isShipmentList = (url: URL) => url.pathname === "/api/v1/shipments";
+    const pagedShipRef = `E2E-PAGE2-${suffix}`;
+    await page.route(isShipmentList, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const url = new URL(route.request().url());
+      const isSecondPage = url.searchParams.get("cursor") === "e2e-ship-cursor";
+      url.searchParams.delete("cursor");
+      const response = await route.fetch({ url: url.toString() });
+      const body = await response.json();
+      const json = isSecondPage
+        ? {
+            items: [{ ...body.items[0], id: crypto.randomUUID(), external_ref: pagedShipRef }],
+            next_cursor: null,
+            has_more: false,
+          }
+        : { ...body, next_cursor: "e2e-ship-cursor", has_more: true };
+      await route.fulfill({ response, json });
+    });
     await page.getByRole("button", { name: "Create Manual Shipment" }).click();
     await expect(
       page.getByText("Created manual shipment (no carrier API booking in P0)."),
     ).toBeVisible();
     await expect(page.getByText(shipRef).first()).toBeVisible();
+    const loadMoreShipments = main.getByRole("button", { name: "Load more shipments" });
+    await loadMoreShipments.click();
+    await expect(page.getByText(pagedShipRef)).toBeVisible();
+    await expect(page.getByText(shipRef).first()).toBeVisible();
+    await expect(loadMoreShipments).toHaveCount(0);
+    await page.unroute(isShipmentList);
 
     // Shipment detail (UX): manual milestone history, linked documents and exception list.
     await page.locator("li", { hasText: shipRef }).getByRole("button", { name: "Mark booked" }).click();

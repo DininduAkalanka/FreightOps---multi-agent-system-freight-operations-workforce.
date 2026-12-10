@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   decideApproval,
   fetchQuoteDetail,
@@ -19,6 +19,7 @@ interface ReviewQueuePanelProps {
   tenantId: string;
   approvals: ApprovalOut[];
   onDecisionRecorded: () => Promise<void>;
+  loadMore?: ReactNode;
 }
 
 interface LoadedEvidence {
@@ -31,6 +32,7 @@ export function ReviewQueuePanel({
   tenantId,
   approvals,
   onDecisionRecorded,
+  loadMore,
 }: ReviewQueuePanelProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [evidence, setEvidence] = useState<LoadedEvidence | null>(null);
@@ -186,6 +188,7 @@ export function ReviewQueuePanel({
           </table>
         </div>
       )}
+      {loadMore}
 
       {selected ? (
         <section

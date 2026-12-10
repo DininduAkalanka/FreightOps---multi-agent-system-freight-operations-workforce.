@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   createCustomer,
   createShipment,
@@ -27,6 +27,9 @@ interface OpsWorkspacePanelProps {
   usage: UsageSummaryOut | null;
   metrics: DashboardMetricsOut | null;
   onRefresh: () => Promise<void>;
+  customersLoadMore?: ReactNode;
+  shipmentsLoadMore?: ReactNode;
+  exceptionsLoadMore?: ReactNode;
 }
 
 const NEXT_STAGE_MAP: Record<string, string | null> = {
@@ -49,6 +52,9 @@ export function OpsWorkspacePanel({
   usage,
   metrics,
   onRefresh,
+  customersLoadMore,
+  shipmentsLoadMore,
+  exceptionsLoadMore,
 }: OpsWorkspacePanelProps) {
   const [custName, setCustName] = useState("");
   const [custRef, setCustRef] = useState("");
@@ -267,6 +273,7 @@ export function OpsWorkspacePanel({
               ))}
             </ul>
           ) : null}
+          {customersLoadMore}
 
           <div className="mt-3 grid gap-2 border-t border-slate-100 pt-3 sm:grid-cols-5">
             <select
@@ -393,6 +400,7 @@ export function OpsWorkspacePanel({
               );
             })}
           </ul>
+          {shipmentsLoadMore}
           {(() => {
             const detailShipment = shipments.find((sh) => sh.id === detailShipmentId);
             return detailShipment ? (
@@ -483,6 +491,7 @@ export function OpsWorkspacePanel({
               </li>
             ))}
           </ul>
+          {exceptionsLoadMore}
         </div>
       </div>
     </section>

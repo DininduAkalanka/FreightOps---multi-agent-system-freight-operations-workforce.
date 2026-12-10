@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { AdminWorkspacePanel } from "@/components/admin-workspace-panel";
 import { DocumentsPanel } from "@/components/documents-panel";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
 import { InvoiceReconciliationPanel } from "@/components/invoice-reconciliation-panel";
 import { KnowledgeRagPanel } from "@/components/knowledge-rag-panel";
+import { LoadMoreBar } from "@/components/load-more-bar";
 import { NativeMailPanel } from "@/components/native-mail-panel";
 import { OpsWorkspacePanel } from "@/components/ops-workspace-panel";
 import { PrivacyGovernancePanel } from "@/components/privacy-governance-panel";
 import { QuoteEditorPanel } from "@/components/quote-editor-panel";
 import { ReviewQueuePanel } from "@/components/review-queue-panel";
-import { canViewAdminRecords } from "@/lib/admin-workspace";
+import { appendPage, canViewAdminRecords } from "@/lib/admin-workspace";
 import {
   CLASSIFICATION_OPTIONS,
   EMPTY_INBOX_FILTERS,
@@ -23,6 +24,7 @@ import {
   scanStateLabel,
   type InboxFilters,
 } from "@/lib/inbox-triage";
+import { refreshLimit, type PageRequest } from "@/lib/list-paging";
 import { formatAuditTimestamp } from "@/lib/provenance";
 import { confirmWorkspaceNavigation, useOnlineStatus } from "@/lib/use-browser-state";
 import {
@@ -83,6 +85,19 @@ export type WorkspaceTabId =
   | "knowledge"
   | "analytics"
   | "settings";
+
+/** Lists paged by the shell (the inbox pages separately because its cursor is filter-bound). */
+type PagedListKey =
+  | "aliases"
+  | "inquiries"
+  | "rateVersions"
+  | "quotes"
+  | "approvals"
+  | "customers"
+  | "shipments"
+  | "exceptions";
+
+const NO_CURSORS: Partial<Record<PagedListKey, string | null>> = {};
 
 const MOCK_DEMO_PERSONAS = [
   {
@@ -158,6 +173,12 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const isOnline = useOnlineStatus();
+  const [listCursors, setListCursors] = useState(NO_CURSORS);
+  const [loadingList, setLoadingList] = useState<PagedListKey | null>(null);
+  const loadingListRef = useRef(false);
+  // Any first-page reload or workspace switch supersedes a page that is still in flight.
+  const listEpoch = useRef(0);
+  const loadedCounts = useRef<Partial<Record<PagedListKey, number>>>({});
 
   useEffect(() => {
     const controller = new AbortController();
@@ -169,7 +190,74 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     return () => controller.abort();
   }, []);
 
+  /** Request that re-reads a list without hiding rows the user already loaded. */
+  function reloadRequest(key: PagedListKey): PageRequest {
+    return { limit: refreshLimit(loadedCounts.current[key] ?? 0) };
+  }
+
+  function showFirstPage<T>(
+    key: PagedListKey,
+    page: CursorPage<T>,
+    setItems: Dispatch<SetStateAction<T[]>>,
+  ) {
+    listEpoch.current += 1;
+    loadedCounts.current[key] = page.items.length;
+    setItems(page.items);
+    setListCursors((current) => ({ ...current, [key]: page.next_cursor }));
+  }
+
+  async function loadMoreList<T extends { id: string }>(
+    key: PagedListKey,
+    fetchPage: (token: string, tenantId: string, page: PageRequest) => Promise<CursorPage<T>>,
+    setItems: Dispatch<SetStateAction<T[]>>,
+  ): Promise<boolean> {
+    const cursor = listCursors[key];
+    const token = tokenInput.trim();
+    if (!cursor || !token || !selectedTenantId || loadingListRef.current) return false;
+    const epoch = listEpoch.current;
+    loadingListRef.current = true;
+    setLoadingList(key);
+    setErrorMessage(null);
+    try {
+      const page = await fetchPage(token, selectedTenantId, { cursor });
+      if (epoch !== listEpoch.current) return false;
+      loadedCounts.current[key] = (loadedCounts.current[key] ?? 0) + page.items.length;
+      setItems((current) => appendPage(current, page.items));
+      setListCursors((current) => ({ ...current, [key]: page.next_cursor }));
+      return page.next_cursor === null;
+    } catch (err) {
+      if (epoch === listEpoch.current) {
+        setErrorMessage(err instanceof Error ? err.message : "Failed to load more records");
+      }
+      return false;
+    } finally {
+      loadingListRef.current = false;
+      setLoadingList(null);
+    }
+  }
+
+  function loadMoreBar<T extends { id: string }>(
+    key: PagedListKey,
+    noun: string,
+    items: readonly T[],
+    fetchPage: (token: string, tenantId: string, page: PageRequest) => Promise<CursorPage<T>>,
+    setItems: Dispatch<SetStateAction<T[]>>,
+  ) {
+    return (
+      <LoadMoreBar
+        noun={noun}
+        count={items.length}
+        hasMore={Boolean(listCursors[key])}
+        loading={loadingList === key}
+        onLoadMore={() => loadMoreList(key, fetchPage, setItems)}
+      />
+    );
+  }
+
   function resetTenantCollections() {
+    listEpoch.current += 1;
+    loadedCounts.current = {};
+    setListCursors(NO_CURSORS);
     setAliases([]);
     setEmails([]);
     setInboxFilters(EMPTY_INBOX_FILTERS);
@@ -195,8 +283,8 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
 
   async function loadTenantData(token: string, tenantId: string, role: string) {
     setActiveRole(role);
-    const aliasPage = await fetchInboundAliases(token, tenantId);
-    setAliases(aliasPage.items);
+    const aliasPage = await fetchInboundAliases(token, tenantId, reloadRequest("aliases"));
+    showFirstPage("aliases", aliasPage, setAliases);
     if (role !== "tenant_admin") {
       const inboxSeq = ++inboxRequestSeq.current;
       const [
@@ -212,25 +300,25 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
         metricsRes,
       ] = await Promise.all([
         fetchInboxEmails(token, tenantId),
-        fetchInquiries(token, tenantId),
-        fetchRateVersions(token, tenantId),
-        fetchQuotes(token, tenantId),
-        fetchApprovals(token, tenantId),
-        fetchCustomers(token, tenantId),
-        fetchShipments(token, tenantId),
-        fetchExceptions(token, tenantId),
+        fetchInquiries(token, tenantId, reloadRequest("inquiries")),
+        fetchRateVersions(token, tenantId, reloadRequest("rateVersions")),
+        fetchQuotes(token, tenantId, reloadRequest("quotes")),
+        fetchApprovals(token, tenantId, reloadRequest("approvals")),
+        fetchCustomers(token, tenantId, reloadRequest("customers")),
+        fetchShipments(token, tenantId, reloadRequest("shipments")),
+        fetchExceptions(token, tenantId, reloadRequest("exceptions")),
         fetchUsageSummary(token, tenantId),
         fetchDashboardMetrics(token, tenantId),
       ]);
       // A filter applied while this initial (unfiltered) load was in flight takes precedence.
       if (inboxSeq === inboxRequestSeq.current) showFirstInboxPage(inboxPage);
-      setInquiries(inquiryPage.items);
-      setRateVersions(ratesPage.items);
-      setQuotes(quotesPage.items);
-      setApprovals(approvalsPage.items);
-      setCustomers(custPage.items);
-      setShipments(shipPage.items);
-      setExceptions(excPage.items);
+      showFirstPage("inquiries", inquiryPage, setInquiries);
+      showFirstPage("rateVersions", ratesPage, setRateVersions);
+      showFirstPage("quotes", quotesPage, setQuotes);
+      showFirstPage("approvals", approvalsPage, setApprovals);
+      showFirstPage("customers", custPage, setCustomers);
+      showFirstPage("shipments", shipPage, setShipments);
+      showFirstPage("exceptions", excPage, setExceptions);
       setUsageSummary(usageRes);
       setMetricsSummary(metricsRes);
       setPrivacyExports([]);
@@ -368,10 +456,10 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
       setSelectedInquiry(extracted);
       const requestSeq = ++inboxRequestSeq.current;
       const [inquiryPage, inboxPage] = await Promise.all([
-        fetchInquiries(tokenInput.trim(), selectedTenantId),
+        fetchInquiries(tokenInput.trim(), selectedTenantId, reloadRequest("inquiries")),
         fetchInboxEmails(tokenInput.trim(), selectedTenantId, inboxFilters),
       ]);
-      setInquiries(inquiryPage.items);
+      showFirstPage("inquiries", inquiryPage, setInquiries);
       if (requestSeq === inboxRequestSeq.current) showFirstInboxPage(inboxPage);
       setActiveTab("inquiries");
     } catch (err) {
@@ -900,6 +988,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               selectedInquiry={selectedInquiry}
               onSelectInquiry={handleSelectInquiry}
               onInquiryUpdated={handleInquiryUpdated}
+              loadMore={loadMoreBar("inquiries", "inquiries", inquiries, fetchInquiries, setInquiries)}
             />
           ) : null}
 
@@ -912,14 +1001,21 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               inquiries={inquiries}
               rateVersions={rateVersions}
               quotes={quotes}
-              onDataRefresh={(nextRates, nextQuotes) => {
-                setRateVersions(nextRates);
-                setQuotes(nextQuotes);
+              onDataRefresh={async () => {
+                const [ratesPage, quotesPage] = await Promise.all([
+                  fetchRateVersions(tokenInput.trim(), selectedTenantId, reloadRequest("rateVersions")),
+                  fetchQuotes(tokenInput.trim(), selectedTenantId, reloadRequest("quotes")),
+                ]);
+                showFirstPage("rateVersions", ratesPage, setRateVersions);
+                showFirstPage("quotes", quotesPage, setQuotes);
               }}
               onApprovalsChanged={async () => {
-                const page = await fetchApprovals(tokenInput.trim(), selectedTenantId);
-                setApprovals(page.items);
+                const page = await fetchApprovals(tokenInput.trim(), selectedTenantId, reloadRequest("approvals"));
+                showFirstPage("approvals", page, setApprovals);
               }}
+              inquiriesLoadMore={loadMoreBar("inquiries", "inquiries", inquiries, fetchInquiries, setInquiries)}
+              ratesLoadMore={loadMoreBar("rateVersions", "rate versions", rateVersions, fetchRateVersions, setRateVersions)}
+              quotesLoadMore={loadMoreBar("quotes", "quotes", quotes, fetchQuotes, setQuotes)}
             />
           ) : null}
 
@@ -930,12 +1026,13 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               approvals={approvals}
               onDecisionRecorded={async () => {
                 const [appPage, qPage] = await Promise.all([
-                  fetchApprovals(tokenInput.trim(), selectedTenantId),
-                  fetchQuotes(tokenInput.trim(), selectedTenantId),
+                  fetchApprovals(tokenInput.trim(), selectedTenantId, reloadRequest("approvals")),
+                  fetchQuotes(tokenInput.trim(), selectedTenantId, reloadRequest("quotes")),
                 ]);
-                setApprovals(appPage.items);
-                setQuotes(qPage.items);
+                showFirstPage("approvals", appPage, setApprovals);
+                showFirstPage("quotes", qPage, setQuotes);
               }}
+              loadMore={loadMoreBar("approvals", "approval requests", approvals, fetchApprovals, setApprovals)}
             />
           ) : null}
 
@@ -949,6 +1046,9 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               exceptions={exceptions}
               usage={usageSummary}
               metrics={metricsSummary}
+              customersLoadMore={loadMoreBar("customers", "customers", customers, fetchCustomers, setCustomers)}
+              shipmentsLoadMore={loadMoreBar("shipments", "shipments", shipments, fetchShipments, setShipments)}
+              exceptionsLoadMore={loadMoreBar("exceptions", "exceptions", exceptions, fetchExceptions, setExceptions)}
               onRefresh={async () => {
                 const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
                 await loadTenantData(
@@ -977,6 +1077,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               financeEnabled={Boolean(capabilities?.p2_capabilities?.invoice_reconciliation)}
               quotes={quotes}
               reconciliations={reconciliations}
+              quotesLoadMore={loadMoreBar("quotes", "quotes", quotes, fetchQuotes, setQuotes)}
               onRefresh={async () => {
                 const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
                 await loadTenantData(
@@ -1028,6 +1129,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                     ))}
                   </ul>
                 )}
+                {loadMoreBar("aliases", "aliases", aliases, fetchInboundAliases, setAliases)}
               </section>
 
               {canViewAdminRecords(activeRole) ? (
