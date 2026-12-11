@@ -70,7 +70,7 @@ export function describeReviewReasons(codes: readonly string[]): string[] {
 }
 
 /** Build the allowlisted query string for `GET /api/v1/emails` (unknown values are dropped). */
-export function inboxFilterQuery(filters: InboxFilters): string {
+export function inboxFilterQuery(filters: InboxFilters, cursor: string | null = null): string {
   const params = new URLSearchParams();
   if (labelFrom(SCAN_STATE_OPTIONS, filters.scanState)) {
     params.set("scan_state", filters.scanState);
@@ -78,10 +78,23 @@ export function inboxFilterQuery(filters: InboxFilters): string {
   if (labelFrom(CLASSIFICATION_OPTIONS, filters.classification)) {
     params.set("classification", filters.classification);
   }
+  if (cursor) {
+    params.set("cursor", cursor);
+  }
   const query = params.toString();
   return query ? `?${query}` : "";
 }
 
 export function hasActiveInboxFilters(filters: InboxFilters): boolean {
   return inboxFilterQuery(filters) !== "";
+}
+
+/** Append a page without repeating rows already shown; the newer copy of a row wins. */
+export function mergeInboxPage<T extends { id: string }>(
+  current: readonly T[],
+  next: readonly T[],
+): T[] {
+  const merged = new Map(current.map((row) => [row.id, row]));
+  for (const row of next) merged.set(row.id, row);
+  return [...merged.values()];
 }

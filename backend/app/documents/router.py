@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, File, Header, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
 from app.core.config import Settings
 from app.core.errors import AppProblemError
+from app.core.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, CursorPage
 from app.documents.extraction import (
     DocumentCompareIn,
     DocumentCompareOut,
@@ -20,10 +21,16 @@ from app.documents.extraction import (
     extract_and_match_document,
     link_document_to_shipment,
 )
-from app.documents.schemas import DocumentOut, DocumentRegisterIn, DocumentRegisterOut
+from app.documents.schemas import (
+    DocumentOut,
+    DocumentRegisterIn,
+    DocumentRegisterOut,
+    DocumentScanStateFilter,
+)
 from app.documents.service import (
     complete_quarantined_document,
     get_document_detail,
+    list_documents,
     register_quarantined_document,
 )
 from app.documents.storage import ObjectStoragePort
@@ -95,6 +102,28 @@ async def complete_document_upload(
     )
     db.commit()
     return out
+
+
+@router.get("/documents", response_model=CursorPage[DocumentOut])
+def list_documents_endpoint(
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
+    scan_state: DocumentScanStateFilter | None = Query(default=None),
+    ctx: TenantContext = Depends(
+        require_roles("coordinator", "pricing_officer", "reviewer", "manager")
+    ),
+    settings: Settings = Depends(get_settings_dep),
+    db: Session = Depends(get_db),
+) -> CursorPage[DocumentOut]:
+    """List tenant document status and scan metadata, newest first (never file content)."""
+    return list_documents(
+        db,
+        ctx=ctx,
+        settings=settings,
+        scan_state=scan_state,
+        cursor=cursor,
+        limit=limit,
+    )
 
 
 @router.get("/documents/{document_id}", response_model=DocumentOut)

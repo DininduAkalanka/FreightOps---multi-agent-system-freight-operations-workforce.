@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
@@ -14,6 +14,13 @@ from app.auth.dependencies import TenantContext
 from app.core.config import Settings
 from app.core.errors import AppProblemError
 from app.core.logging import trace_id_ctx
+from app.core.pagination import (
+    DEFAULT_PAGE_LIMIT,
+    MAX_PAGE_LIMIT,
+    CursorPage,
+    decode_cursor,
+    encode_cursor,
+)
 from app.core.telemetry import telemetry_registry
 from app.documents.models import Document, StoredObject
 from app.documents.schemas import DocumentOut, DocumentRegisterIn, DocumentRegisterOut
@@ -291,6 +298,67 @@ def get_document_detail(
         )
     doc, stored_obj = row
     return _to_document_out(doc, stored_obj)
+
+
+def list_documents(
+    db: Session,
+    *,
+    ctx: TenantContext,
+    settings: Settings,
+    scan_state: str | None = None,
+    cursor: str | None = None,
+    limit: int = DEFAULT_PAGE_LIMIT,
+) -> CursorPage[DocumentOut]:
+    """List tenant documents with signed cursors bound to tenant, route and filter."""
+    page_size = max(1, min(limit, MAX_PAGE_LIMIT))
+    secret = settings.secret_key.get_secret_value()
+    route = "documents:list"
+    filter_fp = scan_state or ""
+    stmt = (
+        select(Document, StoredObject)
+        .join(
+            StoredObject,
+            (StoredObject.tenant_id == Document.tenant_id)
+            & (StoredObject.id == Document.object_id),
+        )
+        .where(Document.tenant_id == ctx.tenant_id)
+    )
+    if scan_state is not None:
+        stmt = stmt.where(StoredObject.scan_state == scan_state)
+    if cursor is not None:
+        last_dt, last_id = decode_cursor(
+            cursor,
+            secret=secret,
+            expected_tenant_id=ctx.tenant_id,
+            expected_route=route,
+            expected_filter_fingerprint=filter_fp,
+        )
+        stmt = stmt.where(
+            or_(
+                Document.created_at < last_dt,
+                and_(Document.created_at == last_dt, Document.id < last_id),
+            )
+        )
+    stmt = stmt.order_by(Document.created_at.desc(), Document.id.desc()).limit(page_size + 1)
+    rows = db.execute(stmt).all()
+    has_more = len(rows) > page_size
+    page_rows = rows[:page_size]
+    next_cursor: str | None = None
+    if has_more and page_rows:
+        last_doc = page_rows[-1][0]
+        next_cursor = encode_cursor(
+            secret=secret,
+            tenant_id=ctx.tenant_id,
+            route=route,
+            created_at=last_doc.created_at,
+            item_id=last_doc.id,
+            filter_fingerprint=filter_fp,
+        )
+    return CursorPage(
+        items=[_to_document_out(doc, obj) for doc, obj in page_rows],
+        next_cursor=next_cursor,
+        has_more=has_more,
+    )
 
 
 def _to_document_out(doc: Document, obj: StoredObject) -> DocumentOut:

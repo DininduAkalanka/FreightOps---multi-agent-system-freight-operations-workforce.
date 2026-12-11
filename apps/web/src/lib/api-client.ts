@@ -1,10 +1,12 @@
 import { fetchOrNetworkProblem, toApiProblemError } from "./api-problem";
+import { pageQuery, type PageRequest } from "./list-paging";
 import { EMPTY_INBOX_FILTERS, inboxFilterQuery, type EmailReviewReason, type InboxFilters } from "./inbox-triage";
 
 /** All API calls go through this so transport failures surface as typed `network` problems. */
 const apiFetch = (action: string, input: string, init?: RequestInit) =>
   fetchOrNetworkProblem(action, input, init);
 
+import { documentListQuery } from "./documents";
 export { ApiProblemError } from "./api-problem";
 export type { ApiErrorKind } from "./api-problem";
 
@@ -414,6 +416,31 @@ export interface UsageSummaryOut {
   quota_exceeded: boolean;
 }
 
+export interface TenantMemberOut {
+  id: string;
+  tenant_id: string;
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  status: string;
+  created_at: string;
+  version: number;
+}
+
+/** The API also returns a redacted change payload; the workspace deliberately does not use it. */
+export interface AuditEventOut {
+  id: string;
+  actor_kind: string;
+  actor_id: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  correlation_id: string;
+  policy_result: string;
+  created_at: string;
+}
+
 export interface DashboardMetricsOut {
   emails_total: number;
   inquiries_by_status: Record<string, number>;
@@ -517,8 +544,9 @@ export async function fetchMe(token: string): Promise<MeResponse> {
 export async function fetchInboundAliases(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<InboundAliasOut>> {
-  const response = await apiFetch("Inbound alias lookup", `${getApiBaseUrl()}/api/v1/inbound-aliases`, {
+  const response = await apiFetch("Inbound alias lookup", `${getApiBaseUrl()}/api/v1/inbound-aliases${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -537,8 +565,9 @@ export async function fetchInboxEmails(
   token: string,
   tenantId: string,
   filters: InboxFilters = EMPTY_INBOX_FILTERS,
+  cursor: string | null = null,
 ): Promise<CursorPage<EmailSummaryOut>> {
-  const query = inboxFilterQuery(filters);
+  const query = inboxFilterQuery(filters, cursor);
   const response = await apiFetch("Inbox lookup", `${getApiBaseUrl()}/api/v1/emails${query}`, {
     method: "GET",
     headers: {
@@ -597,8 +626,9 @@ export async function triggerEmailExtraction(
 export async function fetchInquiries(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<InquirySummaryOut>> {
-  const response = await apiFetch("Inquiry list", `${getApiBaseUrl()}/api/v1/inquiries`, {
+  const response = await apiFetch("Inquiry list", `${getApiBaseUrl()}/api/v1/inquiries${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -682,8 +712,9 @@ export async function confirmInquiry(
 export async function fetchRateVersions(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<RateVersionSummaryOut>> {
-  const response = await apiFetch("Rate version list", `${getApiBaseUrl()}/api/v1/rate-versions`, {
+  const response = await apiFetch("Rate version list", `${getApiBaseUrl()}/api/v1/rate-versions${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -750,8 +781,9 @@ export async function publishRateVersion(
 export async function fetchQuotes(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<QuoteSummaryOut>> {
-  const response = await apiFetch("Quote list", `${getApiBaseUrl()}/api/v1/quotes`, {
+  const response = await apiFetch("Quote list", `${getApiBaseUrl()}/api/v1/quotes${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -840,8 +872,9 @@ export async function submitQuote(
 export async function fetchApprovals(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<ApprovalOut>> {
-  const response = await apiFetch("Approval queue", `${getApiBaseUrl()}/api/v1/approvals`, {
+  const response = await apiFetch("Approval queue", `${getApiBaseUrl()}/api/v1/approvals${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -910,8 +943,9 @@ export async function exportApprovedQuote(
 export async function fetchCustomers(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<CustomerOut>> {
-  const response = await apiFetch("Customer list", `${getApiBaseUrl()}/api/v1/customers`, {
+  const response = await apiFetch("Customer list", `${getApiBaseUrl()}/api/v1/customers${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -951,8 +985,9 @@ export async function createCustomer(
 export async function fetchShipments(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<ShipmentOut>> {
-  const response = await apiFetch("Shipment list", `${getApiBaseUrl()}/api/v1/shipments`, {
+  const response = await apiFetch("Shipment list", `${getApiBaseUrl()}/api/v1/shipments${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1011,6 +1046,41 @@ export async function fetchShipmentHistory(
     throw await toApiProblemError("Shipment history", response);
   }
   return (await response.json()) as ShipmentHistoryOut;
+}
+
+export interface DocumentSummaryOut {
+  id: string;
+  email_id: string | null;
+  shipment_id: string | null;
+  filename: string;
+  doc_type: string;
+  parse_status: string;
+  scan_state: string;
+  scan_reason: string | null;
+  size_bytes: number;
+  created_at: string;
+}
+
+export async function fetchDocuments(
+  token: string,
+  tenantId: string,
+  scanState: string,
+  cursor: string | null,
+): Promise<CursorPage<DocumentSummaryOut>> {
+  const url = `${getApiBaseUrl()}/api/v1/documents${documentListQuery(scanState, cursor)}`;
+  const response = await apiFetch("Document list", url, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Document list", response);
+  }
+  return (await response.json()) as CursorPage<DocumentSummaryOut>;
 }
 
 export async function fetchLinkedDocument(
@@ -1094,8 +1164,9 @@ export async function updateShipmentStatus(
 export async function fetchExceptions(
   token: string,
   tenantId: string,
+  page: PageRequest = {},
 ): Promise<CursorPage<ExceptionOut>> {
-  const response = await apiFetch("Exception list", `${getApiBaseUrl()}/api/v1/exceptions`, {
+  const response = await apiFetch("Exception list", `${getApiBaseUrl()}/api/v1/exceptions${pageQuery(page)}`, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -1159,6 +1230,48 @@ export async function reopenException(
     throw await toApiProblemError("Exception reopen", response);
   }
   return (await response.json()) as ExceptionOut;
+}
+
+export async function fetchTenantMembers(
+  token: string,
+  tenantId: string,
+  cursor: string | null = null,
+): Promise<CursorPage<TenantMemberOut>> {
+  const query = cursor ? `?${new URLSearchParams({ cursor }).toString()}` : "";
+  const response = await apiFetch("Member lookup", `${getApiBaseUrl()}/api/v1/memberships/tenant${query}`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Member lookup", response);
+  }
+  return (await response.json()) as CursorPage<TenantMemberOut>;
+}
+
+export async function fetchAuditEvents(
+  token: string,
+  tenantId: string,
+  cursor: string | null = null,
+): Promise<CursorPage<AuditEventOut>> {
+  const query = cursor ? `?${new URLSearchParams({ cursor }).toString()}` : "";
+  const response = await apiFetch("Audit trail lookup", `${getApiBaseUrl()}/api/v1/audit${query}`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Audit trail lookup", response);
+  }
+  return (await response.json()) as CursorPage<AuditEventOut>;
 }
 
 export async function fetchUsageSummary(

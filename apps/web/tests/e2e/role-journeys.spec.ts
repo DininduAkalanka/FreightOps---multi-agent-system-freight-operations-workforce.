@@ -108,10 +108,35 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     );
     await page.locator("#inbox-scan-filter").selectOption("clean");
     expect((await filteredInbox).status()).toBe(200);
+    // Simulate a second page; signed cursors themselves are covered by the backend tests.
+    const isInboxList = (url: URL) => url.pathname === "/api/v1/emails";
+    await page.route(isInboxList, async (route) => {
+      const url = new URL(route.request().url());
+      const isSecondPage = url.searchParams.get("cursor") === "e2e-cursor";
+      url.searchParams.delete("cursor");
+      const response = await route.fetch({ url: url.toString() });
+      const body = await response.json();
+      const json = isSecondPage
+        ? {
+            items: [
+              { ...body.items[0], id: crypto.randomUUID(), subject: "E2E second page message" },
+            ],
+            next_cursor: null,
+            has_more: false,
+          }
+        : { ...body, next_cursor: "e2e-cursor", has_more: true };
+      await route.fulfill({ response, json });
+    });
     const unfilteredInbox = page.waitForResponse((res) => res.url().endsWith("/api/v1/emails"));
     await page.locator("#inbox-scan-filter").selectOption("");
     expect((await unfilteredInbox).status()).toBe(200);
     await expect(inspectBtn).toBeVisible();
+    const loadMore = page.getByRole("button", { name: "Load More Messages" });
+    await loadMore.click();
+    await expect(page.getByRole("cell", { name: "E2E second page message" })).toBeVisible();
+    await expect(inspectBtn).toBeVisible();
+    await expect(loadMore).toHaveCount(0);
+    await page.unroute(isInboxList);
 
     // Switch to Inquiries, review inquiry, auto-populated fields check (DEF-FE-02), correct & confirm.
     const nav = page.getByRole("navigation");
@@ -169,11 +194,36 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await page.getByLabel("Shipment Reference").fill(shipRef);
     await page.getByLabel("Shipment Origin").fill("FRA");
     await page.getByLabel("Shipment Destination").fill("ORD");
+    // Simulate a second shipment page; signed cursors themselves are covered by the backend tests.
+    const isShipmentList = (url: URL) => url.pathname === "/api/v1/shipments";
+    const pagedShipRef = `E2E-PAGE2-${suffix}`;
+    await page.route(isShipmentList, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const url = new URL(route.request().url());
+      const isSecondPage = url.searchParams.get("cursor") === "e2e-ship-cursor";
+      url.searchParams.delete("cursor");
+      const response = await route.fetch({ url: url.toString() });
+      const body = await response.json();
+      const json = isSecondPage
+        ? {
+            items: [{ ...body.items[0], id: crypto.randomUUID(), external_ref: pagedShipRef }],
+            next_cursor: null,
+            has_more: false,
+          }
+        : { ...body, next_cursor: "e2e-ship-cursor", has_more: true };
+      await route.fulfill({ response, json });
+    });
     await page.getByRole("button", { name: "Create Manual Shipment" }).click();
     await expect(
       page.getByText("Created manual shipment (no carrier API booking in P0)."),
     ).toBeVisible();
     await expect(page.getByText(shipRef).first()).toBeVisible();
+    const loadMoreShipments = main.getByRole("button", { name: "Load more shipments" });
+    await loadMoreShipments.click();
+    await expect(page.getByText(pagedShipRef)).toBeVisible();
+    await expect(page.getByText(shipRef).first()).toBeVisible();
+    await expect(loadMoreShipments).toHaveCount(0);
+    await page.unroute(isShipmentList);
 
     // Shipment detail (UX): manual milestone history, linked documents and exception list.
     await page.locator("li", { hasText: shipRef }).getByRole("button", { name: "Mark booked" }).click();
@@ -187,6 +237,52 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(main).toContainText("No documents linked to this shipment.");
     await expect(main).toContainText("No exceptions on this shipment or its linked documents.");
     await assertZeroSeriousA11yViolations(page, "Coordinator Shipment Detail");
+
+    // Documents: upload through the API, then verify the list and its scan filter.
+    const documentName = `e2e-packing-list-${suffix}.pdf`;
+    const documentBytes = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF";
+    const documentListRequest = page.waitForRequest(
+      (req) => req.method() === "GET" && req.url().endsWith("/api/v1/documents"),
+    );
+    await nav.getByRole("button", { name: "Documents", exact: true }).click();
+    const listRequest = await documentListRequest;
+    const documentsUrl = listRequest.url();
+    const authHeaders = {
+      Authorization: (await listRequest.headerValue("authorization")) ?? "",
+      "X-Tenant-ID": (await listRequest.headerValue("x-tenant-id")) ?? "",
+    };
+    const registered = await page.request.post(documentsUrl, {
+      headers: authHeaders,
+      data: {
+        filename: documentName,
+        declared_mime: "application/pdf",
+        expected_bytes: documentBytes.length,
+      },
+    });
+    expect(registered.status()).toBe(201);
+    const { document_id: documentId, upload_token: uploadToken } = await registered.json();
+    const completed = await page.request.post(`${documentsUrl}/${documentId}/complete`, {
+      headers: { ...authHeaders, "X-Upload-Token": uploadToken },
+      multipart: {
+        file: {
+          name: documentName,
+          mimeType: "application/pdf",
+          buffer: Buffer.from(documentBytes),
+        },
+      },
+    });
+    expect(completed.status()).toBe(200);
+    await page.getByRole("button", { name: "Refresh documents" }).click();
+    const documentRow = main.getByRole("row", { name: new RegExp(documentName) });
+    await expect(documentRow).toContainText("Clean");
+    await expect(documentRow).toContainText("Manual upload");
+    await assertZeroSeriousA11yViolations(page, "Coordinator Documents");
+    const blockedDocuments = page.waitForResponse((res) =>
+      res.url().endsWith("/api/v1/documents?scan_state=blocked"),
+    );
+    await page.locator("#document-scan-filter").selectOption("blocked");
+    expect((await blockedDocuments).status()).toBe(200);
+    await expect(documentRow).toHaveCount(0);
 
     // --- ROLE 2: PRICING OFFICER (CSV import + self-publish 403 block) ---
     await page.getByRole("button", { name: "Demo Pricing Officer" }).click();
@@ -266,6 +362,12 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(page.getByText(/Generated tenant privacy export/i)).toBeVisible();
     await page.getByRole("button", { name: "Reconcile Tombstones" }).click();
     await expect(page.getByText(/Reconciled \d+ deletion tombstone/i)).toBeVisible();
+    // Admin records: members, usage limit and the append-only audit trail.
+    await expect(main.getByRole("region", { name: "Workspace members", exact: true })).toContainText("Tenant administrator");
+    await expect(main.getByText(/\d+ of \d+ AI operations used in/)).toBeVisible();
+    const auditRegion = main.getByRole("region", { name: "Audit trail events" });
+    await expect(auditRegion).toBeVisible();
+    await expect(auditRegion).toContainText("Allowed");
     await assertZeroSeriousA11yViolations(page, "Admin Privacy Governance");
 
     expect(server5xx, `Unexpected 5xx API responses: ${JSON.stringify(server5xx)}`).toEqual([]);
