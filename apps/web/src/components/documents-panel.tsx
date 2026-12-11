@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { DocumentUploadForm } from "@/components/document-upload-form";
 import { ListControls, usePagedList } from "@/components/paged-list";
 import { fetchDocuments, type DocumentSummaryOut } from "@/lib/api-client";
+import { canUploadDocuments } from "@/lib/document-upload";
 import {
   DOCUMENT_SCAN_OPTIONS,
   canViewDocuments,
@@ -32,7 +34,7 @@ export function DocumentsPanel({ token, tenantId, role }: DocumentsPanelProps) {
         Documents
       </h2>
       {canViewDocuments(role) ? (
-        <DocumentList token={token} tenantId={tenantId} />
+        <DocumentList token={token} tenantId={tenantId} role={role} />
       ) : (
         <p className="mt-2 text-sm text-slate-600">Your role does not have access to documents.</p>
       )}
@@ -40,7 +42,7 @@ export function DocumentsPanel({ token, tenantId, role }: DocumentsPanelProps) {
   );
 }
 
-function DocumentList({ token, tenantId }: Omit<DocumentsPanelProps, "role">) {
+function DocumentList({ token, tenantId, role }: DocumentsPanelProps) {
   const [scanFilter, setScanFilter] = useState("");
   const fetchPage = useCallback(
     (cursor: string | null) => fetchDocuments(token, tenantId, scanFilter, cursor),
@@ -50,6 +52,13 @@ function DocumentList({ token, tenantId }: Omit<DocumentsPanelProps, "role">) {
 
   return (
     <>
+      {canUploadDocuments(role) ? (
+        <DocumentUploadForm
+          token={token}
+          tenantId={tenantId}
+          onUploadFinished={() => documents.load(null)}
+        />
+      ) : null}
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <div>
           <label htmlFor="document-scan-filter" className="block text-xs font-medium text-slate-700">

@@ -1083,6 +1083,62 @@ export async function fetchDocuments(
   return (await response.json()) as CursorPage<DocumentSummaryOut>;
 }
 
+interface DocumentRegisterOut {
+  document_id: string;
+  object_id: string;
+  parse_status: string;
+  upload_token: string;
+}
+
+/**
+ * Register a quarantined upload, then send the bytes with its short-lived one-time token.
+ * Resolves only when the server's security scan passed; a blocked file rejects with its reason.
+ */
+export async function uploadDocument(
+  token: string,
+  tenantId: string,
+  file: File,
+  mime: string,
+): Promise<void> {
+  const registerUrl = `${getApiBaseUrl()}/api/v1/documents`;
+  const registration = await apiFetch("Document registration", registerUrl, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({
+      filename: file.name,
+      declared_mime: mime,
+      expected_bytes: file.size,
+    }),
+  });
+  if (!registration.ok) {
+    throw await toApiProblemError("Document registration", registration);
+  }
+  const registered = (await registration.json()) as DocumentRegisterOut;
+
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const uploadUrl = `${registerUrl}/${encodeURIComponent(registered.document_id)}/complete`;
+  // No Content-Type here: the browser must add the multipart boundary itself.
+  const response = await apiFetch("Document upload", uploadUrl, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+      "X-Upload-Token": registered.upload_token,
+    },
+    body: form,
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Document upload", response);
+  }
+}
+
 export async function fetchLinkedDocument(
   token: string,
   tenantId: string,
