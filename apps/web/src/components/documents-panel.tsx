@@ -1,9 +1,17 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { DocumentCompareBar } from "@/components/document-compare-bar";
+import { DocumentProcessPanel } from "@/components/document-process-panel";
 import { DocumentUploadForm } from "@/components/document-upload-form";
 import { ListControls, usePagedList } from "@/components/paged-list";
 import { fetchDocuments, type DocumentSummaryOut } from "@/lib/api-client";
+import {
+  canProcessDocuments,
+  isComparable,
+  isProcessable,
+  toggleSelection,
+} from "@/lib/document-processing";
 import { canUploadDocuments } from "@/lib/document-upload";
 import {
   DOCUMENT_SCAN_OPTIONS,
@@ -14,17 +22,20 @@ import {
   formatFileSize,
 } from "@/lib/documents";
 import { formatAuditTimestamp } from "@/lib/provenance";
+import { confirmWorkspaceNavigation } from "@/lib/use-browser-state";
 
 interface DocumentsPanelProps {
   token: string;
   tenantId: string;
   role: string;
+  /** Refreshes the other workspace screens after documents are linked or compared. */
+  onRecordsChanged: () => Promise<void>;
 }
 
 const TH = "px-2 py-1.5 font-medium";
 const TD = "px-2 py-1.5";
 
-export function DocumentsPanel({ token, tenantId, role }: DocumentsPanelProps) {
+export function DocumentsPanel(props: DocumentsPanelProps) {
   return (
     <section
       aria-labelledby="documents-heading"
@@ -33,8 +44,8 @@ export function DocumentsPanel({ token, tenantId, role }: DocumentsPanelProps) {
       <h2 id="documents-heading" className="text-base font-semibold text-slate-900">
         Documents
       </h2>
-      {canViewDocuments(role) ? (
-        <DocumentList token={token} tenantId={tenantId} role={role} />
+      {canViewDocuments(props.role) ? (
+        <DocumentList {...props} />
       ) : (
         <p className="mt-2 text-sm text-slate-600">Your role does not have access to documents.</p>
       )}
@@ -42,13 +53,31 @@ export function DocumentsPanel({ token, tenantId, role }: DocumentsPanelProps) {
   );
 }
 
-function DocumentList({ token, tenantId, role }: DocumentsPanelProps) {
+function DocumentList({ token, tenantId, role, onRecordsChanged }: DocumentsPanelProps) {
+  const canProcess = canProcessDocuments(role);
+  const [processing, setProcessing] = useState<DocumentSummaryOut | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [scanFilter, setScanFilter] = useState("");
   const fetchPage = useCallback(
     (cursor: string | null) => fetchDocuments(token, tenantId, scanFilter, cursor),
     [token, tenantId, scanFilter],
   );
   const documents = usePagedList<DocumentSummaryOut>(fetchPage, "Failed to load documents");
+  // Only documents still listed and comparable count, so nothing hidden is ever compared.
+  const selected = documents.items.filter(
+    (doc) => selectedIds.includes(doc.id) && isComparable(doc),
+  );
+
+  async function refreshOtherScreens() {
+    setRefreshError(null);
+    try {
+      await onRecordsChanged();
+    } catch {
+      // The change itself was saved, so this must not look like a failed action.
+      setRefreshError("Your change was saved, but the other screens could not be refreshed.");
+    }
+  }
 
   return (
     <>
@@ -92,6 +121,7 @@ function DocumentList({ token, tenantId, role }: DocumentsPanelProps) {
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-300 text-slate-700">
+                {canProcess ? <th scope="col" className={TH}>Compare</th> : null}
                 <th scope="col" className={TH}>File Name</th>
                 <th scope="col" className={TH}>Type</th>
                 <th scope="col" className={TH}>Security Scan</th>
@@ -100,11 +130,30 @@ function DocumentList({ token, tenantId, role }: DocumentsPanelProps) {
                 <th scope="col" className={TH}>Shipment</th>
                 <th scope="col" className={TH}>Size</th>
                 <th scope="col" className={TH}>Received (UTC)</th>
+                {canProcess ? <th scope="col" className={TH}>Action</th> : null}
               </tr>
             </thead>
             <tbody>
               {documents.items.map((doc) => (
                 <tr key={doc.id} className="border-b border-slate-100 last:border-b-0">
+                  {canProcess ? (
+                    <td className={TD}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Compare ${doc.filename}`}
+                        disabled={!isComparable(doc)}
+                        checked={selected.includes(doc)}
+                        onChange={() =>
+                          setSelectedIds(
+                            toggleSelection(
+                              selected.map((entry) => entry.id),
+                              doc.id,
+                            ),
+                          )
+                        }
+                      />
+                    </td>
+                  ) : null}
                   <td className={`${TD} max-w-xs break-all font-medium text-slate-900`}>
                     {doc.filename}
                   </td>
@@ -123,6 +172,22 @@ function DocumentList({ token, tenantId, role }: DocumentsPanelProps) {
                   <td className={`${TD} whitespace-nowrap`}>
                     {formatAuditTimestamp(doc.created_at)}
                   </td>
+                  {canProcess ? (
+                    <td className={TD}>
+                      {isProcessable(doc) ? (
+                        <button
+                          type="button"
+                          aria-label={`Process ${doc.filename}`}
+                          onClick={() => {
+                            if (confirmWorkspaceNavigation()) setProcessing(doc);
+                          }}
+                          className="rounded border border-slate-300 px-2 py-0.5 text-slate-800 hover:bg-slate-50"
+                        >
+                          Process
+                        </button>
+                      ) : null}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -134,6 +199,34 @@ function DocumentList({ token, tenantId, role }: DocumentsPanelProps) {
         </p>
       ) : null}
       <ListControls noun="documents" list={documents} />
+      {refreshError ? (
+        <p role="alert" className="mt-2 text-xs font-medium text-red-700">
+          {refreshError}
+        </p>
+      ) : null}
+      {canProcess && documents.items.length > 0 ? (
+        <DocumentCompareBar
+          key={selected.map((doc) => doc.id).join(",")}
+          token={token}
+          tenantId={tenantId}
+          selected={selected}
+          onCompared={refreshOtherScreens}
+        />
+      ) : null}
+      {canProcess && processing ? (
+        <DocumentProcessPanel
+          key={processing.id}
+          token={token}
+          tenantId={tenantId}
+          doc={processing}
+          onChanged={async () => {
+            await Promise.all([documents.load(null), refreshOtherScreens()]);
+          }}
+          onClose={() => {
+            if (confirmWorkspaceNavigation()) setProcessing(null);
+          }}
+        />
+      ) : null}
     </>
   );
 }

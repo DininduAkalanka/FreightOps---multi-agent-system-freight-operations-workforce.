@@ -272,49 +272,36 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(documentRow).toHaveCount(0);
     await assertZeroSeriousA11yViolations(page, "Coordinator Documents");
 
-    // UC-03: two uploaded documents disagree; staff confirm the correct value with a reason.
-    const documentsRequest = page.waitForRequest((req) =>
-      req.url().endsWith("/api/v1/documents?scan_state=blocked"),
-    );
-    await page.getByRole("button", { name: "Refresh documents" }).click();
-    const sentHeaders = await (await documentsRequest).allHeaders();
-    const apiBase = (await documentsRequest).url().replace(/\/documents\?.*$/, "");
-    const apiHeaders = {
-      Authorization: sentHeaders["authorization"] ?? "",
-      "X-Tenant-ID": sentHeaders["x-tenant-id"] ?? "",
-    };
-    const extractedIds: string[] = [];
+    // FR-09/FR-10/UC-03: extract two documents, link one, compare them and resolve the mismatch.
+    await page.locator("#document-scan-filter").selectOption("");
     for (const [name, weight] of [
       [`e2e-invoice-${suffix}.pdf`, "350 kg"],
       [`e2e-packing-${suffix}.pdf`, "380 kg"],
     ] as const) {
-      const registered = await page.request.post(`${apiBase}/documents`, {
-        headers: apiHeaders,
-        data: { filename: name, declared_mime: "application/pdf", expected_bytes: pdfBytes.length },
-      });
-      expect(registered.status()).toBe(201);
-      const { document_id: id, upload_token: uploadToken } = await registered.json();
-      const completed = await page.request.post(`${apiBase}/documents/${id}/complete`, {
-        headers: { ...apiHeaders, "X-Upload-Token": uploadToken },
-        multipart: { file: { name, mimeType: "application/pdf", buffer: pdfBytes } },
-      });
-      expect(completed.status()).toBe(200);
-      const extracted = await page.request.post(`${apiBase}/documents/${id}/extract`, {
-        headers: apiHeaders,
-        data: { text_content: `Gross Weight: ${weight}` },
-      });
-      expect(extracted.status()).toBe(200);
-      extractedIds.push(id);
+      await page
+        .locator("#document-upload-file")
+        .setInputFiles({ name, mimeType: "application/pdf", buffer: pdfBytes });
+      await uploadButton.click();
+      await expect(main.getByText(`Uploaded ${name}. The security scan passed.`)).toBeVisible();
+      await expect(main.getByLabel(`Compare ${name}`)).toBeDisabled();
+      await main.getByRole("button", { name: `Process ${name}` }).click();
+      await page.locator("#document-text").fill(`Packing List\nGross Weight: ${weight}`);
+      await main.getByRole("button", { name: "Extract fields" }).click();
+      await expect(main.getByText(/Extraction finished\./)).toBeVisible();
+      await expect(main.getByText(weight, { exact: true })).toBeVisible();
+      await main.getByLabel(`Compare ${name}`).check();
     }
-    const compared = await page.request.post(`${apiBase}/documents/compare`, {
-      headers: apiHeaders,
-      data: { document_ids: extractedIds },
-    });
-    expect(compared.status()).toBe(200);
-    await page.getByRole("button", { name: "Demo Coordinator" }).click();
-    await expect(page.getByText(/Signed in as.*Acme Coordinator/i)).toBeVisible();
+    await page.locator("#document-shipment").selectOption({ index: 1 });
+    await main.getByRole("button", { name: "Link shipment" }).click();
+    await expect(main.getByText("Document linked to the shipment.")).toBeVisible();
+    const compareButton = main.getByRole("button", { name: "Compare selected (2)" });
+    await compareButton.click();
+    await expect(main.getByText("1 mismatch found; 1 new exception opened.")).toBeVisible();
+    await compareButton.click();
+    await expect(main.getByText("1 mismatch found; 1 already recorded.")).toBeVisible();
+    await assertZeroSeriousA11yViolations(page, "Coordinator Document Processing");
     await nav.getByRole("button", { name: /Shipments & Exceptions/i }).click();
-    const mismatchItem = main.locator("li", { hasText: extractedIds[0] }).first();
+    const mismatchItem = main.locator("li", { hasText: "Gross weight discrepancy" }).first();
     await mismatchItem.getByRole("button", { name: "Review Mismatch" }).click();
     const packingChoice = mismatchItem.getByRole("radio", {
       name: new RegExp(`380 kg.*e2e-packing-${suffix}`),

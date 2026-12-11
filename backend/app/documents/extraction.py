@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from app.audit.service import record_audit_event
 from app.auth.dependencies import TenantContext
 from app.core.errors import AppProblemError
 from app.documents.models import Document, DocumentExtraction, StoredObject
+from app.exceptions.models import ExceptionRecord
 from app.exceptions.router import _serialize_exception, open_exception_record
 from app.exceptions.schemas import ExceptionOut
 from app.shipments.models import Shipment
@@ -60,6 +61,13 @@ class DocumentCompareIn(BaseModel):
     document_ids: list[uuid.UUID] = Field(min_length=2, max_length=10)
     shipment_id: uuid.UUID | None = None
 
+    @field_validator("document_ids")
+    @classmethod
+    def _documents_are_distinct(cls, value: list[uuid.UUID]) -> list[uuid.UUID]:
+        if len(set(value)) != len(value):
+            raise ValueError("Each document may be listed only once.")
+        return value
+
 
 class DocumentExtractionOut(BaseModel):
     """Serialized extracted document metadata + matching outcome."""
@@ -97,6 +105,7 @@ class DocumentCompareOut(BaseModel):
     matched_fields: list[str]
     mismatches: list[DocumentMismatchOut]
     exceptions_opened: list[ExceptionOut]
+    exceptions_already_recorded: list[ExceptionOut]
 
 
 def _fmt_dec(val: Decimal | None) -> str | None:
@@ -141,7 +150,7 @@ def _extract_fields_with_evidence(text: str) -> dict[str, Any]:
     }
 
     m_ref = re.search(
-        r"\b(?:ref|shipment\s*ref|awb|b/l)\s*[:#\-]?\s*([A-Z0-9\-]{3,40})",
+        r"\b(?:ref(?:erence)?|awb|b/l)\b\s*[:#\-]?\s*([A-Z0-9\-]{3,40})",
         text,
         re.IGNORECASE,
     )
@@ -201,13 +210,15 @@ def _extract_fields_with_evidence(text: str) -> dict[str, Any]:
             out["weight_unit"] = "kg"
         evidence.append({"field": "net_weight", "page": 1, "quote": m_net.group(0)})
 
-    m_pkg = re.search(r"\b(\d+)\s*(?:packages?|pallets?|cartons?|pkgs?)\b", text, re.IGNORECASE)
+    m_pkg = re.search(
+        r"(?<![\w.,])(\d+)\s*(?:packages?|pallets?|cartons?|pkgs?)\b", text, re.IGNORECASE
+    )
     if m_pkg:
         out["package_count"] = int(m_pkg.group(1))
         evidence.append({"field": "package_count", "page": 1, "quote": m_pkg.group(0)})
 
     m_tot = re.search(
-        r"\btotal\s*[:\-]?\s*(USD|EUR|GBP|SGD|CNY|JPY)\s*(\d+(?:\.\d+)?)",
+        r"\btotal\s*[:\-]?\s*(USD|EUR|GBP|SGD|CNY|JPY)\s*(\d+(?:\.\d+)?)(?![\d.,]*\d)",
         text,
         re.IGNORECASE,
     )
@@ -220,6 +231,74 @@ def _extract_fields_with_evidence(text: str) -> dict[str, Any]:
     return out
 
 
+def _load_safe_document(
+    db: Session, *, tenant_id: uuid.UUID, document_id: uuid.UUID
+) -> Document:
+    """Load and lock a document that passed its security scan, or refuse.
+
+    The stored object's scan verdict is authoritative; the status also excludes uploads that
+    never finished, were blocked, or were deleted by a privacy request. The row lock makes
+    concurrent extract, link and compare requests on one document run one after another.
+    """
+    doc = db.scalar(
+        select(Document)
+        .where(Document.tenant_id == tenant_id, Document.id == document_id)
+        .with_for_update()
+    )
+    if doc is None:
+        raise AppProblemError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="DOCUMENT_NOT_FOUND",
+            title="Document not found",
+            detail="No document exists in the active tenant with that identifier.",
+        )
+    scan_state = db.scalar(
+        select(StoredObject.scan_state).where(
+            StoredObject.tenant_id == tenant_id, StoredObject.id == doc.object_id
+        )
+    )
+    if scan_state != "clean" or doc.parse_status != "ready_for_extraction":
+        raise AppProblemError(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code="DOCUMENT_NOT_SAFE",
+            title="Document cannot be used",
+            detail=(
+                f"Document scan is '{scan_state}' and status is '{doc.parse_status}'; "
+                "processing denied."
+            ),
+        )
+    return doc
+
+
+def _recorded_exception(
+    db: Session,
+    *,
+    tenant_id: uuid.UUID,
+    kind: str,
+    actor_id: str,
+    linked_ids: list[uuid.UUID],
+    evidence: dict[str, Any],
+) -> ExceptionRecord | None:
+    """Find the exception the system already opened for exactly this evidence, open or resolved.
+
+    Only system-opened records count, so a manually created exception cannot suppress a check.
+    """
+    rows = db.scalars(
+        select(ExceptionRecord)
+        .where(
+            ExceptionRecord.tenant_id == tenant_id,
+            ExceptionRecord.kind == kind,
+            ExceptionRecord.linked_id.in_(linked_ids),
+        )
+        .order_by(ExceptionRecord.created_at.desc())
+    )
+    for row in rows:
+        opened_by = row.history_json[0].get("actor_id") if row.history_json else None
+        if opened_by == actor_id and row.evidence_json == evidence:
+            return row
+    return None
+
+
 def extract_and_match_document(
     db: Session,
     *,
@@ -229,73 +308,48 @@ def extract_and_match_document(
     correlation_id: str | None = None,
 ) -> DocumentExtractionOut:
     """Extract fields from safe scanned document and run deterministic shipment matching."""
-    doc = db.scalar(
-        select(Document).where(Document.tenant_id == ctx.tenant_id, Document.id == document_id)
-    )
-    if doc is None:
-        raise AppProblemError(
-            status_code=status.HTTP_404_NOT_FOUND,
-            code="DOCUMENT_NOT_FOUND",
-            title="Document not found",
-            detail="No document exists in the active tenant with that identifier.",
-        )
-
-    # The stored object's scan verdict is authoritative; the status also excludes uploads that
-    # never finished, were blocked, or were deleted by a privacy request.
-    scan_state = db.scalar(
-        select(StoredObject.scan_state).where(
-            StoredObject.tenant_id == ctx.tenant_id, StoredObject.id == doc.object_id
-        )
-    )
-    if scan_state != "clean" or doc.parse_status != "ready_for_extraction":
-        raise AppProblemError(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            code="DOCUMENT_NOT_SAFE",
-            title="Document cannot be parsed",
-            detail=(
-                f"Document scan is '{scan_state}' and status is '{doc.parse_status}'; "
-                "extraction denied."
-            ),
-        )
-
+    doc = _load_safe_document(db, tenant_id=ctx.tenant_id, document_id=document_id)
     detected_type = _detect_doc_type(payload.text_content, payload.doc_type)
     parsed = _extract_fields_with_evidence(payload.text_content)
     ext_ref = parsed["external_ref"]
     opened_exceptions: list[ExceptionOut] = []
     match_status = "unmatched"
 
+    linked_shipment_id = doc.shipment_id
+    if linked_shipment_id is not None:
+        match_status = "matched"
     if ext_ref:
         candidates = list(
             db.scalars(
-                select(Shipment).where(
+                select(Shipment)
+                .where(
                     Shipment.tenant_id == ctx.tenant_id,
                     Shipment.external_ref == ext_ref,
                 )
+                .order_by(Shipment.id)
             ).all()
         )
-        if len(candidates) > 1:
-            match_status = "review_required"
-            doc.shipment_id = None
-            exc = open_exception_record(
-                db,
-                tenant_id=ctx.tenant_id,
-                actor_kind="system",
-                actor_id="doc-matcher",
-                linked_type="document",
-                linked_id=doc.id,
-                kind="document_match_review",
-                severity="high",
-                summary=(
-                    f"Ambiguous shipment reference '{ext_ref}': "
-                    f"{len(candidates)} candidate shipments found; manual link required."
-                ),
-                evidence_json={
-                    "external_ref": ext_ref,
-                    "candidate_ids": [str(c.id) for c in candidates],
-                },
-                correlation_id=correlation_id,
+        review: tuple[str, str, dict[str, Any]] | None = None
+        if linked_shipment_id is not None:
+            # An existing link is never changed by extraction, only by an explicit confirmation.
+            if candidates and all(c.id != linked_shipment_id for c in candidates):
+                review = (
+                    "high",
+                    f"Reference '{ext_ref}' belongs to a different shipment than the one linked; "
+                    "human confirmation required.",
+                    {
+                        "external_ref": ext_ref,
+                        "linked_shipment_id": str(linked_shipment_id),
+                        "candidate_ids": [str(c.id) for c in candidates],
+                    },
+                )
+        elif len(candidates) > 1:
+            review = (
+                "high",
+                f"Ambiguous shipment reference '{ext_ref}': "
+                f"{len(candidates)} candidate shipments found; manual link required.",
+                {"external_ref": ext_ref, "candidate_ids": [str(c.id) for c in candidates]},
             )
-            opened_exceptions.append(_serialize_exception(exc))
         elif len(candidates) == 1:
             cand = candidates[0]
             route_ok = (
@@ -308,8 +362,29 @@ def extract_and_match_document(
                 doc.shipment_id = cand.id
                 match_status = "matched"
             else:
-                match_status = "review_required"
-                doc.shipment_id = None
+                review = (
+                    "medium",
+                    f"Reference '{ext_ref}' matched 1 shipment without full route "
+                    "corroboration; human confirmation required.",
+                    {
+                        "external_ref": ext_ref,
+                        "candidate_id": str(cand.id),
+                        "extracted_origin": parsed["origin_code"],
+                        "extracted_destination": parsed["destination_code"],
+                    },
+                )
+        if review is not None:
+            severity, summary, review_evidence = review
+            match_status = "review_required"
+            recorded = _recorded_exception(
+                db,
+                tenant_id=ctx.tenant_id,
+                kind="document_match_review",
+                actor_id="doc-matcher",
+                linked_ids=[doc.id],
+                evidence=review_evidence,
+            )
+            if recorded is None:
                 exc = open_exception_record(
                     db,
                     tenant_id=ctx.tenant_id,
@@ -318,17 +393,9 @@ def extract_and_match_document(
                     linked_type="document",
                     linked_id=doc.id,
                     kind="document_match_review",
-                    severity="medium",
-                    summary=(
-                        f"Reference '{ext_ref}' matched 1 shipment without full route "
-                        "corroboration; human confirmation required."
-                    ),
-                    evidence_json={
-                        "external_ref": ext_ref,
-                        "candidate_id": str(cand.id),
-                        "extracted_origin": parsed["origin_code"],
-                        "extracted_destination": parsed["destination_code"],
-                    },
+                    severity=severity,
+                    summary=summary,
+                    evidence_json=review_evidence,
                     correlation_id=correlation_id,
                 )
                 opened_exceptions.append(_serialize_exception(exc))
@@ -397,16 +464,7 @@ def link_document_to_shipment(
     correlation_id: str | None = None,
 ) -> DocumentExtractionOut:
     """Confirm tenant-scoped document -> shipment linkage explicitly."""
-    doc = db.scalar(
-        select(Document).where(Document.tenant_id == ctx.tenant_id, Document.id == document_id)
-    )
-    if doc is None:
-        raise AppProblemError(
-            status_code=status.HTTP_404_NOT_FOUND,
-            code="DOCUMENT_NOT_FOUND",
-            title="Document not found",
-            detail="No document exists in active tenant with that identifier.",
-        )
+    doc = _load_safe_document(db, tenant_id=ctx.tenant_id, document_id=document_id)
     shipment = db.scalar(
         select(Shipment).where(
             Shipment.tenant_id == ctx.tenant_id, Shipment.id == shipment_id
@@ -420,6 +478,7 @@ def link_document_to_shipment(
             detail="No shipment exists in active tenant with that identifier.",
         )
 
+    previous_shipment_id = doc.shipment_id
     doc.shipment_id = shipment.id
     latest = db.scalar(
         select(DocumentExtraction)
@@ -441,7 +500,10 @@ def link_document_to_shipment(
         resource_type="document",
         resource_id=str(doc.id),
         policy_result="allowed",
-        delta={"shipment_id": str(shipment.id)},
+        delta={
+            "shipment_id": str(shipment.id),
+            "previous_shipment_id": str(previous_shipment_id) if previous_shipment_id else None,
+        },
         correlation_id=correlation_id,
     )
     db.commit()
@@ -495,6 +557,23 @@ def compare_extracted_documents(
     correlation_id: str | None = None,
 ) -> DocumentCompareOut:
     """Compare semantically equivalent fields (gross vs gross, never gross vs net) (TC-10)."""
+    if payload.shipment_id is not None:
+        shipment_exists = db.scalar(
+            select(Shipment.id).where(
+                Shipment.tenant_id == ctx.tenant_id, Shipment.id == payload.shipment_id
+            )
+        )
+        if shipment_exists is None:
+            raise AppProblemError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                code="SHIPMENT_NOT_FOUND",
+                title="Shipment not found",
+                detail="No shipment exists in active tenant with that identifier.",
+            )
+    # Sorted so that overlapping comparisons always lock documents in the same order.
+    for doc_id in sorted(payload.document_ids):
+        _load_safe_document(db, tenant_id=ctx.tenant_id, document_id=doc_id)
+
     extractions: list[DocumentExtraction] = []
     for doc_id in payload.document_ids:
         latest = db.scalar(
@@ -517,6 +596,7 @@ def compare_extracted_documents(
     mismatches: list[DocumentMismatchOut] = []
     matched_fields: list[str] = []
     opened: list[ExceptionOut] = []
+    already_recorded: list[ExceptionOut] = []
 
     def _norm_weight_kg(val: Decimal | None, unit: str | None) -> Decimal | None:
         if val is None or not unit or unit.lower() not in _WEIGHT_KG:
@@ -585,7 +665,20 @@ def compare_extracted_documents(
 
     target_linked_type = "shipment" if payload.shipment_id else "document"
     target_linked_id = payload.shipment_id or payload.document_ids[0]
+    linked_ids = [*payload.document_ids, *([payload.shipment_id] if payload.shipment_id else [])]
     for mm in mismatches:
+        mismatch_evidence = {"field_name": mm.field_name, "values": mm.values_by_document}
+        recorded = _recorded_exception(
+            db,
+            tenant_id=ctx.tenant_id,
+            kind="document_mismatch",
+            actor_id="doc-comparator",
+            linked_ids=linked_ids,
+            evidence=mismatch_evidence,
+        )
+        if recorded is not None:
+            already_recorded.append(_serialize_exception(recorded))
+            continue
         exc = open_exception_record(
             db,
             tenant_id=ctx.tenant_id,
@@ -596,7 +689,7 @@ def compare_extracted_documents(
             kind="document_mismatch",
             severity="high" if mm.field_name in {"gross_weight", "origin_code"} else "medium",
             summary=mm.detail,
-            evidence_json={"field_name": mm.field_name, "values": mm.values_by_document},
+            evidence_json=mismatch_evidence,
             correlation_id=correlation_id,
         )
         opened.append(_serialize_exception(exc))
@@ -606,4 +699,5 @@ def compare_extracted_documents(
         matched_fields=matched_fields,
         mismatches=mismatches,
         exceptions_opened=opened,
+        exceptions_already_recorded=already_recorded,
     )

@@ -220,3 +220,166 @@ def test_invalid_mismatch_decisions_are_rejected_without_changing_the_exception(
     current = client.get(f"/api/v1/exceptions/{exc['id']}", headers=headers).json()
     assert current["state"] == "open"
     assert current["version"] == exc["version"]
+
+
+def _compare(client: TestClient, headers: dict[str, str], *ids: str, **extra: Any) -> Any:
+    return client.post(
+        "/api/v1/documents/compare", headers=headers, json={"document_ids": list(ids), **extra}
+    )
+
+
+def _shipment(client: TestClient, headers: dict[str, str], ref: str, destination: str) -> str:
+    suffix = uuid.uuid4().hex[:8]
+    customer = client.post(
+        "/api/v1/customers",
+        headers=headers,
+        json={
+            "name": f"Customer {suffix}",
+            "external_ref": f"CUST-{suffix}",
+            "contact_email": f"{suffix}@example.invalid",
+        },
+    )
+    assert customer.status_code == 201
+    res = client.post(
+        "/api/v1/shipments",
+        headers=headers,
+        json={
+            "customer_id": customer.json()["id"],
+            "external_ref": ref,
+            "mode": "ocean",
+            "origin_code": "CNSHA",
+            "destination_code": destination,
+        },
+    )
+    assert res.status_code == 201
+    return str(res.json()["id"])
+
+
+def _link(client: TestClient, headers: dict[str, str], doc_id: str, shipment_id: str) -> Any:
+    return client.post(
+        f"/api/v1/documents/{doc_id}/link-shipment",
+        headers=headers,
+        json={"shipment_id": shipment_id},
+    )
+
+
+def test_repeating_a_comparison_does_not_duplicate_its_exception(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    exc, invoice, packing = _open_mismatch(client, headers)
+
+    again = _compare(client, headers, packing, invoice).json()
+    assert again["exceptions_opened"] == []
+    assert [e["id"] for e in again["exceptions_already_recorded"]] == [exc["id"]]
+
+    # A recorded decision stands while the values are unchanged...
+    assert _resolve(client, headers, exc, {"decision": "not_comparable"}).status_code == 200
+    decided = _compare(client, headers, invoice, packing).json()
+    assert decided["exceptions_opened"] == []
+    assert decided["exceptions_already_recorded"][0]["state"] == "resolved"
+
+    # ...but a changed value needs a new decision.
+    assert _extract(client, headers, packing, "Gross Weight: 390 kg").status_code == 200
+    changed = _compare(client, headers, invoice, packing).json()
+    assert len(changed["exceptions_opened"]) == 1
+    assert changed["exceptions_already_recorded"] == []
+
+
+def test_a_manual_exception_cannot_suppress_a_detected_mismatch(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    invoice = _upload(client, headers, "invoice.pdf")
+    packing = _upload(client, headers, "packing.pdf")
+    _extract(client, headers, invoice, "Gross Weight: 350 kg")
+    _extract(client, headers, packing, "Gross Weight: 380 kg")
+    manual = client.post(
+        "/api/v1/exceptions",
+        headers=headers,
+        json={
+            "linked_type": "document",
+            "linked_id": invoice,
+            "kind": "document_mismatch",
+            "severity": "low",
+            "summary": "Manually created",
+            "evidence_json": {
+                "field_name": "gross_weight",
+                "values": {invoice: "350 kg", packing: "380 kg"},
+            },
+        },
+    )
+    assert manual.status_code == 201
+    assert len(_compare(client, headers, invoice, packing).json()["exceptions_opened"]) == 1
+
+
+def test_comparison_rejects_repeated_documents_and_unknown_shipments(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    _, invoice, packing = _open_mismatch(client, headers)
+    assert _compare(client, headers, invoice, invoice).status_code == 422
+    res = _compare(client, headers, invoice, packing, shipment_id=str(uuid.uuid4()))
+    assert res.status_code == 404
+    assert res.json()["code"] == "SHIPMENT_NOT_FOUND"
+
+
+def test_unsafe_documents_cannot_be_linked_or_compared(
+    client: TestClient, headers: dict[str, str], sqlite_engine: Engine
+) -> None:
+    _, invoice, packing = _open_mismatch(client, headers)
+    shipment = _shipment(client, headers, "SHP-SAFE-1", "USLAX")
+    with build_session_factory(sqlite_engine)() as db:
+        row = db.scalar(select(Document).where(Document.id == uuid.UUID(packing)))
+        assert row is not None
+        row.parse_status = "deleted"
+        db.commit()
+
+    for res in (
+        _link(client, headers, packing, shipment),
+        _compare(client, headers, invoice, packing),
+    ):
+        assert res.status_code == 422
+        assert res.json()["code"] == "DOCUMENT_NOT_SAFE"
+
+
+def test_extracting_again_never_changes_a_confirmed_shipment_link(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    confirmed = _shipment(client, headers, "SHP-KEEP-1", "USLAX")
+    _shipment(client, headers, "SHP-OTHER-1", "USNYC")
+    doc_id = _upload(client, headers, "bl.pdf")
+    assert _link(client, headers, doc_id, confirmed).status_code == 200
+
+    same = _extract(client, headers, doc_id, "Gross Weight: 350 kg").json()
+    assert (same["shipment_id"], same["match_status"]) == (confirmed, "matched")
+
+    # The reference and route fully match another shipment: ask a person, keep the link.
+    text = "Ref: SHP-OTHER-1\nOrigin: CNSHA\nDestination: USNYC"
+    other = _extract(client, headers, doc_id, text).json()
+    assert (other["shipment_id"], other["match_status"]) == (confirmed, "review_required")
+    assert [e["kind"] for e in other["exceptions_opened"]] == ["document_match_review"]
+
+    repeated = _extract(client, headers, doc_id, text).json()
+    assert repeated["match_status"] == "review_required"
+    assert repeated["exceptions_opened"] == []
+
+
+@pytest.mark.parametrize(
+    ("text", "field", "expected"),
+    [
+        ("Ref: SHP-1001", "external_ref", "SHP-1001"),
+        ("Shipment Ref: SHP-1001", "external_ref", "SHP-1001"),
+        ("Reference: SHP-1001", "external_ref", "SHP-1001"),
+        ("Please refer to the attachment", "external_ref", None),
+        ("12 cartons", "package_count", 12),
+        ("1,200 cartons", "package_count", None),
+        ("Total: USD 1200.50", "total_amount", "1200.5"),
+        ("Total: USD 1200.50.", "total_amount", "1200.5"),
+        ("Total: USD 1,200.50", "total_amount", None),
+    ],
+)
+def test_values_are_never_read_from_part_of_a_word_or_number(
+    text: str, field: str, expected: str | int | None
+) -> None:
+    value = _extract_fields_with_evidence(text)[field]
+    if field == "total_amount" and value is not None:
+        value = format(value.normalize(), "f")
+    assert value == expected
