@@ -32,7 +32,13 @@ from app.core.pagination import (
     decode_cursor,
     encode_cursor,
 )
-from app.organizations.models import InboundAlias, Membership, Organization, User
+from app.organizations.models import (
+    InboundAlias,
+    Invitation,
+    Membership,
+    Organization,
+    User,
+)
 from app.organizations.schemas import (
     InboundAliasCreate,
     InboundAliasOut,
@@ -44,9 +50,11 @@ from app.organizations.schemas import (
 )
 from app.organizations.service import (
     accept_invitation,
+    cancel_invitation,
     change_membership_role,
     create_inbound_alias,
     create_invitation,
+    effective_invitation_status,
     revoke_membership,
 )
 
@@ -176,6 +184,71 @@ def invite_member(
             response_status=status.HTTP_201_CREATED,
             response_body=out.model_dump(mode="json"),
         )
+    db.commit()
+    return out
+
+
+def _invitation_out(invitation: Invitation) -> InvitationOut:
+    out = InvitationOut.model_validate(invitation)
+    return out.model_copy(update={"status": effective_invitation_status(invitation)})
+
+
+@router.get("/memberships/invitations", response_model=CursorPage[InvitationOut])
+def list_tenant_invitations(
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
+    ctx: TenantContext = Depends(require_roles("tenant_admin")),
+    settings: Settings = Depends(get_settings_dep),
+    db: Session = Depends(get_db),
+) -> CursorPage[InvitationOut]:
+    """List the active tenant's invitations, newest first (tenant_admin, FR-03)."""
+    secret = settings.secret_key.get_secret_value()
+    route = "/api/v1/memberships/invitations"
+    stmt = select(Invitation).where(Invitation.tenant_id == ctx.tenant_id)
+    if cursor is not None:
+        c_time, c_id = decode_cursor(
+            cursor,
+            secret=secret,
+            expected_tenant_id=ctx.tenant_id,
+            expected_route=route,
+        )
+        stmt = stmt.where(
+            or_(
+                Invitation.created_at < c_time,
+                and_(Invitation.created_at == c_time, Invitation.id < c_id),
+            )
+        )
+    stmt = stmt.order_by(Invitation.created_at.desc(), Invitation.id.desc()).limit(limit + 1)
+    rows = db.scalars(stmt).all()
+    has_more = len(rows) > limit
+    page_rows = rows[:limit]
+    next_cursor = None
+    if has_more and page_rows:
+        last = page_rows[-1]
+        next_cursor = encode_cursor(
+            secret=secret,
+            tenant_id=ctx.tenant_id,
+            route=route,
+            created_at=last.created_at,
+            item_id=last.id,
+        )
+    return CursorPage(
+        items=[_invitation_out(row) for row in page_rows],
+        next_cursor=next_cursor,
+        has_more=has_more,
+    )
+
+
+@router.delete("/memberships/invitations/{invitation_id}", response_model=InvitationOut)
+def delete_tenant_invitation(
+    invitation_id: uuid.UUID,
+    ctx: TenantContext = Depends(require_sensitive_roles("tenant_admin")),
+    db: Session = Depends(get_db),
+) -> InvitationOut:
+    """Cancel a pending invitation (tenant_admin + MFA + recent sign-in, FR-03)."""
+    invitation = cancel_invitation(db, ctx=ctx, invitation_id=invitation_id)
+    db.flush()
+    out = _invitation_out(invitation)
     db.commit()
     return out
 

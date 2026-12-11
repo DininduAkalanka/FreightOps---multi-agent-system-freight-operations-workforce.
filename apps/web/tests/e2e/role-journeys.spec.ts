@@ -418,6 +418,52 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(auditRegion).toContainText("Allowed");
     await assertZeroSeriousA11yViolations(page, "Admin Privacy Governance");
 
+    // FR-03: invite, accept as the invited person, then remove that member again.
+    const inviteEmail = `invitee-${suffix}@acme.example.invalid`;
+    const invitationRow = main
+      .getByRole("region", { name: "Invitation list" })
+      .getByRole("row", { name: new RegExp(inviteEmail) });
+    const invite = async () => {
+      await page.locator("#invite-email").fill(inviteEmail);
+      await page.locator("#invite-role").selectOption("coordinator");
+      await main.getByRole("button", { name: "Create invitation" }).click();
+      await expect(invitationRow.filter({ hasText: "Waiting for acceptance" })).toHaveCount(1);
+    };
+    await invite();
+    await main.getByRole("button", { name: `Cancel invitation for ${inviteEmail}` }).click();
+    await expect(invitationRow).toContainText("Cancelled");
+    await invite();
+    const inviteCode = await invitationRow.locator("code").innerText();
+    await assertZeroSeriousA11yViolations(page, "Admin Invitations");
+
+    const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+    const inviteeToken = await page.request.post(`${apiBaseUrl}/api/v1/auth/mock-token`, {
+      data: {
+        subject: `sub-invitee-${suffix}`,
+        email: inviteEmail,
+        display_name: `Invitee ${suffix}`,
+      },
+    });
+    expect(inviteeToken.status()).toBe(200);
+    await page
+      .locator("#mock-token-input")
+      .fill(((await inviteeToken.json()) as { access_token: string }).access_token);
+    await page.getByRole("button", { name: "Verify Session" }).click();
+    await expect(page.locator("#tenant-switcher")).toContainText("No active memberships");
+    await page.locator("#invitation-code").fill(inviteCode);
+    await page.getByRole("button", { name: "Accept invitation" }).click();
+    await expect(page.locator("#tenant-switcher")).toContainText("Acme Freight Synthetic (coordinator)");
+
+    await page.getByRole("button", { name: "Demo Admin (MFA)" }).click();
+    await expect(page.getByText(/Signed in as.*Acme Admin/i)).toBeVisible();
+    const inviteeRow = main
+      .getByRole("region", { name: "Workspace members", exact: true })
+      .getByRole("row", { name: new RegExp(inviteEmail) });
+    await inviteeRow.getByRole("button", { name: `Remove Invitee ${suffix}` }).click();
+    await assertZeroSeriousA11yViolations(page, "Member removal confirmation");
+    await main.getByRole("button", { name: "Confirm removal" }).click();
+    await expect(inviteeRow).toContainText("revoked");
+
     expect(server5xx, `Unexpected 5xx API responses: ${JSON.stringify(server5xx)}`).toEqual([]);
     expect(pageErrors).toEqual([]);
   });

@@ -126,6 +126,7 @@ def test_jwks_oidc_verifier_validates_rs256_mfa_and_rotates_keys() -> None:
             "sub": "oidc-user-1",
             "email": "Reviewer@Acme.example.invalid",
             "name": "Acme OIDC Reviewer",
+            "email_verified": True,
             "amr": ["pwd", "mfa"],
             "iat": now,
             "exp": now + 600,
@@ -138,6 +139,7 @@ def test_jwks_oidc_verifier_validates_rs256_mfa_and_rotates_keys() -> None:
     assert identity.subject == "oidc-user-1"
     assert identity.email == "reviewer@acme.example.invalid"
     assert identity.mfa_verified is True
+    assert identity.email_verified is True
     assert fetch_count == 1
 
     # Negative: expired, wrong audience, HS256 alg confusion, unknown signature
@@ -192,6 +194,8 @@ def test_jwks_oidc_verifier_validates_rs256_mfa_and_rotates_keys() -> None:
     rotated_identity = adapter.verify_bearer_token(rotated_token)
     assert rotated_identity.subject == "oidc-user-2"
     assert rotated_identity.mfa_verified is False
+    # Not stated by the provider, so never assumed.
+    assert rotated_identity.email_verified is False
     assert fetch_count == 2
 
     # Verify wiring inside FastAPI app via TestClient

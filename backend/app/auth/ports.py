@@ -19,6 +19,8 @@ class VerifiedIdentity:
     token_tenant_id: str | None = None
     # When the person last actively signed in (OIDC `auth_time`); None when not stated.
     authenticated_at: int | None = None
+    # True only when the identity provider states that it verified the email address.
+    email_verified: bool = False
 
 
 def parse_auth_time(claims: dict[str, Any]) -> int | None:

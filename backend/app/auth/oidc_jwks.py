@@ -184,6 +184,7 @@ class JWKS_OIDCAdapter:
             amr=amr,
             token_tenant_id=str(token_tid) if token_tid else None,
             authenticated_at=parse_auth_time(claims),
+            email_verified=claims.get("email_verified") is True,
         )
 
     @staticmethod
