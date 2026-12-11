@@ -313,6 +313,11 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await page.locator("#quote-rate-select").selectOption({ label: rateName });
     await page.getByRole("button", { name: "Calculate Deterministic Quote" }).click();
     await expect(page.getByRole("heading", { name: /Total:\s*1300\.00 USD/ })).toBeVisible();
+    // Quote editor evidence: inputs, rate version and expiry of the calculated revision.
+    await expect(main.getByRole("heading", { name: "Calculation Inputs" })).toBeVisible();
+    await expect(main.getByText(`${rateName} [published]`, { exact: true })).toBeVisible();
+    await expect(main.getByText("Valid until", { exact: true })).toBeVisible();
+    await assertZeroSeriousA11yViolations(page, "Quote Editor Evidence");
 
     // Draft quote cannot be exported prior to distinct reviewer approval -> 422 blocked.
     await page.getByRole("button", { name: "Export Approved Draft (Manual)" }).click();
