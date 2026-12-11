@@ -39,6 +39,15 @@ _KNOWN_LOCATIONS: dict[str, tuple[str, str]] = {
     "london": ("GBLON", "UNLOCODE"),
 }
 
+# Email text is untrusted, so repetitions that could compound are bounded; the number lengths
+# also fit the database columns. A match never starts inside a longer number such as "1,200".
+_GAP = r"\s{0,50}"
+_SEPARATOR = _GAP + r"[:\-]?" + _GAP
+_NUMBER_START = r"\b(?<!\d)(?<!\d[.,])"
+_QUANTITY = _NUMBER_START + r"((?:\d{1,3}(?:,\d{3}){1,3}|\d{1,9})(?:\.\d{1,6})?)" + _GAP
+_LENGTH = r"\d{1,6}(?:\.\d{1,6})?"
+_TIMES = _GAP + "x" + _GAP
+
 _MODE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "air",
@@ -217,7 +226,8 @@ class MockModelGatewayAdapter:
 
         # Package count & package type
         m_pkg = re.search(
-            r"\b(\d+)\s+(pallets?|cartons?|boxes|crates?|containers?|drums?)\b",
+            _NUMBER_START
+            + r"(\d{1,9})\s{1,50}(pallets?|cartons?|boxes|crates?|containers?|drums?)\b",
             body_text,
             re.IGNORECASE,
         )
@@ -249,7 +259,7 @@ class MockModelGatewayAdapter:
 
         # Gross weight
         m_wt = re.search(
-            r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*(kg|kgs|kilograms?|lb|lbs|pounds?|mt|tons?|stones?)\b",
+            _QUANTITY + r"(kg|kgs|kilograms?|lb|lbs|pounds?|mt|tons?|stones?)\b",
             body_text,
             re.IGNORECASE,
         )
@@ -276,7 +286,7 @@ class MockModelGatewayAdapter:
 
         # Volume
         m_vol = re.search(
-            r"\b(\d+(?:,\d{3})*(?:\.\d+)?)\s*(cbm|m3|cft|ft3)\b",
+            _QUANTITY + r"(cbm|m3|cft|ft3)\b",
             body_text,
             re.IGNORECASE,
         )
@@ -298,7 +308,7 @@ class MockModelGatewayAdapter:
 
         # Dimensions text
         m_dim = re.search(
-            r"\b(\d+(?:\.\d+)?\s*x\s*\d+(?:\.\d+)?\s*x\s*\d+(?:\.\d+)?\s*(?:cm|mm|m|in)?)\b",
+            r"\b(" + _LENGTH + _TIMES + _LENGTH + _TIMES + _LENGTH + _GAP + r"(?:cm|mm|m|in)?)\b",
             body_text,
             re.IGNORECASE,
         )
@@ -435,7 +445,9 @@ def _extract_lane_fields(
     for source_type, text in (("email_body", body_text), ("email_subject", subject)):
         if fields["origin"]["value"] is None:
             m_orig = re.search(
-                r"\b(?:origin|pol|from)\s*[:\-]?\s*([A-Z]{3,5}|[A-Za-z][A-Za-z ]{2,20})"
+                r"\b(?:origin|pol|from)"
+                + _SEPARATOR
+                + r"([A-Z]{3,5}|[A-Za-z][A-Za-z ]{2,20})"
                 r"(?=[\s,;.\r\n]|$|\s+to\b)",
                 text,
                 re.IGNORECASE,
@@ -461,7 +473,9 @@ def _extract_lane_fields(
 
         if fields["destination"]["value"] is None:
             m_dest = re.search(
-                r"\b(?:destination|pod|to)\s*[:\-]?\s*([A-Z]{3,5}|[A-Za-z][A-Za-z ]{2,20})"
+                r"\b(?:destination|pod|to)"
+                + _SEPARATOR
+                + r"([A-Z]{3,5}|[A-Za-z][A-Za-z ]{2,20})"
                 r"(?=[\s,;.\r\n]|$)",
                 text,
                 re.IGNORECASE,
@@ -487,7 +501,9 @@ def _extract_lane_fields(
 
         # Compact arrow format: CNSHA -> USLAX or LAX-JFK
         if fields["origin"]["value"] is None or fields["destination"]["value"] is None:
-            m_arrow = re.search(r"\b([A-Z]{3,5})\s*(?:->|to)\s*([A-Z]{3,5})\b", text)
+            m_arrow = re.search(
+                r"\b([A-Z]{3,5})" + _GAP + r"(?:->|to)" + _GAP + r"([A-Z]{3,5})\b", text
+            )
             if m_arrow:
                 o_res = _resolve_loc_code(m_arrow.group(1))
                 d_res = _resolve_loc_code(m_arrow.group(2))

@@ -29,8 +29,12 @@ _EXTENSION_MIME_MAP: dict[str, str] = {
 # Standard EICAR antivirus test string (synthetic safe fixture for TC-05).
 _EICAR_SIGNATURE = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
-_SCRIPT_STYLE_RX = re.compile(r"(?is)<(script|style)\b[^>]*>.*?</\1>")
-_HTML_TAG_RX = re.compile(r"(?s)<[^>]+>")
+_ACTIVE_ELEMENT_OPEN_RX = re.compile(r"(?i)<(script|style)\b")
+_ACTIVE_ELEMENT_CLOSE_RX = {
+    name: re.compile(rf"(?i)</{name}\b") for name in ("script", "style")
+}
+# Longer than any valid character number; Python refuses to convert extremely long ones.
+_OVERSIZED_ENTITY_RX = re.compile(r"&#[0-9]{8,};?")
 _REMOTE_IMG_OR_URL_RX = re.compile(r"(?i)(https?://\S+|javascript:\S+|data:text/html\S*)")
 
 
@@ -44,11 +48,56 @@ class ScanVerdict:
     detail: str = ""
 
 
+def _strip_active_elements(text: str) -> str:
+    """Replace each complete script/style element, including its content, with a space.
+
+    Scans forward only: a regular expression would rescan the rest of the text for every
+    unclosed element, so hostile text could take minutes.
+    """
+    parts: list[str] = []
+    kept_from = search_from = 0
+    unclosed: set[str] = set()
+    while (opening := _ACTIVE_ELEMENT_OPEN_RX.search(text, search_from)) is not None:
+        search_from = opening.end()
+        name = opening.group(1).lower().replace("\u017f", "s")
+        if name in unclosed:
+            continue
+        tag_end = text.find(">", opening.end())
+        if tag_end == -1:
+            break
+        closing = _ACTIVE_ELEMENT_CLOSE_RX[name].search(text, tag_end + 1)
+        # Browsers also accept `</script >`, so the closing tag ends at its own ">".
+        element_end = text.find(">", closing.end()) if closing is not None else -1
+        if element_end == -1:
+            unclosed.add(name)
+            continue
+        parts += (text[kept_from : opening.start()], " ")
+        kept_from = search_from = element_end + 1
+    parts.append(text[kept_from:])
+    return "".join(parts)
+
+
+def strip_html_tags(text: str) -> str:
+    """Replace each `<...>` tag with a space in a single forward scan."""
+    parts: list[str] = []
+    kept_from = search_from = 0
+    while (start := text.find("<", search_from)) != -1:
+        end = text.find(">", start + 1)
+        if end == -1:
+            break
+        search_from = end + 1
+        if end == start + 1:
+            continue  # "<>" is not a tag.
+        parts += (text[kept_from:start], " ")
+        kept_from = search_from
+    parts.append(text[kept_from:])
+    return "".join(parts)
+
+
 def scrub_email_html(raw_text: str) -> str:
     """Scrub HTML, scripts, styles, and active links into safe plain text (SEC-05, TC-35)."""
-    no_scripts = _SCRIPT_STYLE_RX.sub(" ", raw_text)
-    no_tags = _HTML_TAG_RX.sub(" ", no_scripts)
-    unescaped = html.unescape(no_tags)
+    no_tags = strip_html_tags(_strip_active_elements(raw_text))
+    unescaped = html.unescape(_OVERSIZED_ENTITY_RX.sub(" ", no_tags))
     no_active_urls = _REMOTE_IMG_OR_URL_RX.sub("[URL_REMOVED]", unescaped)
     return " ".join(no_active_urls.split())[:20000]
 
