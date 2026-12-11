@@ -6,6 +6,7 @@ quarantine flow never produces cannot hide a broken step.
 
 from __future__ import annotations
 
+import time
 import uuid
 from typing import Any
 
@@ -374,6 +375,11 @@ def test_extracting_again_never_changes_a_confirmed_shipment_link(
         ("Total: USD 1200.50", "total_amount", "1200.5"),
         ("Total: USD 1200.50.", "total_amount", "1200.5"),
         ("Total: USD 1,200.50", "total_amount", None),
+        ("Ref" + " " * 40 + "SHP-1001", "external_ref", "SHP-1001"),
+        # Numbers too long for their database column are not read at all.
+        ("1234567890 cartons", "package_count", None),
+        ("Gross Weight: 1234567890 kg", "gross_weight", None),
+        ("Total: USD 1234567890123", "total_amount", None),
     ],
 )
 def test_values_are_never_read_from_part_of_a_word_or_number(
@@ -383,3 +389,22 @@ def test_values_are_never_read_from_part_of_a_word_or_number(
     if field == "total_amount" and value is not None:
         value = format(value.normalize(), "f")
     assert value == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        *(word + " " * 40_000 + "!" for word in ("ref", "origin", "destination", "gross", "net")),
+        "total" + " " * 40_000 + "!",
+        "total USD " + "9" * 40_000 + ",9",
+        "9" * 40_000,
+        "9" + " " * 40_000 + "!",
+        ("total" + " " * 100) * 1_900,
+    ],
+    ids=lambda text: f"{text[:11].strip()}-{len(text)}",
+)
+def test_hostile_text_cannot_stall_extraction(text: str) -> None:
+    started = time.perf_counter()
+    _extract_fields_with_evidence(text)
+    # Milliseconds when matching is linear; the unbounded patterns took tens of seconds.
+    assert time.perf_counter() - started < 3

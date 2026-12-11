@@ -135,6 +135,37 @@ def _detect_doc_type(text: str, explicit: str | None) -> str:
     return "other"
 
 
+# Document text is untrusted and can be long, so every repetition is bounded: adjacent unbounded
+# ones make matching time grow with the square of the text length. Number lengths also keep every
+# value within its database column.
+_GAP = r"\s{0,50}"
+_SEPARATOR = _GAP + r"[:\-]?" + _GAP
+_WEIGHT = r"(\d{1,9}(?:\.\d{1,6})?)" + _GAP + r"(kg|lbs|mt)\b"
+_WEIGHT_WORD = r"(?:" + _GAP + r"weight)?"
+_CODE = r"([A-Z]{3,5})\b"
+
+_REFERENCE_RX = re.compile(
+    r"\b(?:ref(?:erence)?|awb|b/l)\b" + _GAP + r"[:#\-]?" + _GAP + r"([A-Z0-9\-]{3,40})",
+    re.IGNORECASE,
+)
+_ORIGIN_RX = re.compile(r"\b(?:origin|pol)" + _SEPARATOR + _CODE, re.IGNORECASE)
+_DESTINATION_RX = re.compile(r"\b(?:destination|pod)" + _SEPARATOR + _CODE, re.IGNORECASE)
+_GROSS_RX = re.compile(r"\bgross" + _WEIGHT_WORD + _SEPARATOR + _WEIGHT, re.IGNORECASE)
+_NET_RX = re.compile(r"\bnet" + _WEIGHT_WORD + _SEPARATOR + _WEIGHT, re.IGNORECASE)
+_PACKAGES_RX = re.compile(
+    r"(?<![\w.,])(\d{1,9})" + _GAP + r"(?:packages?|pallets?|cartons?|pkgs?)\b", re.IGNORECASE
+)
+# The trailing check refuses a number that continues, such as "1,200", instead of reading "1".
+_TOTAL_RX = re.compile(
+    r"\btotal"
+    + _SEPARATOR
+    + r"(USD|EUR|GBP|SGD|CNY|JPY)"
+    + _GAP
+    + r"(\d{1,12}(?:\.\d{1,6})?)(?![.,]?\d)",
+    re.IGNORECASE,
+)
+
+
 def _extract_fields_with_evidence(text: str) -> dict[str, Any]:
     evidence: list[dict[str, Any]] = []
     out: dict[str, Any] = {
@@ -149,11 +180,7 @@ def _extract_fields_with_evidence(text: str) -> dict[str, Any]:
         "total_amount": None,
     }
 
-    m_ref = re.search(
-        r"\b(?:ref(?:erence)?|awb|b/l)\b\s*[:#\-]?\s*([A-Z0-9\-]{3,40})",
-        text,
-        re.IGNORECASE,
-    )
+    m_ref = _REFERENCE_RX.search(text)
     if m_ref:
         out["external_ref"] = m_ref.group(1).strip()
         evidence.append(
@@ -166,35 +193,27 @@ def _extract_fields_with_evidence(text: str) -> dict[str, Any]:
             }
         )
 
-    m_orig = re.search(r"\b(?:origin|pol)\s*[:\-]?\s*([A-Z]{3,5})\b", text, re.IGNORECASE)
+    m_orig = _ORIGIN_RX.search(text)
     if m_orig:
         out["origin_code"] = m_orig.group(1).upper()
         evidence.append(
             {"field": "origin_code", "page": 1, "quote": m_orig.group(0)}
         )
 
-    m_dest = re.search(r"\b(?:destination|pod)\s*[:\-]?\s*([A-Z]{3,5})\b", text, re.IGNORECASE)
+    m_dest = _DESTINATION_RX.search(text)
     if m_dest:
         out["destination_code"] = m_dest.group(1).upper()
         evidence.append(
             {"field": "destination_code", "page": 1, "quote": m_dest.group(0)}
         )
 
-    m_gross = re.search(
-        r"\bgross(?:\s*weight)?\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(kg|lbs|mt)\b",
-        text,
-        re.IGNORECASE,
-    )
+    m_gross = _GROSS_RX.search(text)
     if m_gross:
         out["gross_weight"] = Decimal(m_gross.group(1))
         out["weight_unit"] = m_gross.group(2).lower()
         evidence.append({"field": "gross_weight", "page": 1, "quote": m_gross.group(0)})
 
-    m_net = re.search(
-        r"\bnet(?:\s*weight)?\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(kg|lbs|mt)\b",
-        text,
-        re.IGNORECASE,
-    )
+    m_net = _NET_RX.search(text)
     if m_net:
         out["net_weight"] = Decimal(m_net.group(1))
         net_unit = m_net.group(2).lower()
@@ -210,18 +229,12 @@ def _extract_fields_with_evidence(text: str) -> dict[str, Any]:
             out["weight_unit"] = "kg"
         evidence.append({"field": "net_weight", "page": 1, "quote": m_net.group(0)})
 
-    m_pkg = re.search(
-        r"(?<![\w.,])(\d+)\s*(?:packages?|pallets?|cartons?|pkgs?)\b", text, re.IGNORECASE
-    )
+    m_pkg = _PACKAGES_RX.search(text)
     if m_pkg:
         out["package_count"] = int(m_pkg.group(1))
         evidence.append({"field": "package_count", "page": 1, "quote": m_pkg.group(0)})
 
-    m_tot = re.search(
-        r"\btotal\s*[:\-]?\s*(USD|EUR|GBP|SGD|CNY|JPY)\s*(\d+(?:\.\d+)?)(?![\d.,]*\d)",
-        text,
-        re.IGNORECASE,
-    )
+    m_tot = _TOTAL_RX.search(text)
     if m_tot:
         out["currency"] = m_tot.group(1).upper()
         out["total_amount"] = Decimal(m_tot.group(2))
