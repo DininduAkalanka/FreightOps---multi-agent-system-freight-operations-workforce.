@@ -328,12 +328,19 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(page.getByText(/Signed in as.*Acme Pricing/i)).toBeVisible();
     const rateName = `E2E Air Tariff ${suffix}`;
     await page.locator("#rate-version-name").fill(rateName);
+    // A bad row is reported by row and column, and nothing is imported.
+    await page.locator("#rate-csv-input").fill(SYNTHETIC_RATE_CSV.replace(",USD,", ",XYZ,"));
+    await page.getByRole("button", { name: "Validate & Import Draft" }).click();
+    await expect(main.getByRole("region", { name: "Rate CSV problems" })).toContainText(
+      "Row 2, currency:",
+    );
     await page.locator("#rate-csv-input").fill(SYNTHETIC_RATE_CSV);
     await page.getByRole("button", { name: "Validate & Import Draft" }).click();
     await expect(page.getByText(`Imported draft rate version '${rateName}'`)).toBeVisible();
 
     // Creator attempts self-publish -> must be blocked 403.
     const draftLi = page.locator("li", { hasText: rateName });
+    await draftLi.getByRole("button", { name: "View Rates" }).click();
     await draftLi.getByRole("button", { name: "Publish (Reviewer)" }).click();
     await expect(main.getByRole("alert")).toContainText("403");
 
@@ -341,7 +348,12 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await page.getByRole("button", { name: "Demo Reviewer (MFA)" }).click();
     await expect(page.getByText(/Signed in as.*Acme Reviewer/i)).toBeVisible();
     await nav.getByRole("button", { name: /Quotations & Rates/i }).click();
-    await page.locator("li", { hasText: rateName }).getByRole("button", { name: "Publish (Reviewer)" }).click();
+    // FR-11: the reviewer sees the prices before publishing them.
+    const reviewLi = page.locator("li", { hasText: rateName });
+    await reviewLi.getByRole("button", { name: "View Rates" }).click();
+    await expect(reviewLi.getByRole("row", { name: /FRA to IATA ORD.* 3 USD per kg/ })).toBeVisible();
+    await assertZeroSeriousA11yViolations(page, "Reviewer Rate Review");
+    await reviewLi.getByRole("button", { name: "Publish (Reviewer)" }).click();
     await expect(page.getByText(`Published rate version '${rateName}'`)).toBeVisible();
 
     // --- ROLE 1 AGAIN: COORDINATOR creates Golden 1300.00 USD quote & submits for approval ---

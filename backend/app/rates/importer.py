@@ -9,6 +9,7 @@ import json
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from itertools import islice
 
 from app.core.errors import FieldErrorDetail
 
@@ -45,6 +46,23 @@ CURRENCY_QUANTIZE: dict[str, Decimal] = {
 }
 
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+MAX_RATE_ROWS = 5_000
+MAX_REPORTED_ERRORS = 100
+_MAX_PRIORITY = 2_147_483_647
+
+# Column sizes, checked here so a bad cell is a reported row error and not a database failure.
+_TEXT_LIMITS: dict[str, int] = {
+    "rate_ref": 64,
+    "carrier_ref": 64,
+    "origin_code": 32,
+    "destination_code": 32,
+    "service": 64,
+    "surcharge_rule_ref": 64,
+    "volumetric_divisor_ref": 64,
+}
+_QTY_DIGITS = (12, 4)
+_AMOUNT_DIGITS = (14, 6)
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +150,34 @@ def _parse_decimal(
             )
         )
         return None
+    whole_digits, decimals = _QTY_DIGITS if field.endswith("_qty") else _AMOUNT_DIGITS
+    if dec and (
+        dec.adjusted() >= whole_digits or dec != dec.quantize(Decimal(1).scaleb(-decimals))
+    ):
+        # Storing it would round the value, so the published rate would differ from the file.
+        errors.append(
+            FieldErrorDetail(
+                field=f"row[{row_num}].{field}",
+                reason=f"At most {whole_digits} whole digits and {decimals} decimal places",
+            )
+        )
+        return None
     return dec
+
+
+def _invalid_file(reason: str) -> RateImportParseResult:
+    return RateImportParseResult(
+        rows=[], content_hash="", errors=[FieldErrorDetail(field="csv_content", reason=reason)]
+    )
+
+
+def _limit_errors(errors: list[FieldErrorDetail]) -> list[FieldErrorDetail]:
+    if len(errors) <= MAX_REPORTED_ERRORS:
+        return errors
+    return [
+        *errors[:MAX_REPORTED_ERRORS],
+        FieldErrorDetail(field="csv_content", reason="More problems were found but not listed"),
+    ]
 
 
 def parse_and_validate_rate_csv(
@@ -142,15 +187,20 @@ def parse_and_validate_rate_csv(
 ) -> RateImportParseResult:
     """Validate CSV structure, domain rules, formula injection, and band overlaps."""
     errors: list[FieldErrorDetail] = []
-    reader = csv.DictReader(io.StringIO(csv_content.strip()))
-    if not reader.fieldnames:
-        return RateImportParseResult(
-            rows=[],
-            content_hash="",
-            errors=[FieldErrorDetail(field="csv_content", reason="Missing CSV header row")],
-        )
+    if "\x00" in csv_content:
+        return _invalid_file("The file contains invalid characters")
+    try:
+        reader = csv.DictReader(io.StringIO(csv_content.strip()))
+        fieldnames = reader.fieldnames
+        raw_rows = list(islice(reader, MAX_RATE_ROWS + 1)) if fieldnames else []
+    except csv.Error:
+        return _invalid_file("The file is not a readable CSV")
+    if not fieldnames:
+        return _invalid_file("Missing CSV header row")
+    if len(raw_rows) > MAX_RATE_ROWS:
+        return _invalid_file(f"At most {MAX_RATE_ROWS} rows can be imported at once")
 
-    headers = {h.strip() for h in reader.fieldnames if h is not None}
+    headers = {h.strip() for h in fieldnames if h is not None}
     missing_cols = [c for c in REQUIRED_RATE_COLUMNS if c not in headers]
     if missing_cols:
         return RateImportParseResult(
@@ -165,7 +215,8 @@ def parse_and_validate_rate_csv(
         )
 
     parsed_rows: list[ParsedRateRow] = []
-    for row_num, raw_row in enumerate(reader, start=2):
+    row_numbers: list[int] = []
+    for row_num, raw_row in enumerate(raw_rows, start=2):
         normalized_dict = {
             (k.strip() if k else ""): (v.strip() if isinstance(v, str) else "")
             for k, v in raw_row.items()
@@ -187,6 +238,21 @@ def parse_and_validate_rate_csv(
 
         rate_ref = normalized_dict.get("rate_ref", "")
         carrier_ref = normalized_dict.get("carrier_ref", "")
+        too_long = [
+            column
+            for column, limit in _TEXT_LIMITS.items()
+            if len(normalized_dict.get(column, "")) > limit
+        ]
+        for column in too_long:
+            errors.append(
+                FieldErrorDetail(
+                    field=f"row[{row_num}].{column}",
+                    reason=f"At most {_TEXT_LIMITS[column]} characters",
+                )
+            )
+        if too_long:
+            continue
+
         mode = normalized_dict.get("mode", "").lower()
         origin_ns = normalized_dict.get("origin_namespace", "").upper()
         origin_code = normalized_dict.get("origin_code", "").upper()
@@ -303,6 +369,8 @@ def parse_and_validate_rate_csv(
         priority_raw = normalized_dict.get("priority", "") or "100"
         try:
             priority = int(priority_raw)
+            if abs(priority) > _MAX_PRIORITY:
+                raise ValueError("out of range")
         except ValueError:
             errors.append(
                 FieldErrorDetail(field=f"row[{row_num}].priority", reason="Invalid integer")
@@ -339,6 +407,7 @@ def parse_and_validate_rate_csv(
             and basis in SUPPORTED_BASES
             and currency in SUPPORTED_CURRENCIES
         ):
+            row_numbers.append(row_num)
             parsed_rows.append(
                 ParsedRateRow(
                     rate_ref=rate_ref,
@@ -367,7 +436,7 @@ def parse_and_validate_rate_csv(
         errors.append(FieldErrorDetail(field="csv_content", reason="No data rows found in CSV"))
 
     # Check overlapping same-priority bands across identical lane/service/basis/currency
-    _detect_overlapping_bands(parsed_rows, errors=errors)
+    _detect_overlapping_bands(row_numbers, parsed_rows, errors=errors)
 
     canonical_payload = json.dumps(
         [
@@ -397,10 +466,13 @@ def parse_and_validate_rate_csv(
         sort_keys=True,
     )
     content_hash = hashlib.sha256(canonical_payload.encode("utf-8")).hexdigest()
-    return RateImportParseResult(rows=parsed_rows, content_hash=content_hash, errors=errors)
+    return RateImportParseResult(
+        rows=parsed_rows, content_hash=content_hash, errors=_limit_errors(errors)
+    )
 
 
 def _detect_overlapping_bands(
+    row_numbers: list[int],
     rows: list[ParsedRateRow],
     *,
     errors: list[FieldErrorDetail],
@@ -409,7 +481,7 @@ def _detect_overlapping_bands(
         tuple[str, str, str, str, str, str, str, str, int],
         list[tuple[int, ParsedRateRow]],
     ] = {}
-    for idx, row in enumerate(rows, start=2):
+    for idx, row in zip(row_numbers, rows, strict=True):
         key = (
             row.mode,
             row.origin_namespace,
@@ -424,22 +496,29 @@ def _detect_overlapping_bands(
         grouped.setdefault(key, []).append((idx, row))
 
     for group_rows in grouped.values():
-        for i in range(len(group_rows)):
-            idx_a, row_a = group_rows[i]
-            for j in range(i + 1, len(group_rows)):
-                idx_b, row_b = group_rows[j]
+        # Sorted by lower bound, so the inner loop stops at the first band beyond this one.
+        group_rows.sort(key=lambda item: item[1].min_qty)
+        for i, (num_i, row_i) in enumerate(group_rows):
+            for num_j, row_j in group_rows[i + 1 :]:
+                if row_j.min_qty > row_i.max_qty:
+                    break
                 dates_overlap = (
-                    row_a.effective_from <= row_b.effective_to
-                    and row_b.effective_from <= row_a.effective_to
+                    row_i.effective_from <= row_j.effective_to
+                    and row_j.effective_from <= row_i.effective_to
                 )
-                qty_overlap = row_a.min_qty <= row_b.max_qty and row_b.min_qty <= row_a.max_qty
-                if dates_overlap and qty_overlap:
-                    errors.append(
-                        FieldErrorDetail(
-                            field=f"row[{idx_b}].min_qty",
-                            reason=(
-                                f"Overlaps with row[{idx_a}] ({row_a.rate_ref}) "
-                                "on identical priority, effective dates, and quantity band"
-                            ),
-                        )
+                if not dates_overlap:
+                    continue
+                if len(errors) > MAX_REPORTED_ERRORS:
+                    return
+                (num_a, row_a), (num_b, _) = sorted(
+                    [(num_i, row_i), (num_j, row_j)], key=lambda item: item[0]
+                )
+                errors.append(
+                    FieldErrorDetail(
+                        field=f"row[{num_b}].min_qty",
+                        reason=(
+                            f"Overlaps with row[{num_a}] ({row_a.rate_ref}) "
+                            "on identical priority, effective dates, and quantity band"
+                        ),
                     )
+                )

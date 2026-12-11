@@ -374,9 +374,9 @@ def publish_rate_version(
 ) -> RateVersionOut:
     """Publish a draft rate version; strictly requires a reviewer distinct from creator."""
     rv = db.scalar(
-        select(RateVersion).where(
-            RateVersion.tenant_id == ctx.tenant_id, RateVersion.id == rate_version_id
-        )
+        select(RateVersion)
+        .where(RateVersion.tenant_id == ctx.tenant_id, RateVersion.id == rate_version_id)
+        .with_for_update()
     )
     if rv is None:
         raise AppProblemError(

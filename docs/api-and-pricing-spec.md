@@ -40,6 +40,8 @@ Financial math **never runs inside an LLM**. Every quote revision computes deter
 
 1. **Confirmed Inputs Only:** Requires a `confirmed` inquiry revision (mode, service, origin/destination, units, ready timestamp). Missing required dimensions/volume or unsupported units return `422` reason codes and remain available for factual clarification drafts—never guessed defaults.
 2. **Approved Rate Governance (`rates/importer.py`):**
+   - Files of up to 5,000 rows; amounts of up to 14 whole digits and 6 decimal places, quantities 12 and 4. A longer value is refused, never rounded. Up to 100 problems are reported by row and column.
+   - The workspace publishes a rate version only from its review view, where the reviewer sees the rows.
    - Pricing officers import tariff CSVs (`rate_ref`, `carrier_ref`, `mode`, route codes, `min_qty`/`max_qty`, `currency`, `unit_amount`, `minimum_charge`, effective window).
    - Importer atomically rejects spreadsheet formulas (`=`, `+`, `-`, `@`), unknown currencies/units, negative amounts, and overlapping same-priority bands.
    - Publishing a draft rate version requires a **distinct reviewer** (`403 SELF_APPROVAL_FORBIDDEN` on creator self-publish).

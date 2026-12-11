@@ -752,6 +752,27 @@ export async function importRateCsv(
   return (await response.json()) as RateVersionOut;
 }
 
+export async function fetchRateVersionDetail(
+  token: string,
+  tenantId: string,
+  rateVersionId: string,
+): Promise<RateVersionOut> {
+  const url = `${getApiBaseUrl()}/api/v1/rate-versions/${encodeURIComponent(rateVersionId)}`;
+  const response = await apiFetch("Rate version detail", url, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Rate version detail", response);
+  }
+  return (await response.json()) as RateVersionOut;
+}
+
 export async function publishRateVersion(
   token: string,
   tenantId: string,
