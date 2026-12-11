@@ -336,6 +336,7 @@ export interface QuoteCreateIn {
   rate_version_id?: string | null;
   service?: string;
   currency?: string;
+  fx_rule_ref?: string | null;
   allow_clarification_draft?: boolean;
 }
 
@@ -941,6 +942,7 @@ export interface QuoteRecalculateIn {
   inquiry_revision: number;
   rate_version_id: string;
   currency: string;
+  fx_rule_ref: string | null;
   allow_clarification_draft: boolean;
 }
 

@@ -357,6 +357,13 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(ruleForm.getByRole("alert")).toContainText("choose a currency");
     await ruleForm.getByLabel("Charge currency").selectOption("USD");
     await assertZeroSeriousA11yViolations(page, "Pricing Rule Form");
+    // Currency rates have their own fields, and need an end date.
+    await ruleForm.getByLabel("What the rule is for").selectOption("fx");
+    await ruleForm.getByRole("button", { name: "Add a currency rate" }).click();
+    await ruleForm.getByRole("button", { name: "Save draft rule" }).click();
+    await expect(ruleForm.getByRole("alert")).toContainText("Choose the last day");
+    await assertZeroSeriousA11yViolations(page, "Currency Rule Form");
+    await ruleForm.getByLabel("What the rule is for").selectOption("surcharge");
     await ruleForm.getByRole("button", { name: "Save draft rule" }).click();
     const rulesRegion = main.getByRole("region", { name: "Pricing rules" });
     const newRule = rulesRegion.getByRole("listitem").filter({ hasText: ruleRef });

@@ -70,7 +70,7 @@ class _Surcharge(_Config):
 
 class _Fx(_Config):
     pairs: dict[str, Annotated[_Number, Field(gt=0)]] = Field(min_length=1, max_length=50)
-    expires_on: str = ""
+    expires_on: str
 
     @field_validator("expires_on")
     @classmethod

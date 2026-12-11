@@ -61,6 +61,7 @@ Financial math **never runs inside an LLM**. Every quote revision computes deter
 ## 3. Dual-Control Approval & P0 Export Boundary (`approvals/service.py`)
 
 - **Pricing Rule Approval:** `POST /api/v1/pricing-rules` saves a draft with checked settings: numbers as exact text or whole numbers, tax as a fraction from 0 to 1, no negative charges. `POST /api/v1/pricing-rules/{id}/approve` needs a reviewer or manager with MFA and a recent sign-in who did not create the rule (`403` otherwise). One version per `rule_ref` is in use: approving a version supersedes the previous one. Existing quotes keep the prices in their saved revision. Rules approved by their own creator count as drafts until someone else approves them.
+- **Currency Conversion:** a quote in another currency than its rates needs an approved `fx` rule, chosen per quote (`fx_rule_ref`). The rule must have an end date. An ended rule is refused, a quote expires no later than its rule, and the revision records the rule and version it used.
 - **Creator vs. Reviewer Separation:** Submitting a quote locks `payload_hash` and `expires_at`. Approving or rejecting requires MFA and a **different active tenant member** (`403` if creator attempts self-approval; `403` if reviewer membership is revoked before export).
 - **Automatic Stale Invalidation:** Editing inquiry inputs or recalculating a quote supersedes pending approvals cleanly (`superseded`).
 - **Pre-Approval & Expiry Enforcement:** Attempting `GET /api/v1/quotes/{id}/export` on an unapproved or expired revision fails cleanly (`422`).

@@ -13,6 +13,14 @@ export interface ChargeDraft {
   currency: string;
 }
 
+/** One unit of `from` is worth `rate` units of `to`. */
+export interface CurrencyPairDraft {
+  id: number;
+  from: string;
+  to: string;
+  rate: string;
+}
+
 export interface PricingRuleDraft {
   ref: string;
   version: string;
@@ -21,6 +29,9 @@ export interface PricingRuleDraft {
   requireVolume: boolean;
   taxRate: string;
   charges: readonly ChargeDraft[];
+  pairs: readonly CurrencyPairDraft[];
+  /** Last day the currency rates may be used, as an ISO date. */
+  expiresOn: string;
 }
 
 export interface PricingRuleRequest {
@@ -30,6 +41,7 @@ export interface PricingRuleRequest {
   config_json: Record<string, unknown>;
 }
 
+/** Also the most currency pairs in one rule. */
 export const MAX_CHARGES = 50;
 
 export const CHARGE_CURRENCIES = ["USD", "EUR", "GBP", "SGD", "CNY", "JPY"] as const;
@@ -42,14 +54,21 @@ export const EMPTY_RULE_DRAFT: PricingRuleDraft = {
   requireVolume: true,
   taxRate: "0",
   charges: [],
+  pairs: [],
+  expiresOn: "",
 };
 
 export function newCharge(id: number): ChargeDraft {
   return { id, code: "", description: "", basis: "fixed", amount: "", currency: "" };
 }
 
+export function newPair(id: number): CurrencyPairDraft {
+  return { id, from: "", to: "", rate: "" };
+}
+
 const REFERENCE = /^[A-Za-z0-9_.-]{2,64}$/;
 // Plain digits only: "1,50" or "1e3" would be misread.
+const ISO_DATE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const NUMBER = /^[0-9]{1,10}(\.[0-9]{1,6})?$/;
 
 type Built = { request: PricingRuleRequest; error: null } | { request: null; error: string };
@@ -57,7 +76,10 @@ type Built = { request: PricingRuleRequest; error: null } | { request: null; err
 const fail = (error: string): Built => ({ request: null, error });
 
 /** The request to send, or the first thing to fix. */
-export function buildPricingRule(draft: PricingRuleDraft): Built {
+export function buildPricingRule(
+  draft: PricingRuleDraft,
+  today: string = new Date().toISOString().slice(0, 10),
+): Built {
   const ref = draft.ref.trim();
   const version = draft.version.trim();
   if (!REFERENCE.test(ref)) {
@@ -99,6 +121,24 @@ export function buildPricingRule(draft: PricingRuleDraft): Built {
       lines.push(line);
     }
     config = { tax_rate: taxRate, lines };
+  } else if (draft.kind === "fx") {
+    if (!ISO_DATE.test(draft.expiresOn)) return fail("Choose the last day for these currency rates.");
+    if (draft.expiresOn < today) return fail("The last day for these currency rates has passed.");
+    if (draft.pairs.length === 0) return fail("Add a currency rate.");
+    const pairs: Record<string, string> = {};
+    for (const [index, pair] of draft.pairs.entries()) {
+      const name = `Currency rate ${index + 1}`;
+      const rate = pair.rate.trim();
+      if (pair.from === "" || pair.to === "") return fail(`${name}: choose both currencies.`);
+      if (pair.from === pair.to) return fail(`${name}: choose two different currencies.`);
+      if (!NUMBER.test(rate) || Number(rate) === 0) {
+        return fail(`${name}: enter the rate as a number, such as 1.0850.`);
+      }
+      const key = `${pair.from}->${pair.to}`;
+      if (pairs[key] !== undefined) return fail(`${name}: this pair is already listed.`);
+      pairs[key] = rate;
+    }
+    config = { pairs, expires_on: draft.expiresOn };
   } else {
     return fail("Choose what the rule is for.");
   }

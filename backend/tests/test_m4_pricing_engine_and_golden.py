@@ -10,6 +10,7 @@ import pytest
 from app.inquiries.models import InquiryRevision
 from app.quotations.pricing import (
     PricingBlockedError,
+    PricingCalculationResult,
     calculate_deterministic_quote,
     format_money,
     quantize_money,
@@ -256,9 +257,48 @@ def test_tc13_half_cent_rounding_and_fx_conversion_controls() -> None:
         service="STANDARD",
         target_currency="USD",
         fx_rule_ref="FX_EUR_USD",
+        reference_now=datetime(2026, 6, 10, tzinfo=UTC),
     )
     assert format_money(res_fx.lines[0].amount, "USD") == "1155.00"
     assert format_money(res_fx.total, "USD") == "1405.00"
+
+
+def _fx_quote(*, now: datetime, rate_currency: str = "EUR") -> PricingCalculationResult:
+    inquiry_id, inq_rev, rv, rows, rules = _make_golden_fixtures(rate_currency=rate_currency)
+    rules["FX_EUR_USD"].config_json = {"pairs": {"EUR->USD": "1.10"}, "expires_on": "2026-06-20"}
+    return calculate_deterministic_quote(
+        inquiry_id=inquiry_id,
+        inquiry_rev=inq_rev,
+        rate_version=rv,
+        rate_rows=rows,
+        rules_by_ref=rules,
+        service="STANDARD",
+        target_currency="USD",
+        fx_rule_ref="FX_EUR_USD",
+        reference_now=now,
+    )
+
+
+def test_tc13_a_quote_records_its_currency_rule_and_never_outlives_it() -> None:
+    result = _fx_quote(now=datetime(2026, 6, 10, tzinfo=UTC))
+    assert result.expires_at.date() == date(2026, 6, 20)
+    assert result.input_snapshot["fx_rule_ref"] == "FX_EUR_USD"
+    assert result.input_snapshot["fx_rule_version"] == "1.0.0"
+    assert result.rule_version.endswith("FX_EUR_USD:1.0.0")
+
+
+def test_tc13_an_ended_currency_rate_is_refused_even_for_cargo_ready_earlier() -> None:
+    # The cargo was ready on 15 June, before the rate ended on 20 June; today is after it.
+    with pytest.raises(PricingBlockedError) as blocked:
+        _fx_quote(now=datetime(2026, 6, 21, tzinfo=UTC))
+    assert blocked.value.code == "FX_EXPIRED"
+
+
+def test_tc13_a_selected_currency_rule_that_is_not_needed_changes_nothing() -> None:
+    result = _fx_quote(now=datetime(2026, 6, 21, tzinfo=UTC), rate_currency="USD")
+    assert format_money(result.total, "USD") == "1300.00"
+    assert result.expires_at.date() == date(2026, 7, 5)
+    assert "fx_rule_ref" not in result.input_snapshot
 
 
 def test_tc12_blocks_missing_volume_expired_rate_and_draft_rate_version() -> None:

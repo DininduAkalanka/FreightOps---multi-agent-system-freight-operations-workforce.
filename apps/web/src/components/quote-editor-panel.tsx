@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   createQuote,
   exportApprovedQuote,
+  fetchPricingRules,
   fetchQuoteDetail,
   fetchQuoteOutboundEffects,
   importRateCsv,
@@ -12,6 +13,7 @@ import {
   submitQuote,
   type InquirySummaryOut,
   type OutboundEffectOut,
+  type PricingRuleOut,
   type QuoteDetailOut,
   type QuoteExportOut,
   type QuoteSummaryOut,
@@ -22,6 +24,7 @@ import { RateReviewPanel } from "@/components/rate-review-panel";
 import { ApiProblemError, type ApiFieldError } from "@/lib/api-problem";
 import { describeRateImportError } from "@/lib/rate-review";
 import { QuoteRecalculatePanel } from "@/components/quote-recalculate-panel";
+import { currencyRuleLabel } from "@/lib/pricing-rules";
 import { formatAuditTimestamp } from "@/lib/provenance";
 import {
   blockedDetail,
@@ -75,6 +78,9 @@ export function QuoteEditorPanel({
   const [selectedInquiryId, setSelectedInquiryId] = useState("");
   const [selectedRateVersionId, setSelectedRateVersionId] = useState("");
   const [currency, setCurrency] = useState("USD");
+  const [fxRules, setFxRules] = useState<PricingRuleOut[] | null>([]);
+  const [fxRulesVersion, setFxRulesVersion] = useState(0);
+  const [fxRuleRef, setFxRuleRef] = useState("");
   const [allowClarification, setAllowClarification] = useState(false);
   const [selectedQuote, setSelectedQuote] = useState<QuoteDetailOut | null>(null);
   const [exportedQuote, setExportedQuote] = useState<QuoteExportOut | null>(null);
@@ -83,6 +89,22 @@ export function QuoteEditorPanel({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPricingRules(token, tenantId)
+      .then((rules) => {
+        if (cancelled) return;
+        setFxRules(rules.filter((rule) => rule.rule_kind === "fx" && rule.status === "approved"));
+      })
+      .catch(() => {
+        // Quotes in the currency of the rates still work, so this only shows a note.
+        if (!cancelled) setFxRules(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, tenantId, fxRulesVersion]);
 
   // An unimported rate draft would be lost when this panel unmounts or the page unloads.
   useUnsavedChangesGuard(rateName.trim() !== "" || rateCsv.trim() !== "");
@@ -150,6 +172,7 @@ export function QuoteEditorPanel({
         inquiry_revision: inq.current_revision,
         rate_version_id: selectedRateVersionId || null,
         currency,
+        fx_rule_ref: fxRuleRef || null,
         allow_clarification_draft: allowClarification,
       });
       showQuote(detail);
@@ -410,6 +433,7 @@ export function QuoteEditorPanel({
               tenantId={tenantId}
               role={role}
               onDirtyChange={handleRuleDirty}
+              onApproved={() => setFxRulesVersion((version) => version + 1)}
             />
           ) : null}
         </div>
@@ -469,6 +493,27 @@ export function QuoteEditorPanel({
                 <option value="GBP">GBP</option>
                 <option value="SGD">SGD</option>
               </select>
+            </div>
+            <div>
+              <label htmlFor="quote-fx-rule" className="block text-xs font-medium text-slate-700">
+                Currency rule (if rates are in another currency)
+              </label>
+              <select
+                id="quote-fx-rule"
+                value={fxRuleRef}
+                onChange={(e) => setFxRuleRef(e.target.value)}
+                className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm"
+              >
+                <option value="">None</option>
+                {(fxRules ?? []).map((rule) => (
+                  <option key={rule.id} value={rule.rule_ref}>
+                    {currencyRuleLabel(rule)}
+                  </option>
+                ))}
+              </select>
+              {fxRules === null ? (
+                <p className="mt-1 text-xs text-amber-900">Currency rules could not be loaded.</p>
+              ) : null}
             </div>
             <div className="flex items-end">
               <label className="flex items-center gap-2 text-xs text-slate-700">
@@ -698,6 +743,7 @@ export function QuoteEditorPanel({
             quote={selectedQuote}
             current={latestQuoteRev}
             publishedRates={publishedRates}
+            fxRules={fxRules ?? []}
             onRecalculated={async (detail) => {
               showQuote(detail);
               setErrorMessage(null);

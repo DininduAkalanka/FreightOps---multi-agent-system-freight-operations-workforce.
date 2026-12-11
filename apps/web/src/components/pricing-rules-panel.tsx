@@ -10,6 +10,7 @@ interface PricingRulesPanelProps {
   tenantId: string;
   role: string;
   onDirtyChange: (dirty: boolean) => void;
+  onApproved: () => void;
 }
 
 const CREATOR_ROLES = ["pricing_officer", "manager"];
@@ -21,6 +22,7 @@ export function PricingRulesPanel({
   tenantId,
   role,
   onDirtyChange,
+  onApproved,
 }: PricingRulesPanelProps) {
   const savingRef = useRef(false);
   const [rules, setRules] = useState<PricingRuleOut[] | null>(null);
@@ -64,6 +66,7 @@ export function PricingRulesPanel({
     try {
       await approvePricingRule(token, tenantId, rule.id);
       approved = true;
+      onApproved();
       setStatusMessage(`Approved pricing rule '${rule.rule_ref}' version ${rule.rule_version}.`);
       setRules(await fetchPricingRules(token, tenantId));
     } catch (err) {
