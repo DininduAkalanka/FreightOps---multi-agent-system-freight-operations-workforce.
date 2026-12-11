@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import TenantContext, get_db, require_roles
+from app.auth.dependencies import TenantContext, get_db, require_roles, require_sensitive_roles
 from app.privacy.models import DeletionRequest, PrivacyExport
 from app.privacy.schemas import (
     DeletionRequestCreateIn,
@@ -36,7 +36,7 @@ _PRIVACY_ADMIN = ("tenant_admin",)
 def create_privacy_export_endpoint(
     payload: PrivacyExportCreateIn,
     request: Request,
-    ctx: Annotated[TenantContext, Depends(require_roles(*_PRIVACY_ADMIN, require_mfa=True))],
+    ctx: Annotated[TenantContext, Depends(require_sensitive_roles(*_PRIVACY_ADMIN))],
     db: Annotated[Session, Depends(get_db)],
 ) -> PrivacyExportOut:
     """Export tenant-scoped business records (tenant_admin + MFA re-auth, FR-21)."""
@@ -83,7 +83,7 @@ def list_privacy_exports_endpoint(
 def create_deletion_request_endpoint(
     payload: DeletionRequestCreateIn,
     request: Request,
-    ctx: Annotated[TenantContext, Depends(require_roles(*_PRIVACY_ADMIN, require_mfa=True))],
+    ctx: Annotated[TenantContext, Depends(require_sensitive_roles(*_PRIVACY_ADMIN))],
     db: Annotated[Session, Depends(get_db)],
 ) -> DeletionRequestOut:
     """Create a deletion request honoring retention/legal holds."""
@@ -117,7 +117,7 @@ def execute_deletion_request_endpoint(
     request_id: uuid.UUID,
     payload: DeletionRequestExecuteIn,
     request: Request,
-    ctx: Annotated[TenantContext, Depends(require_roles(*_PRIVACY_ADMIN, require_mfa=True))],
+    ctx: Annotated[TenantContext, Depends(require_sensitive_roles(*_PRIVACY_ADMIN))],
     db: Annotated[Session, Depends(get_db)],
 ) -> DeletionRequestOut:
     """Execute deletion request and write append-only tombstone (blocked if legal hold)."""
@@ -133,7 +133,7 @@ def execute_deletion_request_endpoint(
 @router.post("/privacy/restore-reconcile", response_model=TombstoneReconcileOut)
 def restore_reconcile_endpoint(
     request: Request,
-    ctx: Annotated[TenantContext, Depends(require_roles(*_PRIVACY_ADMIN, require_mfa=True))],
+    ctx: Annotated[TenantContext, Depends(require_sensitive_roles(*_PRIVACY_ADMIN))],
     db: Annotated[Session, Depends(get_db)],
 ) -> TombstoneReconcileOut:
     """Re-apply active deletion tombstones after database/object restoration (TC-20/30)."""

@@ -1412,6 +1412,54 @@ export async function fetchTenantMembers(
   return (await response.json()) as CursorPage<TenantMemberOut>;
 }
 
+/** Pass the version that was shown, so a concurrent change is rejected rather than overwritten. */
+export async function changeMemberRole(
+  token: string,
+  tenantId: string,
+  membershipId: string,
+  role: string,
+  expectedVersion: number,
+): Promise<void> {
+  const url = `${getApiBaseUrl()}/api/v1/memberships/${encodeURIComponent(membershipId)}`;
+  const response = await apiFetch("Role change", url, {
+    method: "PATCH",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ role, expected_version: expectedVersion }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Role change", response);
+  }
+}
+
+export async function updateUsageLimit(
+  token: string,
+  tenantId: string,
+  monthlyAiLimit: number,
+): Promise<UsageSummaryOut> {
+  const url = `${getApiBaseUrl()}/api/v1/usage/quota`;
+  const response = await apiFetch("Usage limit change", url, {
+    method: "PUT",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ monthly_ai_limit: monthlyAiLimit }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Usage limit change", response);
+  }
+  return (await response.json()) as UsageSummaryOut;
+}
+
 export async function fetchAuditEvents(
   token: string,
   tenantId: string,

@@ -76,6 +76,8 @@ class Settings(BaseSettings):
     oidc_allowed_algorithms: tuple[str, ...] = ("RS256", "ES256")
     oidc_allow_insecure_local: bool = False
     access_token_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    # Sensitive actions require an interactive sign-in at most this long ago.
+    reauth_max_age_seconds: int = Field(default=900, ge=60, le=3600)
 
     # AI / Model Gateway (P0: mock, allowlisted HTTP, or disabled; no silent fallback)
     model_gateway_mode: Literal["mock", "http", "disabled"] = "mock"

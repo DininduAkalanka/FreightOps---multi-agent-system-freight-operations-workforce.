@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -17,6 +17,14 @@ class VerifiedIdentity:
     mfa_verified: bool
     amr: tuple[str, ...]
     token_tenant_id: str | None = None
+    # When the person last actively signed in (OIDC `auth_time`); None when not stated.
+    authenticated_at: int | None = None
+
+
+def parse_auth_time(claims: dict[str, Any]) -> int | None:
+    """Read the OIDC `auth_time` claim. `iat` is not a substitute: silent refresh renews it."""
+    value = claims.get("auth_time")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 class OIDCVerifierPort(Protocol):

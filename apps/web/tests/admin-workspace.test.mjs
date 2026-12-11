@@ -5,11 +5,15 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  MAX_AI_LIMIT,
+  MEMBER_ROLE_OPTIONS,
   appendPage,
   assessQuota,
+  canChangeMemberRoles,
   canViewAdminRecords,
   describeAuditActor,
   memberRoleLabel,
+  parseAiLimit,
   policyResultLabel,
 } from "../src/lib/admin-workspace.ts";
 
@@ -46,6 +50,26 @@ test("quota assessment warns near the limit and treats zero as exhausted", () =>
   assert.deepEqual(q(120, 100), { state: "exhausted", percentUsed: 100 });
   assert.deepEqual(q(0, 0), { state: "exhausted", percentUsed: 100 });
   assert.deepEqual(q(5, 100, true), { state: "exhausted", percentUsed: 100 });
+});
+
+test("only tenant administrators are offered role changes, limited to known roles", () => {
+  for (const role of ["manager", "coordinator", "pricing_officer", "reviewer", ""]) {
+    assert.equal(canChangeMemberRoles(role), false);
+  }
+  assert.equal(canChangeMemberRoles("tenant_admin"), true);
+  assert.deepEqual(
+    MEMBER_ROLE_OPTIONS.map((option) => option.value).sort(),
+    ["coordinator", "manager", "pricing_officer", "reviewer", "tenant_admin"],
+  );
+});
+
+test("the AI limit accepts only whole numbers in the server range", () => {
+  assert.equal(parseAiLimit(" 250 "), 250);
+  assert.equal(parseAiLimit("0"), 0);
+  assert.equal(parseAiLimit(String(MAX_AI_LIMIT)), MAX_AI_LIMIT);
+  for (const bad of ["", "-1", "1.5", "1e3", "1,000", "0x10", "abc", String(MAX_AI_LIMIT + 1)]) {
+    assert.equal(parseAiLimit(bad), null, bad);
+  }
 });
 
 test("pages append in order without duplicate rows", () => {

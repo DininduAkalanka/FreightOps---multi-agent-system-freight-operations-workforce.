@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
@@ -45,6 +46,7 @@ class TenantContext:
     user: User
     membership: Membership
     mfa_verified: bool
+    authenticated_at: int | None = None
 
 
 def get_settings_dep(request: Request) -> Settings:
@@ -224,19 +226,22 @@ def get_tenant_context(
         user=principal.user,
         membership=membership,
         mfa_verified=principal.identity.mfa_verified,
+        authenticated_at=principal.identity.authenticated_at,
     )
 
 
 def require_roles(
     *allowed_roles: str,
     require_mfa: bool = False,
-) -> Callable[[TenantContext, Session], TenantContext]:
-    """Dependency factory enforcing server-side RBAC and optional MFA reauthentication."""
+    require_recent_sign_in: bool = False,
+) -> Callable[..., TenantContext]:
+    """Dependency factory enforcing server-side RBAC, MFA and recent sign-in."""
 
     allowed = frozenset(allowed_roles)
 
     def _checker(
         ctx: TenantContext = Depends(get_tenant_context),
+        settings: Settings = Depends(get_settings_dep),
         db: Session = Depends(get_db),
     ) -> TenantContext:
         if ctx.membership.role not in allowed:
@@ -265,6 +270,22 @@ def require_roles(
                 title="Multi-factor authentication required",
                 detail="This sensitive action requires MFA verification.",
             )
+        if require_recent_sign_in:
+            signed_in = ctx.authenticated_at
+            age = None if signed_in is None else time.time() - signed_in
+            # Fails closed: an unstated or future sign-in time is never treated as recent.
+            if age is None or not -60 <= age <= settings.reauth_max_age_seconds:
+                raise AppProblemError(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    code="REAUTHENTICATION_REQUIRED",
+                    title="Sign in again to continue",
+                    detail="This sensitive action requires a recent sign-in. Sign in again.",
+                )
         return ctx
 
     return _checker
+
+
+def require_sensitive_roles(*allowed_roles: str) -> Callable[..., TenantContext]:
+    """Roles plus MFA and a recent sign-in: role changes, exports, deletions, integrations."""
+    return require_roles(*allowed_roles, require_mfa=True, require_recent_sign_in=True)

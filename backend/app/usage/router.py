@@ -7,7 +7,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import TenantContext, get_db, require_roles
+from app.auth.dependencies import (
+    TenantContext,
+    get_db,
+    require_roles,
+    require_sensitive_roles,
+)
 from app.usage.schemas import DashboardMetricsOut, QuotaUpdateIn, UsageSummaryOut
 from app.usage.service import compute_dashboard_metrics, get_usage_summary, update_tenant_quota
 
@@ -30,7 +35,7 @@ def get_usage_endpoint(
 def update_quota_endpoint(
     payload: QuotaUpdateIn,
     request: Request,
-    ctx: Annotated[TenantContext, Depends(require_roles(*_QUOTA_ADMIN_ROLES))],
+    ctx: Annotated[TenantContext, Depends(require_sensitive_roles(*_QUOTA_ADMIN_ROLES))],
     db: Annotated[Session, Depends(get_db)],
 ) -> UsageSummaryOut:
     """Configure monthly AI limit for active tenant (manual work unaffected)."""

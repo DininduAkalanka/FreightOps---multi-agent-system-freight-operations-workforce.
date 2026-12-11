@@ -8,7 +8,13 @@ from typing import Annotated, cast
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
+from app.auth.dependencies import (
+    TenantContext,
+    get_db,
+    get_settings_dep,
+    require_roles,
+    require_sensitive_roles,
+)
 from app.core.config import Settings
 from app.documents.storage import ObjectStoragePort
 from app.integrations.native_mail import NativeMailPort
@@ -49,7 +55,7 @@ def start_mail_oauth_endpoint(
     request: Request,
     ctx: Annotated[
         TenantContext,
-        Depends(require_roles("tenant_admin", "manager", require_mfa=True)),
+        Depends(require_sensitive_roles("tenant_admin", "manager")),
     ],
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
@@ -71,7 +77,7 @@ def complete_mail_oauth_callback_endpoint(
     request: Request,
     ctx: Annotated[
         TenantContext,
-        Depends(require_roles("tenant_admin", "manager", require_mfa=True)),
+        Depends(require_sensitive_roles("tenant_admin", "manager")),
     ],
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
@@ -131,7 +137,7 @@ def revoke_mail_connection_endpoint(
     request: Request,
     ctx: Annotated[
         TenantContext,
-        Depends(require_roles("tenant_admin", "manager", require_mfa=True)),
+        Depends(require_sensitive_roles("tenant_admin", "manager")),
     ],
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings_dep)],

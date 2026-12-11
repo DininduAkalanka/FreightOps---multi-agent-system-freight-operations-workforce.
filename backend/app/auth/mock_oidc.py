@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import status
 
-from app.auth.ports import VerifiedIdentity
+from app.auth.ports import VerifiedIdentity, parse_auth_time
 from app.core.config import Settings
 from app.core.errors import AppProblemError
 
@@ -49,6 +49,7 @@ class MockOIDCAdapter:
         issuer_override: str | None = None,
         audience_override: str | None = None,
         tenant_id: str | None = None,
+        signed_in_seconds_ago: int | None = 0,
     ) -> str:
         """Issue a signed synthetic token for local development and automated testing."""
         now = int(time.time())
@@ -65,6 +66,8 @@ class MockOIDCAdapter:
             "iat": now,
             "exp": now + ttl,
         }
+        if signed_in_seconds_ago is not None:
+            payload["auth_time"] = now - signed_in_seconds_ago
         if tenant_id is not None:
             payload["tid"] = tenant_id
 
@@ -122,6 +125,7 @@ class MockOIDCAdapter:
             mfa_verified="mfa" in amr,
             amr=amr,
             token_tenant_id=str(token_tid) if token_tid else None,
+            authenticated_at=parse_auth_time(claims),
         )
 
     @staticmethod

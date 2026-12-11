@@ -1,7 +1,7 @@
 /**
  * Admin workspace display rules (UX admin: member roles, limits, audit).
  *
- * Read-only presentation helpers. Unknown server values are labelled as unrecognized instead of
+ * Presentation helpers and input checks. Unknown server values are labelled as unrecognized instead of
  * being guessed. Dependency-free so it can be unit tested with `node --test`.
  */
 
@@ -45,6 +45,26 @@ export function policyResultLabel(result: string): string {
 /** Display gate only: the server enforces the same roles on every request. */
 export function canViewAdminRecords(role: string): boolean {
   return ADMIN_VIEW_ROLES.includes(role);
+}
+
+/** Display gate only: the server also requires MFA and a recent sign-in. */
+export function canChangeMemberRoles(role: string): boolean {
+  return role === "tenant_admin";
+}
+
+export const MEMBER_ROLE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = Object.entries(
+  ROLE_LABELS,
+).map(([value, label]) => ({ value, label }));
+
+/** Matches the server's maximum monthly AI limit. */
+export const MAX_AI_LIMIT = 1_000_000;
+
+/** A whole number within the server's range, or null. */
+export function parseAiLimit(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^[0-9]{1,7}$/.test(trimmed)) return null;
+  const limit = Number(trimmed);
+  return limit <= MAX_AI_LIMIT ? limit : null;
 }
 
 /** Never labels a system or worker action as a person. */

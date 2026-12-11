@@ -1140,7 +1140,10 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                   key={selectedTenantId}
                   token={tokenInput.trim()}
                   tenantId={selectedTenantId}
+                  role={activeRole}
+                  currentUserId={me.user_id}
                   usage={usageSummary}
+                  onUsageChanged={setUsageSummary}
                 />
               ) : null}
 

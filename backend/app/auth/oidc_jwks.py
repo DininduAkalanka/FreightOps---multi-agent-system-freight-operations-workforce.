@@ -12,7 +12,7 @@ import jwt
 from fastapi import status
 from jwt import InvalidTokenError, PyJWK
 
-from app.auth.ports import VerifiedIdentity
+from app.auth.ports import VerifiedIdentity, parse_auth_time
 from app.core.config import Settings
 from app.core.errors import AppProblemError
 from app.core.network import validate_outbound_url
@@ -183,6 +183,7 @@ class JWKS_OIDCAdapter:
             mfa_verified=mfa_verified,
             amr=amr,
             token_tenant_id=str(token_tid) if token_tid else None,
+            authenticated_at=parse_auth_time(claims),
         )
 
     @staticmethod
