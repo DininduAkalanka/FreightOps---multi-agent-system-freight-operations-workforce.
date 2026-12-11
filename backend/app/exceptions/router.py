@@ -23,18 +23,20 @@ from app.core.pagination import (
 )
 from app.exceptions.models import ExceptionRecord
 from app.exceptions.schemas import (
+    ExceptionAssigneeOut,
     ExceptionAssignIn,
     ExceptionCreateIn,
     ExceptionOut,
     ExceptionReopenIn,
     ExceptionResolveIn,
 )
-from app.organizations.models import Membership
+from app.organizations.models import Membership, User
 
 router = APIRouter(tags=["exceptions"])
 
 _READ_ROLES = ("coordinator", "pricing_officer", "reviewer", "manager")
 _WRITE_ROLES = ("coordinator", "pricing_officer", "reviewer", "manager")
+_MAX_ASSIGNEES = 200
 
 
 def _serialize_exception(row: ExceptionRecord) -> ExceptionOut:
@@ -111,13 +113,15 @@ def open_exception_record(
 
 
 def _load_exception_or_404(
-    db: Session, *, tenant_id: uuid.UUID, exception_id: uuid.UUID
+    db: Session, *, tenant_id: uuid.UUID, exception_id: uuid.UUID, for_update: bool = False
 ) -> ExceptionRecord:
-    row = db.scalar(
-        select(ExceptionRecord).where(
-            ExceptionRecord.tenant_id == tenant_id, ExceptionRecord.id == exception_id
-        )
+    stmt = select(ExceptionRecord).where(
+        ExceptionRecord.tenant_id == tenant_id, ExceptionRecord.id == exception_id
     )
+    if for_update:
+        # Without the lock, two people changing the same version would both pass the check.
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    row = db.scalar(stmt)
     if row is None:
         raise AppProblemError(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -239,6 +243,30 @@ def list_exceptions_endpoint(
     )
 
 
+@router.get("/exceptions/assignees", response_model=list[ExceptionAssigneeOut])
+def list_exception_assignees_endpoint(
+    ctx: Annotated[TenantContext, Depends(require_roles(*_READ_ROLES))],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[ExceptionAssigneeOut]:
+    """List active members who can handle exceptions, without their contact details."""
+    rows = db.execute(
+        select(User.id, User.display_name, Membership.role)
+        .join(Membership, Membership.user_id == User.id)
+        .where(
+            Membership.tenant_id == ctx.tenant_id,
+            Membership.status == "active",
+            Membership.role.in_(_WRITE_ROLES),
+            User.status == "active",
+        )
+        .order_by(User.display_name.asc(), User.id.asc())
+        .limit(_MAX_ASSIGNEES)
+    ).all()
+    return [
+        ExceptionAssigneeOut(user_id=user_id, display_name=display_name, role=role)
+        for user_id, display_name, role in rows
+    ]
+
+
 @router.get("/exceptions/{exception_id}", response_model=ExceptionOut)
 def get_exception_endpoint(
     exception_id: uuid.UUID,
@@ -260,7 +288,9 @@ def assign_exception_endpoint(
     db: Annotated[Session, Depends(get_db)],
 ) -> ExceptionOut:
     """Assign exception to an active member of the same tenant."""
-    row = _load_exception_or_404(db, tenant_id=ctx.tenant_id, exception_id=exception_id)
+    row = _load_exception_or_404(
+        db, tenant_id=ctx.tenant_id, exception_id=exception_id, for_update=True
+    )
     if row.version != payload.expected_version:
         raise AppProblemError(
             status_code=status.HTTP_409_CONFLICT,
@@ -268,6 +298,15 @@ def assign_exception_endpoint(
             title="Stale exception version",
             detail=f"Expected version {payload.expected_version}, current is {row.version}.",
         )
+    if row.state == "resolved":
+        raise AppProblemError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="EXCEPTION_ALREADY_RESOLVED",
+            title="Exception already resolved",
+            detail="Reopen the exception before assigning it.",
+        )
+    if row.assigned_to_user_id == payload.assigned_to_user_id:
+        return _serialize_exception(row)
     mem = db.scalar(
         select(Membership).where(
             Membership.tenant_id == ctx.tenant_id,
@@ -281,6 +320,13 @@ def assign_exception_endpoint(
             code="ASSIGNEE_NOT_ACTIVE_MEMBER",
             title="Invalid assignee",
             detail="Assignee must hold an active membership in the current tenant.",
+        )
+    if mem.role not in _WRITE_ROLES:
+        raise AppProblemError(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code="ASSIGNEE_ROLE_NOT_PERMITTED",
+            title="Invalid assignee",
+            detail="This member's role cannot work on exceptions.",
         )
 
     now = datetime.now(tz=UTC)
@@ -322,7 +368,9 @@ def resolve_exception_endpoint(
     db: Annotated[Session, Depends(get_db)],
 ) -> ExceptionOut:
     """Resolve an open/reopened exception preserving original evidence and history."""
-    row = _load_exception_or_404(db, tenant_id=ctx.tenant_id, exception_id=exception_id)
+    row = _load_exception_or_404(
+        db, tenant_id=ctx.tenant_id, exception_id=exception_id, for_update=True
+    )
     if row.version != payload.expected_version:
         raise AppProblemError(
             status_code=status.HTTP_409_CONFLICT,
@@ -336,6 +384,18 @@ def resolve_exception_endpoint(
             code="EXCEPTION_ALREADY_RESOLVED",
             title="Exception already resolved",
             detail="Reopen the exception before recording another resolution.",
+        )
+
+    if (
+        row.assigned_to_user_id is not None
+        and row.assigned_to_user_id != ctx.user.id
+        and ctx.membership.role != "manager"
+    ):
+        raise AppProblemError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="EXCEPTION_ASSIGNED_TO_ANOTHER",
+            title="Assigned to another member",
+            detail="Only the assigned member or a manager can resolve this exception.",
         )
 
     resolution_evidence = _resolution_evidence(row, payload.resolution_evidence)
@@ -382,7 +442,9 @@ def reopen_exception_endpoint(
     db: Annotated[Session, Depends(get_db)],
 ) -> ExceptionOut:
     """Reopen a resolved exception on new evidence without deleting original evidence."""
-    row = _load_exception_or_404(db, tenant_id=ctx.tenant_id, exception_id=exception_id)
+    row = _load_exception_or_404(
+        db, tenant_id=ctx.tenant_id, exception_id=exception_id, for_update=True
+    )
     if row.version != payload.expected_version:
         raise AppProblemError(
             status_code=status.HTTP_409_CONFLICT,

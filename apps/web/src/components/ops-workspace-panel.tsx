@@ -1,23 +1,27 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   createCustomer,
   createShipment,
+  fetchExceptionAssignees,
   reopenException,
   resolveException,
   syncShipmentTracking,
   updateShipmentStatus,
   type CustomerOut,
   type DashboardMetricsOut,
+  type ExceptionAssigneeOut,
   type ExceptionOut,
   type ShipmentOut,
   type ShipmentTrackingTimelineOut,
   type UsageSummaryOut,
 } from "@/lib/api-client";
 import { DiscrepancyPanel } from "@/components/discrepancy-panel";
+import { ExceptionAssignmentPanel } from "@/components/exception-assignment-panel";
 import { ShipmentDetailPanel } from "@/components/shipment-detail-panel";
 import { parseMismatch } from "@/lib/discrepancy";
+import { memberDisplayName } from "@/lib/exception-assignment";
 import { confirmWorkspaceNavigation } from "@/lib/use-browser-state";
 
 interface OpsWorkspacePanelProps {
@@ -72,9 +76,29 @@ export function OpsWorkspacePanel({
   const [detailShipmentId, setDetailShipmentId] = useState<string | null>(null);
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
   const [openMismatchId, setOpenMismatchId] = useState<string | null>(null);
+  const [openAssignmentId, setOpenAssignmentId] = useState<string | null>(null);
+  const [assignees, setAssignees] = useState<ExceptionAssigneeOut[]>([]);
+  const [assigneesError, setAssigneesError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setAssignees([]);
+    setAssigneesError(null);
+    fetchExceptionAssignees(token, tenantId)
+      .then((rows) => {
+        if (!cancelled) setAssignees(rows);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setAssigneesError(err instanceof Error ? err.message : "Failed to load assignees");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, tenantId]);
 
   async function handleCreateShipment() {
     const cid = shipCustId || customers[0]?.id || "";
@@ -473,7 +497,25 @@ export function OpsWorkspacePanel({
                     </span>
                   </div>
                   <p className="text-slate-700">{exc.summary}</p>
-                  <div className="flex gap-2">
+                  <p className="text-slate-600">
+                    Assigned to:{" "}
+                    {exc.assigned_to_user_id
+                      ? memberDisplayName(exc.assigned_to_user_id, assignees)
+                      : "nobody"}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      aria-expanded={openAssignmentId === exc.id}
+                      onClick={() => {
+                        if (confirmWorkspaceNavigation()) {
+                          setOpenAssignmentId((current) => (current === exc.id ? null : exc.id));
+                        }
+                      }}
+                      className="rounded border border-slate-300 px-2 py-0.5 text-slate-800 hover:bg-slate-50"
+                    >
+                      {openAssignmentId === exc.id ? "Hide Assignment" : "Assign & History"}
+                    </button>
                     {mismatch ? (
                       <button
                         type="button"
@@ -511,6 +553,21 @@ export function OpsWorkspacePanel({
                       </button>
                     )}
                   </div>
+                  {openAssignmentId === exc.id ? (
+                    <ExceptionAssignmentPanel
+                      key={`${exc.id}-${exc.version}`}
+                      token={token}
+                      tenantId={tenantId}
+                      exception={exc}
+                      assignees={assignees}
+                      assigneesError={assigneesError}
+                      onAssigned={async (name) => {
+                        await onRefresh();
+                        setErrorMessage(null);
+                        setStatusMessage(`Assigned the exception to ${name}.`);
+                      }}
+                    />
+                  ) : null}
                   {mismatch && openMismatchId === exc.id ? (
                     <DiscrepancyPanel
                       token={token}

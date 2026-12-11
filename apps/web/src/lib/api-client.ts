@@ -1338,6 +1338,59 @@ export async function fetchExceptions(
   return (await response.json()) as CursorPage<ExceptionOut>;
 }
 
+export interface ExceptionAssigneeOut {
+  user_id: string;
+  display_name: string;
+  role: string;
+}
+
+export async function fetchExceptionAssignees(
+  token: string,
+  tenantId: string,
+): Promise<ExceptionAssigneeOut[]> {
+  const url = `${getApiBaseUrl()}/api/v1/exceptions/assignees`;
+  const response = await apiFetch("Assignee lookup", url, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Assignee lookup", response);
+  }
+  return (await response.json()) as ExceptionAssigneeOut[];
+}
+
+export async function assignException(
+  token: string,
+  tenantId: string,
+  exceptionId: string,
+  assigneeUserId: string,
+  expectedVersion: number,
+): Promise<void> {
+  const url = `${getApiBaseUrl()}/api/v1/exceptions/${encodeURIComponent(exceptionId)}/assign`;
+  const response = await apiFetch("Exception assignment", url, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({
+      assigned_to_user_id: assigneeUserId,
+      expected_version: expectedVersion,
+    }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Exception assignment", response);
+  }
+}
+
 export async function resolveException(
   token: string,
   tenantId: string,

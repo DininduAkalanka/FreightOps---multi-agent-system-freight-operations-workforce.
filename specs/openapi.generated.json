@@ -1767,6 +1767,31 @@
         "title": "ExceptionAssignIn",
         "type": "object"
       },
+      "ExceptionAssigneeOut": {
+        "description": "Active member who can handle exceptions.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "role"
+        ],
+        "title": "ExceptionAssigneeOut",
+        "type": "object"
+      },
       "ExceptionCreateIn": {
         "additionalProperties": false,
         "description": "Create a manual or automated operational exception record.",
@@ -8952,6 +8977,76 @@
           }
         },
         "summary": "Create Exception Endpoint",
+        "tags": [
+          "exceptions"
+        ]
+      }
+    },
+    "/api/v1/exceptions/assignees": {
+      "get": {
+        "description": "List active members who can handle exceptions, without their contact details.",
+        "operationId": "list_exception_assignees_endpoint_api_v1_exceptions_assignees_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExceptionAssigneeOut"
+                  },
+                  "title": "Response List Exception Assignees Endpoint Api V1 Exceptions Assignees Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Exception Assignees Endpoint",
         "tags": [
           "exceptions"
         ]
