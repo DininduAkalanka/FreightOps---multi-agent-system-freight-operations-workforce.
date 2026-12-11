@@ -21,8 +21,32 @@ from app.workflows.models import Job, OutboxEvent
 _TERMINAL_OR_BLOCKED_STAGES = frozenset({"completed", "blocked", "dead_letter"})
 
 
+# A job that kills every worker running it must stop being delivered.
+_WORKER_LOST = "WORKER_LOST"
+
+
 def _as_utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
+
+
+def _lease_is_active(job: Job, now: datetime) -> bool:
+    return job.lease_until is not None and _as_utc(job.lease_until) > now
+
+
+def _schedule_dispatch(db: Session, job: Job, *, reason: str, run_at: datetime) -> None:
+    """Queue another delivery of the job; extra deliveries are harmless."""
+    db.add(
+        OutboxEvent(
+            tenant_id=job.tenant_id,
+            id=uuid.uuid4(),
+            job_id=job.id,
+            event_type=f"workflows.{job.workflow_type}.{reason}.v1",
+            payload_version=1,
+            state="pending",
+            attempts=0,
+            next_run_at=run_at,
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -90,7 +114,7 @@ def claim_job_lease(
         return None
     if job.stage in _TERMINAL_OR_BLOCKED_STAGES:
         return None
-    if job.lease_until is not None and _as_utc(job.lease_until) > current_time:
+    if _lease_is_active(job, current_time):
         return None
     if _as_utc(job.next_run_at) > current_time:
         return None
@@ -207,7 +231,9 @@ def record_job_failure(
         .execution_options(synchronize_session=False)
     )
 
-    if exhausted:
+    if not exhausted:
+        _schedule_dispatch(db, job, reason="retry", run_at=next_run)
+    else:
         telemetry_registry.adjust_jobs_dlq(1)
         record_audit_event(
             db,
@@ -252,6 +278,29 @@ def execute_job_step(
             deduplicated=True,
         )
 
+    current_time = now or datetime.now(tz=UTC)
+    if (
+        existing.stage == "processing"
+        and existing.attempts >= existing.max_attempts
+        and not _lease_is_active(existing, current_time)
+    ):
+        # Every attempt ended without a result, so the workers running it were lost.
+        fencing = existing.fencing_token
+        attempts = existing.attempts
+        stage = record_job_failure(
+            db,
+            tenant_id=tenant_id,
+            job_id=job_id,
+            expected_fencing_token=fencing,
+            error_code=_WORKER_LOST,
+            retryable=False,
+            now=now,
+        )
+        db.commit()
+        return JobExecutionOutcome(
+            job_id=job_id, stage=stage, attempts=attempts, fencing_token=fencing
+        )
+
     claimed = claim_job_lease(
         db,
         tenant_id=tenant_id,
@@ -269,6 +318,9 @@ def execute_job_step(
         )
 
     fencing = claimed.fencing_token
+    if claimed.lease_until is not None:
+        # If this worker dies, the job is delivered again once its lease has ended.
+        _schedule_dispatch(db, claimed, reason="recover", run_at=_as_utc(claimed.lease_until))
     db.commit()
 
     try:
@@ -280,15 +332,18 @@ def execute_job_step(
             expected_fencing_token=fencing,
             now=now,
         )
-        db.commit()
         if not updated:
+            # Another worker took the job over; keeping this result would apply it twice.
+            attempts = claimed.attempts
+            db.rollback()
             return JobExecutionOutcome(
                 job_id=job_id,
                 stage="stale",
-                attempts=claimed.attempts,
+                attempts=attempts,
                 fencing_token=fencing,
                 stale_lease=True,
             )
+        db.commit()
         return JobExecutionOutcome(
             job_id=job_id,
             stage="completed",
@@ -324,7 +379,9 @@ def retry_dead_letter_job(
     job_id: uuid.UUID,
 ) -> Job:
     """Safely replay a dead-lettered/failed job after operator inspection (FR-22, TC-21)."""
-    job = db.scalar(select(Job).where(Job.tenant_id == ctx.tenant_id, Job.id == job_id))
+    job = db.scalar(
+        select(Job).where(Job.tenant_id == ctx.tenant_id, Job.id == job_id).with_for_update()
+    )
     if job is None:
         raise AppProblemError(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -340,7 +397,9 @@ def retry_dead_letter_job(
             title="Completed job cannot be replayed",
             detail="Completed jobs are immutable to prevent duplicate effects.",
         )
-    if job.stage not in {"dead_letter", "failed", "retry_scheduled"}:
+    now = datetime.now(tz=UTC)
+    stuck = job.stage == "processing" and not _lease_is_active(job, now)
+    if job.stage not in {"dead_letter", "failed", "retry_scheduled"} and not stuck:
         raise AppProblemError(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             code="JOB_NOT_RETRIABLE",
@@ -349,7 +408,6 @@ def retry_dead_letter_job(
         )
 
     was_dead_letter = job.stage == "dead_letter"
-    now = datetime.now(tz=UTC)
     job.stage = "quarantined"
     job.attempts = 0
     job.lease_owner = None
@@ -360,18 +418,7 @@ def retry_dead_letter_job(
     if was_dead_letter:
         telemetry_registry.adjust_jobs_dlq(-1)
 
-    db.add(
-        OutboxEvent(
-            tenant_id=ctx.tenant_id,
-            id=uuid.uuid4(),
-            job_id=job.id,
-            event_type=f"workflows.{job.workflow_type}.replay.v1",
-            payload_version=1,
-            state="pending",
-            attempts=0,
-            next_run_at=now,
-        )
-    )
+    _schedule_dispatch(db, job, reason="replay", run_at=now)
     record_audit_event(
         db,
         tenant_id=ctx.tenant_id,
