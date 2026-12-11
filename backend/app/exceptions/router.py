@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record_audit_event
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
 from app.core.config import Settings
-from app.core.errors import AppProblemError
+from app.core.errors import AppProblemError, FieldErrorDetail
 from app.core.pagination import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -126,6 +126,38 @@ def _load_exception_or_404(
             detail="No exception exists in active tenant with that identifier.",
         )
     return row
+
+
+def _resolution_evidence(row: ExceptionRecord, supplied: dict[str, Any]) -> dict[str, Any]:
+    """Validate a document mismatch decision against the stored evidence (UC-03).
+
+    The confirmed value is copied from the recorded evidence, never from the request, so the
+    history cannot claim a value that no compared document contains.
+    """
+    if row.kind != "document_mismatch" or "decision" not in supplied:
+        return dict(supplied)
+    evidence = row.evidence_json or {}
+    values = evidence.get("values")
+    decision = supplied["decision"]
+    base = {"decision": decision, "field_name": evidence.get("field_name")}
+    if decision == "not_comparable" and set(supplied) == {"decision"}:
+        return base
+    document_id = supplied.get("document_id")
+    if (
+        decision == "confirm_value"
+        and set(supplied) == {"decision", "document_id"}
+        and isinstance(values, dict)
+        and isinstance(document_id, str)
+        and document_id in values
+    ):
+        return {**base, "document_id": document_id, "value": values[document_id]}
+    raise AppProblemError(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        code="INVALID_RESOLUTION_EVIDENCE",
+        title="Invalid mismatch decision",
+        detail="Confirm the value from one of the compared documents, or mark not comparable.",
+        errors=[FieldErrorDetail(field="resolution_evidence", reason="invalid_decision")],
+    )
 
 
 @router.post("/exceptions", response_model=ExceptionOut, status_code=status.HTTP_201_CREATED)
@@ -306,6 +338,7 @@ def resolve_exception_endpoint(
             detail="Reopen the exception before recording another resolution.",
         )
 
+    resolution_evidence = _resolution_evidence(row, payload.resolution_evidence)
     now = datetime.now(tz=UTC)
     row.state = "resolved"
     row.resolution_reason = payload.resolution_reason
@@ -318,7 +351,7 @@ def resolve_exception_endpoint(
             "actor_id": str(ctx.user.id),
             "at": now.isoformat(),
             "reason": payload.resolution_reason,
-            "evidence": dict(payload.resolution_evidence),
+            "evidence": resolution_evidence,
         }
     )
     row.history_json = history
