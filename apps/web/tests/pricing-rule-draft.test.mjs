@@ -59,3 +59,23 @@ test("the first problem is named", () => {
   assert.match(second({ currency: "" }), /^Charge 2: choose a currency/);
   assert.match(second({ description: "x".repeat(201) }), /^Charge 2: the description/);
 });
+
+test("currency rates need an end date, real pairs and exact numbers", () => {
+  const pair = (changes) => ({ id: 1, from: "EUR", to: "USD", rate: "1.0850", ...changes });
+  const build = (changes) =>
+    buildPricingRule(
+      draft({ kind: "fx", expiresOn: "2026-12-31", pairs: [pair({})], ...changes }),
+      "2026-12-31",
+    );
+  assert.deepEqual(build({}).request?.config_json, {
+    pairs: { "EUR->USD": "1.0850" },
+    expires_on: "2026-12-31",
+  });
+  assert.match(build({ expiresOn: "" }).error, /last day/);
+  assert.match(build({ expiresOn: "2026-12-30" }).error, /has passed/);
+  assert.match(build({ pairs: [] }).error, /Add a currency rate/);
+  assert.match(build({ pairs: [pair({ to: "" })] }).error, /both currencies/);
+  assert.match(build({ pairs: [pair({ to: "EUR" })] }).error, /different/);
+  assert.match(build({ pairs: [pair({ rate: "0" })] }).error, /as a number/);
+  assert.match(build({ pairs: [pair({}), pair({})] }).error, /^Currency rate 2: this pair/);
+});

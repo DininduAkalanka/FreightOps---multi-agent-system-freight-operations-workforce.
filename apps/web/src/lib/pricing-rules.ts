@@ -76,6 +76,16 @@ export function describePricingRule(rule: PricingRuleLike): string[] {
   return entries;
 }
 
+/** One line for choosing a currency rule, such as "FX_Q4 (EUR->USD 1.1) until 2026-12-31". */
+export function currencyRuleLabel(rule: PricingRuleLike): string {
+  const pairs = isRecord(rule.config_json.pairs)
+    ? Object.entries(rule.config_json.pairs).map(([pair, rate]) => `${pair} ${plain(rate)}`)
+    : [];
+  const ends = rule.config_json.expires_on;
+  const until = ends === undefined ? "" : ` until ${plain(ends)}`;
+  return `${rule.rule_ref} (${pairs.join(", ")})${until}`;
+}
+
 /** The version in use that approving this draft would replace. */
 export function replacedVersion(
   rule: PricingRuleLike,

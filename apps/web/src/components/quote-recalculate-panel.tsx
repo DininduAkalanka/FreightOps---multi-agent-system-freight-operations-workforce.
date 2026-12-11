@@ -4,10 +4,12 @@ import { useRef, useState, type FormEvent } from "react";
 import {
   fetchInquiryDetail,
   recalculateQuote,
+  type PricingRuleOut,
   type QuoteDetailOut,
   type QuoteRevisionOut,
   type RateVersionSummaryOut,
 } from "@/lib/api-client";
+import { currencyRuleLabel } from "@/lib/pricing-rules";
 import { formatAuditTimestamp } from "@/lib/provenance";
 import { canRecalculateQuote, hasFirmPrice, recalculationWarning } from "@/lib/quote-evidence";
 
@@ -18,6 +20,7 @@ interface QuoteRecalculatePanelProps {
   quote: QuoteDetailOut;
   current: QuoteRevisionOut;
   publishedRates: RateVersionSummaryOut[];
+  fxRules: PricingRuleOut[];
   onRecalculated: (detail: QuoteDetailOut) => Promise<void>;
 }
 
@@ -32,6 +35,7 @@ export function QuoteRecalculatePanel({
   quote,
   current,
   publishedRates,
+  fxRules,
   onRecalculated,
 }: QuoteRecalculatePanelProps) {
   const savingRef = useRef(false);
@@ -41,6 +45,10 @@ export function QuoteRecalculatePanel({
       : "",
   );
   const [currency, setCurrency] = useState(current.currency);
+  const previousFxRef = current.input_snapshot.fx_rule_ref;
+  const [fxRuleRef, setFxRuleRef] = useState(
+    typeof previousFxRef === "string" ? previousFxRef : "",
+  );
   const [allowClarification, setAllowClarification] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -48,6 +56,9 @@ export function QuoteRecalculatePanel({
   const currencies = CURRENCIES.includes(current.currency)
     ? CURRENCIES
     : [current.currency, ...CURRENCIES];
+
+  // A rule no longer in use cannot be chosen again, so it must not be sent unseen.
+  const usableFxRef = fxRules.some((rule) => rule.rule_ref === fxRuleRef) ? fxRuleRef : "";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,6 +78,7 @@ export function QuoteRecalculatePanel({
         inquiry_revision: inquiry.current_revision,
         rate_version_id: rateVersionId,
         currency,
+        fx_rule_ref: usableFxRef || null,
         allow_clarification_draft: allowClarification,
       });
       await onRecalculated(detail);
@@ -139,6 +151,25 @@ export function QuoteRecalculatePanel({
                   {currencies.map((code) => (
                     <option key={code} value={code}>
                       {code}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="recalculate-fx-rule" className="block font-medium text-slate-700">
+                  Currency rule (if rates are in another currency)
+                </label>
+                <select
+                  id="recalculate-fx-rule"
+                  value={usableFxRef}
+                  disabled={saving}
+                  onChange={(e) => setFxRuleRef(e.target.value)}
+                  className={FIELD}
+                >
+                  <option value="">None</option>
+                  {fxRules.map((rule) => (
+                    <option key={rule.id} value={rule.rule_ref}>
+                      {currencyRuleLabel(rule)}
                     </option>
                   ))}
                 </select>

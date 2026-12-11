@@ -371,10 +371,12 @@ def calculate_deterministic_quote(
 
     # Step 5: Compute base freight + surcharges + tax in Decimal
     fx_rule = rules_by_ref.get(fx_rule_ref) if fx_rule_ref else None
+    # A currency rate that ended before today is stale, even for cargo that was ready earlier.
+    fx_date = max(eff_date, now.date())
     fx_mult = _resolve_fx_multiplier(
         source_currency=selected_row.currency,
         target_currency=tgt_ccy,
-        effective_date=eff_date,
+        effective_date=fx_date,
         fx_rule=fx_rule,
     )
     unit_price_tgt = quantize_money(Decimal(str(selected_row.unit_amount)) * fx_mult, tgt_ccy)
@@ -402,6 +404,7 @@ def calculate_deterministic_quote(
 
     rule_versions = [f"rate:{rate_version.content_hash[:12]}"]
     tax_rate = Decimal("0")
+    fx_used = selected_row.currency.upper() != tgt_ccy
 
     if selected_row.surcharge_rule_ref:
         surcharge_rule = rules_by_ref.get(selected_row.surcharge_rule_ref)
@@ -424,9 +427,10 @@ def calculate_deterministic_quote(
             item_fx = _resolve_fx_multiplier(
                 source_currency=item_ccy,
                 target_currency=tgt_ccy,
-                effective_date=eff_date,
+                effective_date=fx_date,
                 fx_rule=fx_rule,
             )
+            fx_used = fx_used or item_ccy != tgt_ccy
             raw_unit = Decimal(str(item["amount"])) * item_fx
             if calc_type == "per_kg":
                 line_qty = chargeable_qty
@@ -482,6 +486,20 @@ def calculate_deterministic_quote(
     )
     requested_expires = now + timedelta(days=valid_days)
     expires_at = min(requested_expires, max_valid_until)
+    fx_snapshot: dict[str, str] = {}
+    if fx_used and fx_rule is not None:
+        rule_versions.append(f"{fx_rule.rule_ref}:{fx_rule.rule_version}")
+        fx_snapshot = {
+            "fx_rule_ref": fx_rule.rule_ref,
+            "fx_rule_version": fx_rule.rule_version,
+        }
+        fx_ends = fx_rule.config_json.get("expires_on")
+        if fx_ends:
+            # Nor can a quote outlive the currency rate it was priced with.
+            fx_last_moment = datetime.combine(
+                date.fromisoformat(str(fx_ends)), datetime.max.time(), tzinfo=UTC
+            )
+            expires_at = min(expires_at, fx_last_moment)
     rule_ver_str = "|".join(rule_versions)
 
     input_snapshot: dict[str, Any] = {
@@ -495,6 +513,7 @@ def calculate_deterministic_quote(
         "rate_row_id": str(selected_row.id),
         "tax_rate": str(tax_rate),
         "fx_multiplier": str(fx_mult),
+        **fx_snapshot,
         **qty_snapshot,
     }
 

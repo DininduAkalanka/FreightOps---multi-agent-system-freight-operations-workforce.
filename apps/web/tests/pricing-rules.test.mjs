@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  currencyRuleLabel,
   describePricingRule,
   pricingRuleStatus,
   replacedVersion,
@@ -59,4 +60,14 @@ test("statuses are in plain words", () => {
   assert.equal(pricingRuleStatus("draft"), "Waiting for approval");
   assert.equal(pricingRuleStatus("approved"), "In use");
   assert.equal(pricingRuleStatus("other"), "other");
+});
+
+test("a currency rule is described on one line", () => {
+  assert.equal(
+    currencyRuleLabel(
+      rule({ rule_ref: "FX", config_json: { pairs: { "EUR->USD": "1.1" }, expires_on: "2026-12-31" } }),
+    ),
+    "FX (EUR->USD 1.1) until 2026-12-31",
+  );
+  assert.equal(currencyRuleLabel(rule({ rule_ref: "FX" })), "FX ()");
 });

@@ -39,6 +39,8 @@ export const QUOTE_INPUT_LABELS: ReadonlyArray<readonly [key: string, label: str
   ["volumetric_kg", "Volumetric weight (kg)"],
   ["chargeable_qty", "Chargeable quantity"],
   ["chargeable_unit", "Chargeable unit"],
+  ["fx_rule_ref", "Currency rule"],
+  ["fx_rule_version", "Currency rule version"],
   ["fx_multiplier", "FX multiplier"],
   ["tax_rate", "Tax rate"],
 ];

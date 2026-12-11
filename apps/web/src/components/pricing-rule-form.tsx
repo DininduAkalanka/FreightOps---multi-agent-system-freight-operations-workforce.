@@ -9,7 +9,9 @@ import {
   EMPTY_RULE_DRAFT,
   MAX_CHARGES,
   newCharge,
+  newPair,
   type ChargeDraft,
+  type CurrencyPairDraft,
   type PricingRuleDraft,
 } from "@/lib/pricing-rule-draft";
 import { useUnsavedChangesGuard } from "@/lib/use-browser-state";
@@ -34,7 +36,7 @@ export function PricingRuleForm({
   onDirtyChange,
 }: PricingRuleFormProps) {
   const savingRef = useRef(false);
-  const nextChargeId = useRef(1);
+  const nextRowId = useRef(1);
   const [draft, setDraft] = useState<PricingRuleDraft>(EMPTY_RULE_DRAFT);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -59,8 +61,19 @@ export function PricingRuleForm({
   }
 
   function addCharge() {
-    change({ charges: [...draft.charges, newCharge(nextChargeId.current)] });
-    nextChargeId.current += 1;
+    change({ charges: [...draft.charges, newCharge(nextRowId.current)] });
+    nextRowId.current += 1;
+  }
+
+  function changePair(id: number, changes: Partial<CurrencyPairDraft>) {
+    change({
+      pairs: draft.pairs.map((pair) => (pair.id === id ? { ...pair, ...changes } : pair)),
+    });
+  }
+
+  function addPair() {
+    change({ pairs: [...draft.pairs, newPair(nextRowId.current)] });
+    nextRowId.current += 1;
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -133,6 +146,7 @@ export function PricingRuleForm({
               <option value="">Choose</option>
               <option value="surcharge">Extra charges and tax</option>
               <option value="volumetric">Volumetric weight</option>
+              <option value="fx">Currency rates</option>
             </select>
           </div>
         </div>
@@ -261,6 +275,77 @@ export function PricingRuleForm({
               className={SMALL_BUTTON}
             >
               Add a charge
+            </button>
+          </>
+        ) : null}
+
+        {draft.kind === "fx" ? (
+          <>
+            <div>
+              <label htmlFor="rule-expires" className={LABEL}>
+                Last day these rates may be used
+              </label>
+              <input
+                id="rule-expires"
+                type="date"
+                value={draft.expiresOn}
+                onChange={(e) => change({ expiresOn: e.target.value })}
+                className={FIELD}
+              />
+            </div>
+            {draft.pairs.map((pair, index) => (
+              <fieldset key={pair.id} className="rounded border border-slate-200 p-2">
+                <legend className="px-1 font-medium text-slate-700">
+                  Currency rate {index + 1}
+                </legend>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {(["from", "to"] as const).map((side) => (
+                    <label key={side} className={LABEL}>
+                      {side === "from" ? "One unit of" : "In"}
+                      <select
+                        value={pair[side]}
+                        onChange={(e) => changePair(pair.id, { [side]: e.target.value })}
+                        className={FIELD}
+                      >
+                        <option value="">Choose</option>
+                        {CHARGE_CURRENCIES.map((code) => (
+                          <option key={code} value={code}>
+                            {code}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                  <label className={LABEL}>
+                    Is worth
+                    <input
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={pair.rate}
+                      onChange={(e) => changePair(pair.id, { rate: e.target.value })}
+                      className={FIELD}
+                    />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Remove currency rate ${index + 1}`}
+                  onClick={() =>
+                    change({ pairs: draft.pairs.filter((other) => other.id !== pair.id) })
+                  }
+                  className={`mt-2 ${SMALL_BUTTON}`}
+                >
+                  Remove
+                </button>
+              </fieldset>
+            ))}
+            <button
+              type="button"
+              disabled={draft.pairs.length >= MAX_CHARGES}
+              onClick={addPair}
+              className={SMALL_BUTTON}
+            >
+              Add a currency rate
             </button>
           </>
         ) : null}
