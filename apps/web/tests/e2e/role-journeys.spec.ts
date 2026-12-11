@@ -302,6 +302,16 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await assertZeroSeriousA11yViolations(page, "Coordinator Document Processing");
     await nav.getByRole("button", { name: /Shipments & Exceptions/i }).click();
     const mismatchItem = main.locator("li", { hasText: "Gross weight discrepancy" }).first();
+    // FR-18: assign the exception and see the change in its history.
+    await expect(mismatchItem).toContainText("Assigned to: nobody");
+    await mismatchItem.getByRole("button", { name: "Assign & History" }).click();
+    await mismatchItem
+      .getByLabel("Assign to")
+      .selectOption({ label: "Acme Coordinator (Coordinator)" });
+    await mismatchItem.getByRole("button", { name: "Confirm assignment" }).click();
+    await expect(mismatchItem).toContainText("Assigned to: Acme Coordinator");
+    await expect(mismatchItem).toContainText("Assigned to Acme Coordinator by Acme Coordinator");
+    await assertZeroSeriousA11yViolations(page, "Coordinator Exception Assignment");
     await mismatchItem.getByRole("button", { name: "Review Mismatch" }).click();
     const packingChoice = mismatchItem.getByRole("radio", {
       name: new RegExp(`380 kg.*e2e-packing-${suffix}`),

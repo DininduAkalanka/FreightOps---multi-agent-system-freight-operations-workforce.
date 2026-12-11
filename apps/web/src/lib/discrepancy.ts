@@ -24,6 +24,8 @@ export interface HistoryEntry {
   at: string | null;
   reason: string | null;
   decision: string | null;
+  /** Who the exception was assigned to, for assignment entries. */
+  assignedToId: string | null;
 }
 
 /** Radio value for "the documents cannot be compared"; never a valid document ID. */
@@ -121,6 +123,7 @@ export function describeHistory(history: ReadonlyArray<Record<string, unknown>>)
     const action = own(raw, "action");
     if (typeof action !== "string") continue;
     const actor = own(raw, "actor_id");
+    const assignedTo = own(raw, "assigned_to");
     entries.push({
       action: Object.prototype.hasOwnProperty.call(ACTION_LABELS, action)
         ? (ACTION_LABELS[action] ?? "Unrecognized change")
@@ -129,6 +132,8 @@ export function describeHistory(history: ReadonlyArray<Record<string, unknown>>)
       at: text(own(raw, "at")),
       reason: text(own(raw, "reason")),
       decision: describeDecision(own(raw, "evidence")),
+      assignedToId:
+        typeof assignedTo === "string" && UUID_PATTERN.test(assignedTo) ? assignedTo : null,
     });
   }
   return entries;

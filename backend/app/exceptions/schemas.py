@@ -31,6 +31,14 @@ class ExceptionAssignIn(BaseModel):
     expected_version: int = Field(ge=1)
 
 
+class ExceptionAssigneeOut(BaseModel):
+    """Active member who can handle exceptions."""
+
+    user_id: uuid.UUID
+    display_name: str
+    role: str
+
+
 class ExceptionResolveIn(BaseModel):
     """Resolve an open/reopened exception with rationale and evidence."""
 
