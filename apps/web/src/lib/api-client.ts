@@ -1437,6 +1437,122 @@ export async function changeMemberRole(
   }
 }
 
+export interface InvitationOut {
+  id: string;
+  email: string;
+  role: string;
+  status: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export async function fetchInvitations(
+  token: string,
+  tenantId: string,
+  cursor: string | null = null,
+): Promise<CursorPage<InvitationOut>> {
+  const query = cursor ? `?${new URLSearchParams({ cursor }).toString()}` : "";
+  const url = `${getApiBaseUrl()}/api/v1/memberships/invitations${query}`;
+  const response = await apiFetch("Invitation lookup", url, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Invitation lookup", response);
+  }
+  return (await response.json()) as CursorPage<InvitationOut>;
+}
+
+export async function createInvitation(
+  token: string,
+  tenantId: string,
+  email: string,
+  role: string,
+): Promise<InvitationOut> {
+  const url = `${getApiBaseUrl()}/api/v1/memberships/invitations`;
+  const response = await apiFetch("Invitation", url, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ email, role }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Invitation", response);
+  }
+  return (await response.json()) as InvitationOut;
+}
+
+export async function cancelInvitation(
+  token: string,
+  tenantId: string,
+  invitationId: string,
+): Promise<void> {
+  const url = `${getApiBaseUrl()}/api/v1/memberships/invitations/${encodeURIComponent(invitationId)}`;
+  const response = await apiFetch("Invitation cancellation", url, {
+    method: "DELETE",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Invitation cancellation", response);
+  }
+}
+
+/** The tenant comes from the invitation code: the caller is not a member yet. */
+export async function acceptInvitation(
+  token: string,
+  tenantId: string,
+  invitationId: string,
+): Promise<void> {
+  const url = `${getApiBaseUrl()}/api/v1/memberships/invitations/${encodeURIComponent(invitationId)}/accept`;
+  const response = await apiFetch("Invitation acceptance", url, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Invitation acceptance", response);
+  }
+}
+
+export async function removeMember(
+  token: string,
+  tenantId: string,
+  membershipId: string,
+): Promise<void> {
+  const url = `${getApiBaseUrl()}/api/v1/memberships/${encodeURIComponent(membershipId)}`;
+  const response = await apiFetch("Member removal", url, {
+    method: "DELETE",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Member removal", response);
+  }
+}
+
 export async function updateUsageLimit(
   token: string,
   tenantId: string,

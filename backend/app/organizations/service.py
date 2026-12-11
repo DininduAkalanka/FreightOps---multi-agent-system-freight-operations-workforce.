@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -14,12 +14,32 @@ from app.audit.service import record_audit_event
 from app.auth.dependencies import AuthenticatedPrincipal, TenantContext
 from app.core.database import set_tenant_rls_context
 from app.core.errors import AppProblemError
-from app.organizations.models import InboundAlias, Invitation, Membership, Organization
+from app.organizations.models import (
+    InboundAlias,
+    Invitation,
+    Membership,
+    Organization,
+    User,
+)
 from app.organizations.schemas import (
     InboundAliasCreate,
     InvitationCreate,
     MembershipRoleUpdate,
 )
+
+
+def _is_expired(invitation: Invitation) -> bool:
+    expires_at = invitation.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    return expires_at <= datetime.now(tz=UTC)
+
+
+def effective_invitation_status(invitation: Invitation) -> str:
+    """Report a pending invitation past its deadline as expired, as acceptance treats it."""
+    if invitation.status == "pending" and _is_expired(invitation):
+        return "expired"
+    return invitation.status
 
 
 def create_invitation(
@@ -29,14 +49,41 @@ def create_invitation(
     payload: InvitationCreate,
 ) -> Invitation:
     """Create a tenant-scoped invitation and emit an audit event (FR-03, SEC-09)."""
-    existing_pending = db.scalar(
-        select(Invitation).where(
+    # Serializes invitations, so two administrators cannot invite the same email at once.
+    _require_still_admin(ctx, _lock_active_admins(db, tenant_id=ctx.tenant_id))
+    already_member = db.scalar(
+        select(Membership.id)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.tenant_id == ctx.tenant_id,
+            Membership.status == "active",
+            func.lower(User.email) == payload.email,
+        )
+        .limit(1)
+    )
+    if already_member is not None:
+        raise AppProblemError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="MEMBERSHIP_EXISTS",
+            title="Already a member",
+            detail="This person is already an active member of the workspace.",
+        )
+    pending = db.scalars(
+        select(Invitation)
+        .where(
             Invitation.tenant_id == ctx.tenant_id,
             Invitation.email == payload.email,
             Invitation.status == "pending",
         )
-    )
-    if existing_pending is not None:
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+    for row in pending:
+        # An expired invitation must not block a new one.
+        if _is_expired(row):
+            row.status = "expired"
+            row.version += 1
+    if any(row.status == "pending" for row in pending):
         raise AppProblemError(
             status_code=status.HTTP_409_CONFLICT,
             code="INVITATION_EXISTS",
@@ -76,6 +123,13 @@ def accept_invitation(
     invitation_id: uuid.UUID,
 ) -> Membership:
     """Accept a pending invitation matching the authenticated user's verified email."""
+    if not principal.identity.email_verified:
+        raise AppProblemError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="EMAIL_NOT_VERIFIED",
+            title="Email address not verified",
+            detail="Your identity provider has not verified your email address.",
+        )
     org = db.scalar(
         select(Organization).where(Organization.id == tenant_id, Organization.status == "active")
     )
@@ -90,10 +144,12 @@ def accept_invitation(
     # Set tenant RLS context only for this specific invitation lookup & acceptance.
     set_tenant_rls_context(db, tenant_id)
     invitation = db.scalar(
-        select(Invitation).where(
+        select(Invitation)
+        .where(
             Invitation.tenant_id == tenant_id,
             Invitation.id == invitation_id,
         )
+        .with_for_update()
     )
     if invitation is None or invitation.status != "pending":
         raise AppProblemError(
@@ -103,25 +159,24 @@ def accept_invitation(
             detail="No matching pending invitation was found.",
         )
 
-    expires_at = invitation.expires_at
-    if expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=UTC)
-    if expires_at <= datetime.now(tz=UTC):
+    # The token's current email, not the one stored at first sign-in: it may have changed.
+    if invitation.email.lower() != principal.identity.email.lower():
+        raise AppProblemError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="INVITATION_EMAIL_MISMATCH",
+            title="Invitation recipient mismatch",
+            detail="Authenticated user email does not match the invitation.",
+        )
+
+    if _is_expired(invitation):
         invitation.status = "expired"
+        invitation.version += 1
         db.commit()
         raise AppProblemError(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             code="INVITATION_EXPIRED",
             title="Invitation expired",
             detail="This workspace invitation has expired.",
-        )
-
-    if invitation.email.lower() != principal.user.email.lower():
-        raise AppProblemError(
-            status_code=status.HTTP_403_FORBIDDEN,
-            code="INVITATION_EMAIL_MISMATCH",
-            title="Invitation recipient mismatch",
-            detail="Authenticated user email does not match the invitation.",
         )
 
     existing = db.scalar(
@@ -166,6 +221,63 @@ def accept_invitation(
         delta={"role": membership.role, "invitation_id": str(invitation.id)},
     )
     return membership
+
+
+def cancel_invitation(
+    db: Session,
+    *,
+    ctx: TenantContext,
+    invitation_id: uuid.UUID,
+) -> Invitation:
+    """Cancel a pending invitation (FR-03). Repeating the call changes nothing."""
+    _require_still_admin(ctx, _lock_active_admins(db, tenant_id=ctx.tenant_id))
+    invitation = db.scalar(
+        select(Invitation)
+        .where(Invitation.tenant_id == ctx.tenant_id, Invitation.id == invitation_id)
+        .with_for_update()
+    )
+    if invitation is None:
+        raise AppProblemError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="INVITATION_NOT_FOUND",
+            title="Invitation not found",
+            detail="No matching invitation exists in this workspace.",
+        )
+    if invitation.status == "accepted":
+        raise AppProblemError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="INVITATION_ALREADY_ACCEPTED",
+            title="Invitation already accepted",
+            detail="This person has joined. Remove the member instead.",
+        )
+    if invitation.status != "pending":
+        return invitation
+
+    invitation.status = "revoked"
+    invitation.version += 1
+    record_audit_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        actor_kind="user",
+        actor_id=str(ctx.user.id),
+        action="membership.invitation_cancelled",
+        resource_type="invitation",
+        resource_id=str(invitation.id),
+        policy_result="allowed",
+        delta={"invited_email": invitation.email, "role": invitation.role},
+    )
+    return invitation
+
+
+def _require_still_admin(ctx: TenantContext, active_admins: set[uuid.UUID]) -> None:
+    """Refuse a caller who lost the admin role while waiting for the lock."""
+    if ctx.membership.id not in active_admins:
+        raise AppProblemError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="FORBIDDEN_ROLE",
+            title="Insufficient permissions",
+            detail="Your workspace role is not permitted to perform this action.",
+        )
 
 
 def _lock_active_admins(db: Session, *, tenant_id: uuid.UUID) -> set[uuid.UUID]:
@@ -224,14 +336,7 @@ def change_membership_role(
     """Change another active member's role (FR-03). Roles are re-read on every request."""
     active_admins = _lock_active_admins(db, tenant_id=ctx.tenant_id)
     target = _load_membership(db, tenant_id=ctx.tenant_id, membership_id=membership_id)
-    if ctx.membership.id not in active_admins:
-        # The caller lost the admin role while this request waited for the lock.
-        raise AppProblemError(
-            status_code=status.HTTP_403_FORBIDDEN,
-            code="FORBIDDEN_ROLE",
-            title="Insufficient permissions",
-            detail="Your workspace role is not permitted to perform this action.",
-        )
+    _require_still_admin(ctx, active_admins)
     if target.id == ctx.membership.id:
         raise AppProblemError(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -287,6 +392,7 @@ def revoke_membership(
     """Revoke a tenant membership while protecting the last active tenant_admin (FR-03)."""
     active_admins = _lock_active_admins(db, tenant_id=ctx.tenant_id)
     target = _load_membership(db, tenant_id=ctx.tenant_id, membership_id=membership_id)
+    _require_still_admin(ctx, active_admins)
 
     if target.status == "revoked":
         return target
@@ -295,6 +401,18 @@ def revoke_membership(
 
     target.status = "revoked"
     target.version += 1
+    # A leftover invitation must not let a removed member straight back in.
+    member_email = select(func.lower(User.email)).where(User.id == target.user_id)
+    db.execute(
+        update(Invitation)
+        .where(
+            Invitation.tenant_id == ctx.tenant_id,
+            Invitation.status == "pending",
+            Invitation.email == member_email.scalar_subquery(),
+        )
+        .values(status="revoked", version=Invitation.version + 1)
+        .execution_options(synchronize_session=False)
+    )
     record_audit_event(
         db,
         tenant_id=ctx.tenant_id,

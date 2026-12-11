@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { AcceptInvitationForm } from "@/components/accept-invitation-form";
 import { AdminWorkspacePanel } from "@/components/admin-workspace-panel";
 import { DocumentsPanel } from "@/components/documents-panel";
 import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
@@ -764,6 +765,14 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                   </select>
                 </div>
               </div>
+            ) : null}
+            {me ? (
+              <AcceptInvitationForm
+                key={me.user_id}
+                token={tokenInput.trim()}
+                defaultOpen={me.memberships.length === 0}
+                onAccepted={() => signInWithToken(tokenInput)}
+              />
             ) : null}
           </section>
 

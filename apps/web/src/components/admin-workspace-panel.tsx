@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { InvitationsSection } from "@/components/invitations-section";
+import { MemberRemoveForm } from "@/components/member-remove-form";
 import { MemberRoleForm } from "@/components/member-role-form";
 import { ListControls, usePagedList } from "@/components/paged-list";
 import { UsageLimitForm } from "@/components/usage-limit-form";
@@ -43,6 +45,7 @@ export function AdminWorkspacePanel({
 }: AdminWorkspacePanelProps) {
   const canChangeRoles = canChangeMemberRoles(role);
   const [editing, setEditing] = useState<TenantMemberOut | null>(null);
+  const [removing, setRemoving] = useState<TenantMemberOut | null>(null);
   const [memberStatus, setMemberStatus] = useState<string | null>(null);
   const fetchMembersPage = useCallback(
     (cursor: string | null) => fetchTenantMembers(token, tenantId, cursor),
@@ -91,19 +94,36 @@ export function AdminWorkspacePanel({
                         {member.user_id === currentUserId ? (
                           "You"
                         ) : member.status === "active" ? (
-                          <button
-                            type="button"
-                            aria-label={`Change role of ${member.display_name}`}
-                            onClick={() => {
-                              if (confirmWorkspaceNavigation()) {
-                                setMemberStatus(null);
-                                setEditing(member);
-                              }
-                            }}
-                            className="rounded border border-slate-300 px-2 py-0.5 text-slate-800 hover:bg-slate-50"
-                          >
-                            Change role
-                          </button>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              aria-label={`Change role of ${member.display_name}`}
+                              onClick={() => {
+                                if (confirmWorkspaceNavigation()) {
+                                  setMemberStatus(null);
+                                  setRemoving(null);
+                                  setEditing(member);
+                                }
+                              }}
+                              className="rounded border border-slate-300 px-2 py-0.5 text-slate-800 hover:bg-slate-50"
+                            >
+                              Change role
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${member.display_name}`}
+                              onClick={() => {
+                                if (confirmWorkspaceNavigation()) {
+                                  setMemberStatus(null);
+                                  setEditing(null);
+                                  setRemoving(member);
+                                }
+                              }}
+                              className="rounded border border-red-300 px-2 py-0.5 text-red-800 hover:bg-red-50"
+                            >
+                              Remove
+                            </button>
+                          </div>
                         ) : null}
                       </td>
                     ) : null}
@@ -129,10 +149,33 @@ export function AdminWorkspacePanel({
             onCancel={() => setEditing(null)}
           />
         ) : null}
+        {canChangeRoles && removing ? (
+          <MemberRemoveForm
+            key={removing.id}
+            token={token}
+            tenantId={tenantId}
+            member={removing}
+            onRemoved={() => {
+              setMemberStatus(`Removed ${removing.display_name} from the workspace.`);
+              setRemoving(null);
+              void members.load(null);
+              void audit.load(null);
+            }}
+            onCancel={() => setRemoving(null)}
+          />
+        ) : null}
         <p aria-live="polite" className="mt-2 text-xs font-medium text-emerald-800">
           {memberStatus}
         </p>
       </section>
+
+      {canChangeRoles ? (
+        <InvitationsSection
+          token={token}
+          tenantId={tenantId}
+          onChanged={() => void audit.load(null)}
+        />
+      ) : null}
 
       <section
         aria-labelledby="admin-limits-heading"

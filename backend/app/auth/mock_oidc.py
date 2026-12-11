@@ -50,6 +50,7 @@ class MockOIDCAdapter:
         audience_override: str | None = None,
         tenant_id: str | None = None,
         signed_in_seconds_ago: int | None = 0,
+        email_verified: bool = True,
     ) -> str:
         """Issue a signed synthetic token for local development and automated testing."""
         now = int(time.time())
@@ -61,6 +62,7 @@ class MockOIDCAdapter:
             "aud": audience_override or self._audience,
             "sub": subject,
             "email": email,
+            "email_verified": email_verified,
             "name": display_name,
             "amr": amr,
             "iat": now,
@@ -126,6 +128,7 @@ class MockOIDCAdapter:
             amr=amr,
             token_tenant_id=str(token_tid) if token_tid else None,
             authenticated_at=parse_auth_time(claims),
+            email_verified=claims.get("email_verified") is True,
         )
 
     @staticmethod
