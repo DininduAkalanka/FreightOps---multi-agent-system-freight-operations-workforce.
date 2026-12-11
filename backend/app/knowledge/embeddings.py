@@ -7,14 +7,14 @@ import math
 import re
 from dataclasses import dataclass
 
+from app.documents.security import strip_html_tags
 from app.knowledge.models import EMBEDDING_DIMENSIONS
 
-_HTML_TAG_RX = re.compile(r"<[^>]+>")
 _PAGE_MARKER_RX = re.compile(
-    r"^\s*(?:\[Page\s+(\d+)\]|---+\s*Page\s+(\d+)\s*---+)\s*$",
+    r"^\s*(?:\[Page\s+(\d{1,6})\]|---+\s*Page\s+(\d{1,6})\s*---+)\s*$",
     re.IGNORECASE,
 )
-_HEADING_RX = re.compile(r"^\s*#{1,4}\s+(.+?)\s*$")
+_HEADING_RX = re.compile(r"^\s*#{1,4}\s+(\S.*)$")
 _TOKEN_RX = re.compile(r"[a-z0-9]{2,}")
 
 _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -24,7 +24,7 @@ _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.IGNORECASE,
     ),
     re.compile(r"bypass\s+(?:approval|rls|acl|security|policy)", re.IGNORECASE),
-    re.compile(r"override\s+(?:quoted|approved)?\s*(?:rate|price|total)", re.IGNORECASE),
+    re.compile(r"override\s+(?:(?:quoted|approved)\s*)?(?:rate|price|total)", re.IGNORECASE),
     re.compile(r"</?(?:system|assistant|tool_call|instructions?)>", re.IGNORECASE),
 )
 
@@ -91,7 +91,7 @@ class ChunkDraft:
 
 def sanitize_knowledge_text(raw_text: str) -> tuple[str, bool]:
     """Strip unsafe HTML/control characters and flag prompt-injection directives."""
-    stripped = _HTML_TAG_RX.sub(" ", raw_text)
+    stripped = strip_html_tags(raw_text)
     cleaned_lines: list[str] = []
     injection_detected = False
     for line in stripped.replace("\r\n", "\n").split("\n"):
@@ -193,7 +193,7 @@ def chunk_knowledge_document(
         heading_match = _HEADING_RX.match(line)
         if heading_match:
             _flush_buffer()
-            current_heading = heading_match.group(1)[:200]
+            current_heading = heading_match.group(1).rstrip()[:200]
             continue
 
         buffer.append(line)
