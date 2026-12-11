@@ -45,6 +45,12 @@ const FIELDS: Record<string, { label: string; note: string }> = {
   destination_code: { label: "Destination", note: EXACT_NOTE },
 };
 
+export function mismatchFieldLabel(fieldName: string): string {
+  return Object.prototype.hasOwnProperty.call(FIELDS, fieldName)
+    ? (FIELDS[fieldName]?.label ?? "Unrecognized field")
+    : "Unrecognized field";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

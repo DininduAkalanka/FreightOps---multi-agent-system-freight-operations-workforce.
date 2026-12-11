@@ -1066,6 +1066,9 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               token={tokenInput.trim()}
               tenantId={selectedTenantId}
               role={activeRole}
+              onRecordsChanged={() =>
+                loadTenantData(tokenInput.trim(), selectedTenantId, activeRole || "coordinator")
+              }
             />
           ) : null}
 

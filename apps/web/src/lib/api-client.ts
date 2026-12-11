@@ -1139,6 +1139,107 @@ export async function uploadDocument(
   }
 }
 
+export interface DocumentExtractionOut {
+  id: string;
+  document_id: string;
+  shipment_id: string | null;
+  doc_type: string;
+  external_ref: string | null;
+  origin_code: string | null;
+  destination_code: string | null;
+  gross_weight: string | null;
+  net_weight: string | null;
+  weight_unit: string | null;
+  package_count: number | null;
+  currency: string | null;
+  total_amount: string | null;
+  match_status: string;
+  exceptions_opened: ExceptionOut[];
+}
+
+export interface DocumentCompareOut {
+  matched_fields: string[];
+  mismatches: Array<{
+    field_name: string;
+    values_by_document: Record<string, string>;
+    detail: string;
+  }>;
+  exceptions_opened: ExceptionOut[];
+  exceptions_already_recorded: ExceptionOut[];
+}
+
+export async function extractDocument(
+  token: string,
+  tenantId: string,
+  documentId: string,
+  textContent: string,
+  docType: string | null,
+): Promise<DocumentExtractionOut> {
+  const url = `${getApiBaseUrl()}/api/v1/documents/${encodeURIComponent(documentId)}/extract`;
+  const response = await apiFetch("Document extraction", url, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ text_content: textContent, doc_type: docType }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Document extraction", response);
+  }
+  return (await response.json()) as DocumentExtractionOut;
+}
+
+export async function linkDocumentToShipment(
+  token: string,
+  tenantId: string,
+  documentId: string,
+  shipmentId: string,
+): Promise<DocumentExtractionOut> {
+  const url = `${getApiBaseUrl()}/api/v1/documents/${encodeURIComponent(documentId)}/link-shipment`;
+  const response = await apiFetch("Document link", url, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ shipment_id: shipmentId }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Document link", response);
+  }
+  return (await response.json()) as DocumentExtractionOut;
+}
+
+export async function compareDocuments(
+  token: string,
+  tenantId: string,
+  documentIds: string[],
+): Promise<DocumentCompareOut> {
+  const url = `${getApiBaseUrl()}/api/v1/documents/compare`;
+  const response = await apiFetch("Document comparison", url, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ document_ids: documentIds }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Document comparison", response);
+  }
+  return (await response.json()) as DocumentCompareOut;
+}
+
 export async function fetchLinkedDocument(
   token: string,
   tenantId: string,
