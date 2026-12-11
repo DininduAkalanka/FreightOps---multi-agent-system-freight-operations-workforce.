@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PricingRuleForm } from "@/components/pricing-rule-form";
 import { approvePricingRule, fetchPricingRules, type PricingRuleOut } from "@/lib/api-client";
 import { describePricingRule, pricingRuleStatus, replacedVersion } from "@/lib/pricing-rules";
 
@@ -8,12 +9,19 @@ interface PricingRulesPanelProps {
   token: string;
   tenantId: string;
   role: string;
+  onDirtyChange: (dirty: boolean) => void;
 }
 
+const CREATOR_ROLES = ["pricing_officer", "manager"];
 const APPROVER_ROLES = ["reviewer", "manager"];
 
 /** Shows every setting of a rule, so a reviewer approves only what they have seen. */
-export function PricingRulesPanel({ token, tenantId, role }: PricingRulesPanelProps) {
+export function PricingRulesPanel({
+  token,
+  tenantId,
+  role,
+  onDirtyChange,
+}: PricingRulesPanelProps) {
   const savingRef = useRef(false);
   const [rules, setRules] = useState<PricingRuleOut[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -34,6 +42,17 @@ export function PricingRulesPanel({ token, tenantId, role }: PricingRulesPanelPr
       cancelled = true;
     };
   }, [token, tenantId]);
+
+  async function handleCreated(rule: PricingRuleOut) {
+    setErrorMessage(null);
+    setStatusMessage(`Saved draft rule '${rule.rule_ref}' version ${rule.rule_version}.`);
+    try {
+      setRules(await fetchPricingRules(token, tenantId));
+    } catch (err) {
+      setRules(null);
+      setErrorMessage(err instanceof Error ? err.message : "Failed to load the pricing rules");
+    }
+  }
 
   async function handleApprove(rule: PricingRuleOut) {
     if (savingRef.current) return;
@@ -59,6 +78,14 @@ export function PricingRulesPanel({ token, tenantId, role }: PricingRulesPanelPr
 
   return (
     <section aria-label="Pricing rules" className="mt-2 text-xs">
+      {CREATOR_ROLES.includes(role) ? (
+        <PricingRuleForm
+          token={token}
+          tenantId={tenantId}
+          onCreated={handleCreated}
+          onDirtyChange={onDirtyChange}
+        />
+      ) : null}
       {errorMessage ? (
         <p role="alert" className="mb-2 font-medium text-red-700">
           {errorMessage}

@@ -344,6 +344,27 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await draftLi.getByRole("button", { name: "Publish (Reviewer)" }).click();
     await expect(main.getByRole("alert")).toContainText("403");
 
+    // FR-11: a new pricing rule is only a draft, and the pricing officer cannot approve it.
+    const ruleRef = `E2E_FUEL_${suffix}`;
+    await main.getByRole("button", { name: "View Pricing Rules" }).click();
+    const ruleForm = main.getByRole("form", { name: "New pricing rule" });
+    await ruleForm.getByLabel("Rule reference").fill(ruleRef);
+    await ruleForm.getByLabel("What the rule is for").selectOption("surcharge");
+    await ruleForm.getByRole("button", { name: "Add a charge" }).click();
+    await ruleForm.getByLabel("Code", { exact: true }).fill("FUEL");
+    await ruleForm.getByLabel("Amount", { exact: true }).fill("25.00");
+    await ruleForm.getByRole("button", { name: "Save draft rule" }).click();
+    await expect(ruleForm.getByRole("alert")).toContainText("choose a currency");
+    await ruleForm.getByLabel("Charge currency").selectOption("USD");
+    await assertZeroSeriousA11yViolations(page, "Pricing Rule Form");
+    await ruleForm.getByRole("button", { name: "Save draft rule" }).click();
+    const rulesRegion = main.getByRole("region", { name: "Pricing rules" });
+    const newRule = rulesRegion.getByRole("listitem").filter({ hasText: ruleRef });
+    await expect(newRule).toContainText("Waiting for approval");
+    await expect(newRule).toContainText("FUEL: 25.00 USD per shipment");
+    await expect(newRule.getByRole("button")).toHaveCount(0);
+    await main.getByRole("button", { name: "Hide Pricing Rules" }).click();
+
     // --- ROLE 3: REVIEWER (Publish rate sheet) ---
     await page.getByRole("button", { name: "Demo Reviewer (MFA)" }).click();
     await expect(page.getByText(/Signed in as.*Acme Reviewer/i)).toBeVisible();
@@ -355,11 +376,12 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await assertZeroSeriousA11yViolations(page, "Reviewer Rate Review");
     // The extra charges those rates refer to can be read too.
     await main.getByRole("button", { name: "View Pricing Rules" }).click();
-    const rulesRegion = main.getByRole("region", { name: "Pricing rules" });
     const ruleLi = rulesRegion.getByRole("listitem").filter({ hasText: "SUR_DEMO" });
     await expect(ruleLi).toContainText("In use");
     await expect(ruleLi).toContainText("HANDLING: 100.00 per shipment");
     await assertZeroSeriousA11yViolations(page, "Reviewer Pricing Rules");
+    await newRule.getByRole("button", { name: `Approve ${ruleRef} version 1.0.0` }).click();
+    await expect(newRule).toContainText("In use");
     await main.getByRole("button", { name: "Hide Pricing Rules" }).click();
     await reviewLi.getByRole("button", { name: "Publish (Reviewer)" }).click();
     await expect(page.getByText(`Published rate version '${rateName}'`)).toBeVisible();
