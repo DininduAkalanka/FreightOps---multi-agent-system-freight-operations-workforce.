@@ -1243,6 +1243,7 @@ export async function resolveException(
   exceptionId: string,
   resolutionReason: string,
   expectedVersion: number,
+  resolutionEvidence?: Record<string, string>,
 ): Promise<ExceptionOut> {
   const response = await apiFetch("Exception resolve", `${getApiBaseUrl()}/api/v1/exceptions/${exceptionId}/resolve`, {
     method: "POST",
@@ -1254,6 +1255,7 @@ export async function resolveException(
     },
     body: JSON.stringify({
       resolution_reason: resolutionReason,
+      ...(resolutionEvidence ? { resolution_evidence: resolutionEvidence } : {}),
       expected_version: expectedVersion,
     }),
     cache: "no-store",

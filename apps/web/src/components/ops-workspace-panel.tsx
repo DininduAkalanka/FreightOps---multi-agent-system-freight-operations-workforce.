@@ -15,7 +15,10 @@ import {
   type ShipmentTrackingTimelineOut,
   type UsageSummaryOut,
 } from "@/lib/api-client";
+import { DiscrepancyPanel } from "@/components/discrepancy-panel";
 import { ShipmentDetailPanel } from "@/components/shipment-detail-panel";
+import { parseMismatch } from "@/lib/discrepancy";
+import { confirmWorkspaceNavigation } from "@/lib/use-browser-state";
 
 interface OpsWorkspacePanelProps {
   token: string;
@@ -68,6 +71,7 @@ export function OpsWorkspacePanel({
   const [selectedTimeline, setSelectedTimeline] = useState<ShipmentTrackingTimelineOut | null>(null);
   const [detailShipmentId, setDetailShipmentId] = useState<string | null>(null);
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
+  const [openMismatchId, setOpenMismatchId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -453,43 +457,75 @@ export function OpsWorkspacePanel({
             className="mt-2 w-full rounded border border-slate-300 px-2.5 py-1.5"
           />
           <ul className="mt-3 space-y-1.5">
-            {exceptions.map((exc) => (
-              <li
-                key={exc.id}
-                className="rounded border border-slate-200 px-2.5 py-2 space-y-1"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-900">
-                    {exc.kind} [{exc.state}]
-                  </span>
-                  <span className="text-slate-500">
-                    history: {exc.history_json.length} · v{exc.version}
-                  </span>
-                </div>
-                <p className="text-slate-700">{exc.summary}</p>
-                <div className="flex gap-2">
-                  {exc.state !== "resolved" ? (
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => handleExceptionAction(exc, "resolve")}
-                      className="rounded bg-slate-900 px-2 py-0.5 text-white hover:bg-slate-800"
-                    >
-                      Resolve
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => handleExceptionAction(exc, "reopen")}
-                      className="rounded border border-slate-300 px-2 py-0.5 text-slate-800 hover:bg-slate-50"
-                    >
-                      Reopen
-                    </button>
-                  )}
-                </div>
-              </li>
-            ))}
+            {exceptions.map((exc) => {
+              const mismatch = parseMismatch(exc);
+              return (
+                <li
+                  key={exc.id}
+                  className="rounded border border-slate-200 px-2.5 py-2 space-y-1"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-900">
+                      {exc.kind} [{exc.state}]
+                    </span>
+                    <span className="text-slate-500">
+                      history: {exc.history_json.length} · v{exc.version}
+                    </span>
+                  </div>
+                  <p className="text-slate-700">{exc.summary}</p>
+                  <div className="flex gap-2">
+                    {mismatch ? (
+                      <button
+                        type="button"
+                        aria-expanded={openMismatchId === exc.id}
+                        onClick={() => {
+                          if (confirmWorkspaceNavigation()) {
+                            setOpenMismatchId((current) => (current === exc.id ? null : exc.id));
+                          }
+                        }}
+                        className="rounded border border-slate-300 px-2 py-0.5 text-slate-800 hover:bg-slate-50"
+                      >
+                        {openMismatchId === exc.id ? "Hide Mismatch" : "Review Mismatch"}
+                      </button>
+                    ) : null}
+                    {exc.state !== "resolved" ? (
+                      // A mismatch is resolved by choosing a value, never by a reason alone.
+                      mismatch ? null : (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleExceptionAction(exc, "resolve")}
+                        className="rounded bg-slate-900 px-2 py-0.5 text-white hover:bg-slate-800"
+                      >
+                        Resolve
+                      </button>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleExceptionAction(exc, "reopen")}
+                        className="rounded border border-slate-300 px-2 py-0.5 text-slate-800 hover:bg-slate-50"
+                      >
+                        Reopen
+                      </button>
+                    )}
+                  </div>
+                  {mismatch && openMismatchId === exc.id ? (
+                    <DiscrepancyPanel
+                      token={token}
+                      tenantId={tenantId}
+                      exception={exc}
+                      mismatch={mismatch}
+                      onResolved={async () => {
+                        await onRefresh();
+                        setStatusMessage("Recorded the mismatch decision.");
+                      }}
+                    />
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
           {exceptionsLoadMore}
         </div>

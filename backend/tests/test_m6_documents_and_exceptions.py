@@ -20,7 +20,7 @@ def _seed_doc(
     *,
     tenant_id: uuid.UUID,
     filename: str,
-    parse_status: str = "clean",
+    parse_status: str = "ready_for_extraction",
 ) -> uuid.UUID:
     sf = build_session_factory(engine)
     obj_id = uuid.uuid4()
@@ -36,7 +36,7 @@ def _seed_doc(
                 size_bytes=512,
                 declared_mime="application/pdf",
                 detected_mime="application/pdf",
-                scan_state=parse_status,
+                scan_state="blocked" if parse_status == "blocked" else "clean",
                 retention_deadline=now + timedelta(days=30),
             )
         )

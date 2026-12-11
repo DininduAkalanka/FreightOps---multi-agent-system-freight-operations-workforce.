@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record_audit_event
 from app.auth.dependencies import TenantContext
 from app.core.errors import AppProblemError
-from app.documents.models import Document, DocumentExtraction
+from app.documents.models import Document, DocumentExtraction, StoredObject
 from app.exceptions.router import _serialize_exception, open_exception_record
 from app.exceptions.schemas import ExceptionOut
 from app.shipments.models import Shipment
@@ -188,8 +188,17 @@ def _extract_fields_with_evidence(text: str) -> dict[str, Any]:
     )
     if m_net:
         out["net_weight"] = Decimal(m_net.group(1))
-        if not out["weight_unit"]:
-            out["weight_unit"] = m_net.group(2).lower()
+        net_unit = m_net.group(2).lower()
+        if out["gross_weight"] is None:
+            out["weight_unit"] = net_unit
+        elif out["weight_unit"] != net_unit:
+            # One unit is stored per extraction, so mixed units are normalized to kilograms.
+            precision = Decimal("0.0001")
+            out["gross_weight"] = (
+                out["gross_weight"] * _WEIGHT_KG[out["weight_unit"]]
+            ).quantize(precision)
+            out["net_weight"] = (out["net_weight"] * _WEIGHT_KG[net_unit]).quantize(precision)
+            out["weight_unit"] = "kg"
         evidence.append({"field": "net_weight", "page": 1, "quote": m_net.group(0)})
 
     m_pkg = re.search(r"\b(\d+)\s*(?:packages?|pallets?|cartons?|pkgs?)\b", text, re.IGNORECASE)
@@ -231,12 +240,22 @@ def extract_and_match_document(
             detail="No document exists in the active tenant with that identifier.",
         )
 
-    if doc.parse_status != "clean":
+    # The stored object's scan verdict is authoritative; the status also excludes uploads that
+    # never finished, were blocked, or were deleted by a privacy request.
+    scan_state = db.scalar(
+        select(StoredObject.scan_state).where(
+            StoredObject.tenant_id == ctx.tenant_id, StoredObject.id == doc.object_id
+        )
+    )
+    if scan_state != "clean" or doc.parse_status != "ready_for_extraction":
         raise AppProblemError(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             code="DOCUMENT_NOT_SAFE",
             title="Document cannot be parsed",
-            detail=f"Document scan/parse status is '{doc.parse_status}'; extraction denied.",
+            detail=(
+                f"Document scan is '{scan_state}' and status is '{doc.parse_status}'; "
+                "extraction denied."
+            ),
         )
 
     detected_type = _detect_doc_type(payload.text_content, payload.doc_type)
