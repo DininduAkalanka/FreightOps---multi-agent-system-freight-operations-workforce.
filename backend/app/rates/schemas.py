@@ -6,11 +6,13 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.rates.rule_config import check_rule_config
 
 
 class PricingRuleCreateIn(BaseModel):
-    """Create a versioned approved pricing/volumetric/FX/tax rule for the active tenant."""
+    """Propose a versioned pricing/volumetric/FX/tax rule for the active tenant."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -18,6 +20,11 @@ class PricingRuleCreateIn(BaseModel):
     rule_version: str = Field(default="1.0.0", min_length=1, max_length=32)
     rule_kind: Literal["volumetric", "surcharge", "fx", "tax"]
     config_json: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check_config(self) -> PricingRuleCreateIn:
+        check_rule_config(self.rule_kind, self.config_json)
+        return self
 
 
 class PricingRuleOut(BaseModel):

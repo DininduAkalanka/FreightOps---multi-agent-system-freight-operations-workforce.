@@ -7,7 +7,6 @@ import {
   fetchQuoteDetail,
   fetchQuoteOutboundEffects,
   importRateCsv,
-  publishRateVersion,
   reconcileOutboundEffect,
   sendApprovedQuote,
   submitQuote,
@@ -18,6 +17,10 @@ import {
   type QuoteSummaryOut,
   type RateVersionSummaryOut,
 } from "@/lib/api-client";
+import { PricingRulesPanel } from "@/components/pricing-rules-panel";
+import { RateReviewPanel } from "@/components/rate-review-panel";
+import { ApiProblemError, type ApiFieldError } from "@/lib/api-problem";
+import { describeRateImportError } from "@/lib/rate-review";
 import { QuoteRecalculatePanel } from "@/components/quote-recalculate-panel";
 import { formatAuditTimestamp } from "@/lib/provenance";
 import {
@@ -61,6 +64,9 @@ export function QuoteEditorPanel({
 }: QuoteEditorPanelProps) {
   const [rateName, setRateName] = useState("");
   const [rateCsv, setRateCsv] = useState("");
+  const [importErrors, setImportErrors] = useState<readonly ApiFieldError[]>([]);
+  const [reviewRateId, setReviewRateId] = useState<string | null>(null);
+  const [showRules, setShowRules] = useState(false);
   const [selectedInquiryId, setSelectedInquiryId] = useState("");
   const [selectedRateVersionId, setSelectedRateVersionId] = useState("");
   const [currency, setCurrency] = useState("USD");
@@ -107,6 +113,7 @@ export function QuoteEditorPanel({
       return;
     }
     setSubmitting(true);
+    setImportErrors([]);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
@@ -116,22 +123,8 @@ export function QuoteEditorPanel({
       setRateName("");
       setRateCsv("");
     } catch (err) {
+      if (err instanceof ApiProblemError) setImportErrors(err.fieldErrors);
       setErrorMessage(err instanceof Error ? err.message : "Rate import failed");
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handlePublishRate(rv: RateVersionSummaryOut) {
-    setSubmitting(true);
-    setErrorMessage(null);
-    setStatusMessage(null);
-    try {
-      await publishRateVersion(token, tenantId, rv.id, rv.version);
-      await refreshAll();
-      setStatusMessage(`Published rate version '${rv.name}'.`);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Publish failed");
     } finally {
       setSubmitting(false);
     }
@@ -337,6 +330,21 @@ export function QuoteEditorPanel({
             >
               Validate &amp; Import Draft
             </button>
+            {importErrors.length > 0 ? (
+              <div
+                className="max-h-48 overflow-y-auto rounded border border-red-200 bg-red-50 p-2 text-xs text-red-900"
+                role="region"
+                aria-label="Rate CSV problems"
+                tabIndex={0}
+              >
+                <p className="font-medium">Nothing was imported. Fix these and try again:</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {importErrors.map((problem, index) => (
+                    <li key={index}>{describeRateImportError(problem)}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </div>
 
           <ul className="mt-4 space-y-2 text-xs">
@@ -353,20 +361,42 @@ export function QuoteEditorPanel({
                     {rv.row_count} row(s) · hash {rv.content_hash.slice(0, 12)}
                   </p>
                 </div>
-                {rv.status === "draft" ? (
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handlePublishRate(rv)}
-                    className="rounded bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-                  >
-                    Publish (Reviewer)
-                  </button>
+                <button
+                  type="button"
+                  aria-expanded={reviewRateId === rv.id}
+                  onClick={() =>
+                    setReviewRateId((current) => (current === rv.id ? null : rv.id))
+                  }
+                  className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                >
+                  {reviewRateId === rv.id ? "Hide Rates" : "View Rates"}
+                </button>
+                {reviewRateId === rv.id ? (
+                  <RateReviewPanel
+                    key={`${rv.id}-${rv.version}`}
+                    token={token}
+                    tenantId={tenantId}
+                    rateVersionId={rv.id}
+                    onPublished={async (name) => {
+                      setErrorMessage(null);
+                      setStatusMessage(`Published rate version '${name}'.`);
+                      await refreshAll();
+                    }}
+                  />
                 ) : null}
               </li>
             ))}
           </ul>
           {ratesLoadMore}
+          <button
+            type="button"
+            aria-expanded={showRules}
+            onClick={() => setShowRules((current) => !current)}
+            className="mt-4 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+          >
+            {showRules ? "Hide Pricing Rules" : "View Pricing Rules"}
+          </button>
+          {showRules ? <PricingRulesPanel token={token} tenantId={tenantId} role={role} /> : null}
         </div>
 
         <div className="rounded border border-slate-200 bg-white p-4 text-sm">

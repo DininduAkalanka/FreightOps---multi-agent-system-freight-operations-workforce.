@@ -161,6 +161,9 @@ def _bootstrap_firm_quote(
         ).status_code
         == 201
     )
+    for rule in client.get("/api/v1/pricing-rules", headers=h_rev).json():
+        approved = client.post(f"/api/v1/pricing-rules/{rule['id']}/approve", headers=h_rev)
+        assert approved.status_code == 200
     rv = client.post(
         "/api/v1/rate-imports",
         headers=h_pricing,

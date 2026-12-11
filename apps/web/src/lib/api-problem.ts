@@ -45,6 +45,27 @@ const KIND_HINTS: Record<ApiErrorKind, string> = {
   unknown: "The request could not be completed.",
 };
 
+export interface ApiFieldError {
+  field: string;
+  reason: string;
+}
+
+const MAX_FIELD_ERRORS = 101;
+
+/** Field-level problems from the body; malformed entries are skipped. */
+function parseFieldErrors(value: unknown): ApiFieldError[] {
+  if (!Array.isArray(value)) return [];
+  const errors: ApiFieldError[] = [];
+  for (const entry of value.slice(0, MAX_FIELD_ERRORS) as unknown[]) {
+    if (entry === null || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    const field = cleanText(record.field, 120);
+    const reason = cleanText(record.reason, 200);
+    if (field !== null && reason !== null) errors.push({ field, reason });
+  }
+  return errors;
+}
+
 export class ApiProblemError extends Error {
   readonly status: number;
   readonly kind: ApiErrorKind;
@@ -52,6 +73,7 @@ export class ApiProblemError extends Error {
   readonly detail: string | null;
   readonly traceId: string | null;
   readonly retryAfterSeconds: number | null;
+  readonly fieldErrors: readonly ApiFieldError[];
 
   constructor(init: {
     message: string;
@@ -61,6 +83,7 @@ export class ApiProblemError extends Error {
     detail: string | null;
     traceId: string | null;
     retryAfterSeconds: number | null;
+    fieldErrors?: readonly ApiFieldError[];
   }) {
     super(init.message);
     this.name = "ApiProblemError";
@@ -70,6 +93,7 @@ export class ApiProblemError extends Error {
     this.detail = init.detail;
     this.traceId = init.traceId;
     this.retryAfterSeconds = init.retryAfterSeconds;
+    this.fieldErrors = init.fieldErrors ?? [];
   }
 }
 
@@ -153,6 +177,7 @@ export function buildApiProblemError(
     detail,
     traceId,
     retryAfterSeconds,
+    fieldErrors: parseFieldErrors(record.errors),
   });
 }
 

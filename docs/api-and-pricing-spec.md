@@ -40,6 +40,8 @@ Financial math **never runs inside an LLM**. Every quote revision computes deter
 
 1. **Confirmed Inputs Only:** Requires a `confirmed` inquiry revision (mode, service, origin/destination, units, ready timestamp). Missing required dimensions/volume or unsupported units return `422` reason codes and remain available for factual clarification drafts—never guessed defaults.
 2. **Approved Rate Governance (`rates/importer.py`):**
+   - Files of up to 5,000 rows; amounts of up to 14 whole digits and 6 decimal places, quantities 12 and 4. A longer value is refused, never rounded. Up to 100 problems are reported by row and column.
+   - The workspace publishes a rate version only from its review view, where the reviewer sees the rows.
    - Pricing officers import tariff CSVs (`rate_ref`, `carrier_ref`, `mode`, route codes, `min_qty`/`max_qty`, `currency`, `unit_amount`, `minimum_charge`, effective window).
    - Importer atomically rejects spreadsheet formulas (`=`, `+`, `-`, `@`), unknown currencies/units, negative amounts, and overlapping same-priority bands.
    - Publishing a draft rate version requires a **distinct reviewer** (`403 SELF_APPROVAL_FORBIDDEN` on creator self-publish).
@@ -58,6 +60,7 @@ Financial math **never runs inside an LLM**. Every quote revision computes deter
 
 ## 3. Dual-Control Approval & P0 Export Boundary (`approvals/service.py`)
 
+- **Pricing Rule Approval:** `POST /api/v1/pricing-rules` saves a draft with checked settings: numbers as exact text or whole numbers, tax as a fraction from 0 to 1, no negative charges. `POST /api/v1/pricing-rules/{id}/approve` needs a reviewer or manager with MFA and a recent sign-in who did not create the rule (`403` otherwise). One version per `rule_ref` is in use: approving a version supersedes the previous one. Existing quotes keep the prices in their saved revision. Rules approved by their own creator count as drafts until someone else approves them.
 - **Creator vs. Reviewer Separation:** Submitting a quote locks `payload_hash` and `expires_at`. Approving or rejecting requires MFA and a **different active tenant member** (`403` if creator attempts self-approval; `403` if reviewer membership is revoked before export).
 - **Automatic Stale Invalidation:** Editing inquiry inputs or recalculating a quote supersedes pending approvals cleanly (`superseded`).
 - **Pre-Approval & Expiry Enforcement:** Attempting `GET /api/v1/quotes/{id}/export` on an unapproved or expired revision fails cleanly (`422`).
