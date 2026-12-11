@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,7 +15,11 @@ from app.auth.dependencies import AuthenticatedPrincipal, TenantContext
 from app.core.database import set_tenant_rls_context
 from app.core.errors import AppProblemError
 from app.organizations.models import InboundAlias, Invitation, Membership, Organization
-from app.organizations.schemas import InboundAliasCreate, InvitationCreate
+from app.organizations.schemas import (
+    InboundAliasCreate,
+    InvitationCreate,
+    MembershipRoleUpdate,
+)
 
 
 def create_invitation(
@@ -164,18 +168,31 @@ def accept_invitation(
     return membership
 
 
-def revoke_membership(
-    db: Session,
-    *,
-    ctx: TenantContext,
-    membership_id: uuid.UUID,
+def _lock_active_admins(db: Session, *, tenant_id: uuid.UUID) -> set[uuid.UUID]:
+    """Lock active admins so concurrent removals cannot leave the tenant without one."""
+    return set(
+        db.scalars(
+            select(Membership.id)
+            .where(
+                Membership.tenant_id == tenant_id,
+                Membership.role == "tenant_admin",
+                Membership.status == "active",
+            )
+            .order_by(Membership.id)
+            .with_for_update()
+        ).all()
+    )
+
+
+def _load_membership(
+    db: Session, *, tenant_id: uuid.UUID, membership_id: uuid.UUID
 ) -> Membership:
-    """Revoke a tenant membership while protecting the last active tenant_admin (FR-03)."""
+    """Load and lock a membership, reading its current state after any wait for the lock."""
     target = db.scalar(
-        select(Membership).where(
-            Membership.tenant_id == ctx.tenant_id,
-            Membership.id == membership_id,
-        )
+        select(Membership)
+        .where(Membership.tenant_id == tenant_id, Membership.id == membership_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if target is None:
         raise AppProblemError(
@@ -184,27 +201,97 @@ def revoke_membership(
             title="Membership not found",
             detail="No matching membership exists in this workspace.",
         )
+    return target
+
+
+def _protect_last_admin(target: Membership, active_admins: set[uuid.UUID]) -> None:
+    if target.id in active_admins and len(active_admins) <= 1:
+        raise AppProblemError(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            code="LAST_ADMIN_PROTECTED",
+            title="Cannot remove the last active tenant admin",
+            detail="Assign another active tenant_admin first.",
+        )
+
+
+def change_membership_role(
+    db: Session,
+    *,
+    ctx: TenantContext,
+    membership_id: uuid.UUID,
+    payload: MembershipRoleUpdate,
+) -> Membership:
+    """Change another active member's role (FR-03). Roles are re-read on every request."""
+    active_admins = _lock_active_admins(db, tenant_id=ctx.tenant_id)
+    target = _load_membership(db, tenant_id=ctx.tenant_id, membership_id=membership_id)
+    if ctx.membership.id not in active_admins:
+        # The caller lost the admin role while this request waited for the lock.
+        raise AppProblemError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="FORBIDDEN_ROLE",
+            title="Insufficient permissions",
+            detail="Your workspace role is not permitted to perform this action.",
+        )
+    if target.id == ctx.membership.id:
+        raise AppProblemError(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            code="OWN_ROLE_CHANGE_FORBIDDEN",
+            title="Cannot change your own role",
+            detail="Another tenant administrator must change your role.",
+        )
+    if target.status != "active":
+        raise AppProblemError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="MEMBERSHIP_NOT_ACTIVE",
+            title="Member is not active",
+            detail="Only an active member's role can be changed.",
+        )
+    if target.version != payload.expected_version:
+        raise AppProblemError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="VERSION_CONFLICT",
+            title="Member changed",
+            detail="This member was changed by someone else. Reload and try again.",
+        )
+    if target.role == payload.role:
+        return target
+    _protect_last_admin(target, active_admins)
+
+    previous_role = target.role
+    target.role = payload.role
+    target.version += 1
+    record_audit_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        actor_kind="user",
+        actor_id=str(ctx.user.id),
+        action="membership.role_changed",
+        resource_type="membership",
+        resource_id=str(target.id),
+        policy_result="allowed",
+        delta={
+            "user_id": str(target.user_id),
+            "previous_role": previous_role,
+            "new_role": payload.role,
+        },
+    )
+    return target
+
+
+def revoke_membership(
+    db: Session,
+    *,
+    ctx: TenantContext,
+    membership_id: uuid.UUID,
+) -> Membership:
+    """Revoke a tenant membership while protecting the last active tenant_admin (FR-03)."""
+    active_admins = _lock_active_admins(db, tenant_id=ctx.tenant_id)
+    target = _load_membership(db, tenant_id=ctx.tenant_id, membership_id=membership_id)
 
     if target.status == "revoked":
         return target
 
-    if target.role == "tenant_admin":
-        active_admins = db.scalar(
-            select(func.count())
-            .select_from(Membership)
-            .where(
-                Membership.tenant_id == ctx.tenant_id,
-                Membership.role == "tenant_admin",
-                Membership.status == "active",
-            )
-        )
-        if (active_admins or 0) <= 1:
-            raise AppProblemError(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                code="LAST_ADMIN_PROTECTED",
-                title="Cannot revoke last active tenant admin",
-                detail="Assign another active tenant_admin before revoking this membership.",
-            )
+    _protect_last_admin(target, active_admins)
 
     target.status = "revoked"
     target.version += 1

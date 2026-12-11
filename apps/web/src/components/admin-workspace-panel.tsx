@@ -1,9 +1,12 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
+import { MemberRoleForm } from "@/components/member-role-form";
 import { ListControls, usePagedList } from "@/components/paged-list";
+import { UsageLimitForm } from "@/components/usage-limit-form";
 import {
   assessQuota,
+  canChangeMemberRoles,
   describeAuditActor,
   memberRoleLabel,
   policyResultLabel,
@@ -16,17 +19,31 @@ import {
   type UsageSummaryOut,
 } from "@/lib/api-client";
 import { formatAuditTimestamp } from "@/lib/provenance";
+import { confirmWorkspaceNavigation } from "@/lib/use-browser-state";
 
 interface AdminWorkspacePanelProps {
   token: string;
   tenantId: string;
+  role: string;
+  currentUserId: string;
   usage: UsageSummaryOut | null;
+  onUsageChanged: (usage: UsageSummaryOut) => void;
 }
 
 const TH = "px-2 py-1.5 font-medium";
 const TD = "px-2 py-1.5";
 
-export function AdminWorkspacePanel({ token, tenantId, usage }: AdminWorkspacePanelProps) {
+export function AdminWorkspacePanel({
+  token,
+  tenantId,
+  role,
+  currentUserId,
+  usage,
+  onUsageChanged,
+}: AdminWorkspacePanelProps) {
+  const canChangeRoles = canChangeMemberRoles(role);
+  const [editing, setEditing] = useState<TenantMemberOut | null>(null);
+  const [memberStatus, setMemberStatus] = useState<string | null>(null);
   const fetchMembersPage = useCallback(
     (cursor: string | null) => fetchTenantMembers(token, tenantId, cursor),
     [token, tenantId],
@@ -58,6 +75,7 @@ export function AdminWorkspacePanel({ token, tenantId, usage }: AdminWorkspacePa
                   <th scope="col" className={TH}>Role</th>
                   <th scope="col" className={TH}>Status</th>
                   <th scope="col" className={TH}>Member Since</th>
+                  {canChangeRoles ? <th scope="col" className={TH}>Action</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -68,6 +86,27 @@ export function AdminWorkspacePanel({ token, tenantId, usage }: AdminWorkspacePa
                     <td className={TD}>{memberRoleLabel(member.role)}</td>
                     <td className={TD}>{member.status}</td>
                     <td className={TD}>{formatAuditTimestamp(member.created_at)}</td>
+                    {canChangeRoles ? (
+                      <td className={TD}>
+                        {member.user_id === currentUserId ? (
+                          "You"
+                        ) : member.status === "active" ? (
+                          <button
+                            type="button"
+                            aria-label={`Change role of ${member.display_name}`}
+                            onClick={() => {
+                              if (confirmWorkspaceNavigation()) {
+                                setMemberStatus(null);
+                                setEditing(member);
+                              }
+                            }}
+                            className="rounded border border-slate-300 px-2 py-0.5 text-slate-800 hover:bg-slate-50"
+                          >
+                            Change role
+                          </button>
+                        ) : null}
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>
@@ -75,6 +114,24 @@ export function AdminWorkspacePanel({ token, tenantId, usage }: AdminWorkspacePa
           </div>
         ) : null}
         <ListControls noun="members" list={members} />
+        {canChangeRoles && editing ? (
+          <MemberRoleForm
+            key={`${editing.id}-${editing.version}`}
+            token={token}
+            tenantId={tenantId}
+            member={editing}
+            onSaved={() => {
+              setMemberStatus(`Changed the role of ${editing.display_name}.`);
+              setEditing(null);
+              void members.load(null);
+              void audit.load(null);
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        ) : null}
+        <p aria-live="polite" className="mt-2 text-xs font-medium text-emerald-800">
+          {memberStatus}
+        </p>
       </section>
 
       <section
@@ -99,6 +156,15 @@ export function AdminWorkspacePanel({ token, tenantId, usage }: AdminWorkspacePa
                 Close to the monthly limit. AI extraction pauses when it is reached.
               </p>
             ) : null}
+            <UsageLimitForm
+              token={token}
+              tenantId={tenantId}
+              currentLimit={usage.monthly_ai_limit}
+              onSaved={(updated) => {
+                onUsageChanged(updated);
+                void audit.load(null);
+              }}
+            />
           </div>
         ) : (
           <p className="mt-2 text-sm text-slate-600">Usage is not available.</p>

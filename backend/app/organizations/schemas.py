@@ -45,6 +45,13 @@ class TenantMemberDetailOut(BaseModel):
     version: int
 
 
+class MembershipRoleUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["tenant_admin", "coordinator", "pricing_officer", "reviewer", "manager"]
+    expected_version: int = Field(ge=1)
+
+
 class InvitationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

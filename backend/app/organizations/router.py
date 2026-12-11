@@ -16,6 +16,7 @@ from app.auth.dependencies import (
     get_settings_dep,
     get_tenant_context,
     require_roles,
+    require_sensitive_roles,
 )
 from app.core.config import Settings
 from app.core.database import set_user_lookup_rls_context
@@ -38,10 +39,12 @@ from app.organizations.schemas import (
     InvitationCreate,
     InvitationOut,
     MembershipOut,
+    MembershipRoleUpdate,
     TenantMemberDetailOut,
 )
 from app.organizations.service import (
     accept_invitation,
+    change_membership_role,
     create_inbound_alias,
     create_invitation,
     revoke_membership,
@@ -139,7 +142,7 @@ def invite_member(
     payload: InvitationCreate,
     response: Response,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-    ctx: TenantContext = Depends(require_roles("tenant_admin", require_mfa=True)),
+    ctx: TenantContext = Depends(require_sensitive_roles("tenant_admin")),
     db: Session = Depends(get_db),
 ) -> InvitationOut:
     """Invite a member to the active tenant (tenant_admin + MFA, FR-03)."""
@@ -200,6 +203,23 @@ def accept_tenant_invitation(
     return MembershipOut.model_validate(membership)
 
 
+@router.patch("/memberships/{membership_id}", response_model=MembershipOut)
+def update_membership_role(
+    membership_id: uuid.UUID,
+    payload: MembershipRoleUpdate,
+    ctx: TenantContext = Depends(require_sensitive_roles("tenant_admin")),
+    db: Session = Depends(get_db),
+) -> MembershipOut:
+    """Change another active member's role (tenant_admin + MFA + recent sign-in)."""
+    membership = change_membership_role(
+        db, ctx=ctx, membership_id=membership_id, payload=payload
+    )
+    db.flush()
+    out = MembershipOut.model_validate(membership)
+    db.commit()
+    return out
+
+
 @router.delete(
     "/memberships/{membership_id}",
     response_model=MembershipOut,
@@ -207,7 +227,7 @@ def accept_tenant_invitation(
 )
 def delete_membership(
     membership_id: uuid.UUID,
-    ctx: TenantContext = Depends(require_roles("tenant_admin", require_mfa=True)),
+    ctx: TenantContext = Depends(require_sensitive_roles("tenant_admin")),
     db: Session = Depends(get_db),
 ) -> MembershipOut:
     """Revoke a tenant membership (tenant_admin + MFA, FR-03)."""
@@ -226,7 +246,7 @@ def register_inbound_alias(
     payload: InboundAliasCreate,
     response: Response,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
-    ctx: TenantContext = Depends(require_roles("tenant_admin", require_mfa=True)),
+    ctx: TenantContext = Depends(require_sensitive_roles("tenant_admin")),
     db: Session = Depends(get_db),
 ) -> InboundAliasOut:
     """Configure a verified inbound forwarding alias for the active tenant (FR-03)."""

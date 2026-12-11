@@ -394,7 +394,26 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     // Admin records: members, usage limit and the append-only audit trail.
     await expect(main.getByRole("region", { name: "Workspace members", exact: true })).toContainText("Tenant administrator");
     await expect(main.getByText(/\d+ of \d+ AI operations used in/)).toBeVisible();
+    // FR-03/FR-23: change a role and the AI limit. The role is restored for later journeys.
+    for (const [label, value] of [
+      ["Manager", "manager"],
+      ["Coordinator", "coordinator"],
+    ] as const) {
+      const memberRow = main
+        .getByRole("region", { name: "Workspace members", exact: true })
+        .getByRole("row", { name: /coord@acme\.example\.invalid/ });
+      await memberRow.getByRole("button", { name: /^Change role of/ }).click();
+      await page.locator("#member-role").selectOption(value);
+      await main.getByRole("button", { name: "Confirm role change" }).click();
+      await expect(main.getByText(/Changed the role of .*Coordinator\./)).toBeVisible();
+      await expect(memberRow).toContainText(`${label}active`);
+    }
+    await page.locator("#ai-usage-limit").fill("500");
+    await main.getByRole("button", { name: "Save limit" }).click();
+    await expect(main.getByText(/\d+ of 500 AI operations used in/)).toBeVisible();
     const auditRegion = main.getByRole("region", { name: "Audit trail events" });
+    await expect(auditRegion).toContainText("membership.role_changed");
+    await expect(auditRegion).toContainText("usage.quota_updated");
     await expect(auditRegion).toBeVisible();
     await expect(auditRegion).toContainText("Allowed");
     await assertZeroSeriousA11yViolations(page, "Admin Privacy Governance");

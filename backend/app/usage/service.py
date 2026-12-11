@@ -217,6 +217,7 @@ def update_tenant_quota(
 ) -> UsageSummaryOut:
     """Set configurable monthly AI cap for active tenant."""
     quota = db.scalar(select(TenantQuota).where(TenantQuota.tenant_id == tenant_id))
+    previous_limit = quota.monthly_ai_limit if quota is not None else DEFAULT_MONTHLY_AI_LIMIT
     now = datetime.now(tz=UTC)
     if quota is None:
         quota = TenantQuota(
@@ -240,7 +241,7 @@ def update_tenant_quota(
         resource_type="tenant_quota",
         resource_id=str(tenant_id),
         policy_result="allowed",
-        delta={"monthly_ai_limit": monthly_ai_limit},
+        delta={"monthly_ai_limit": monthly_ai_limit, "previous_limit": previous_limit},
         correlation_id=correlation_id,
     )
     db.commit()
