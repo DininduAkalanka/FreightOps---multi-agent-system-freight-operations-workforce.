@@ -48,6 +48,9 @@ def _dispatch_job_handler(db_sess: Session, job: Job, *, settings: Settings) -> 
     from app.native_mail.service import sync_native_mailbox
     from app.tracking.service import sync_shipment_tracking
 
+    if job.workflow_type == "document_scan":
+        # The upload request already scanned the file; a person starts the extraction.
+        return
     try:
         if job.workflow_type == "email_intake":
             extract_inquiry_from_email(
