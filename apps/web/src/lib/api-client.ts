@@ -1,3 +1,4 @@
+import type { PricingRuleRequest } from "./pricing-rule-draft";
 import { fetchOrNetworkProblem, toApiProblemError } from "./api-problem";
 import { pageQuery, type PageRequest } from "./list-paging";
 import { EMPTY_INBOX_FILTERS, inboxFilterQuery, type EmailReviewReason, type InboxFilters } from "./inbox-triage";
@@ -828,6 +829,28 @@ export async function fetchPricingRules(
     throw await toApiProblemError("Pricing rule list", response);
   }
   return (await response.json()) as PricingRuleOut[];
+}
+
+export async function createPricingRule(
+  token: string,
+  tenantId: string,
+  rule: PricingRuleRequest,
+): Promise<PricingRuleOut> {
+  const response = await apiFetch("Pricing rule creation", `${getApiBaseUrl()}/api/v1/pricing-rules`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(rule),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Pricing rule creation", response);
+  }
+  return (await response.json()) as PricingRuleOut;
 }
 
 export async function approvePricingRule(

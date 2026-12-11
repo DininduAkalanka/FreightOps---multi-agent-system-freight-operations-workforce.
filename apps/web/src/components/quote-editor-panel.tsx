@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import {
   createQuote,
   exportApprovedQuote,
@@ -31,6 +31,7 @@ import {
   listBlockedFields,
   quoteExpiryState,
 } from "@/lib/quote-evidence";
+import { UNSAVED_CHANGES_PROMPT } from "@/lib/unsaved-changes";
 import { useUnsavedChangesGuard } from "@/lib/use-browser-state";
 
 interface QuoteEditorPanelProps {
@@ -67,6 +68,10 @@ export function QuoteEditorPanel({
   const [importErrors, setImportErrors] = useState<readonly ApiFieldError[]>([]);
   const [reviewRateId, setReviewRateId] = useState<string | null>(null);
   const [showRules, setShowRules] = useState(false);
+  const ruleDraftDirty = useRef(false);
+  const handleRuleDirty = useCallback((dirty: boolean) => {
+    ruleDraftDirty.current = dirty;
+  }, []);
   const [selectedInquiryId, setSelectedInquiryId] = useState("");
   const [selectedRateVersionId, setSelectedRateVersionId] = useState("");
   const [currency, setCurrency] = useState("USD");
@@ -391,12 +396,22 @@ export function QuoteEditorPanel({
           <button
             type="button"
             aria-expanded={showRules}
-            onClick={() => setShowRules((current) => !current)}
+            onClick={() => {
+              if (ruleDraftDirty.current && !window.confirm(UNSAVED_CHANGES_PROMPT)) return;
+              setShowRules((current) => !current);
+            }}
             className="mt-4 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
           >
             {showRules ? "Hide Pricing Rules" : "View Pricing Rules"}
           </button>
-          {showRules ? <PricingRulesPanel token={token} tenantId={tenantId} role={role} /> : null}
+          {showRules ? (
+            <PricingRulesPanel
+              token={token}
+              tenantId={tenantId}
+              role={role}
+              onDirtyChange={handleRuleDirty}
+            />
+          ) : null}
         </div>
 
         <div className="rounded border border-slate-200 bg-white p-4 text-sm">
