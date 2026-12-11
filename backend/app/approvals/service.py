@@ -61,7 +61,12 @@ def submit_quote_for_approval(
     correlation_id: str | None = None,
 ) -> ApprovalOut:
     """Submit exact current firm quote revision for independent human review (FR-15)."""
-    quote = db.scalar(select(Quote).where(Quote.tenant_id == ctx.tenant_id, Quote.id == quote_id))
+    # Locked so a submission, decision or recalculation cannot overlap on the same quote.
+    quote = db.scalar(
+        select(Quote)
+        .where(Quote.tenant_id == ctx.tenant_id, Quote.id == quote_id)
+        .with_for_update()
+    )
     if quote is None:
         raise AppProblemError(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -299,9 +304,14 @@ def decide_approval(
             detail="No approval record exists in the active tenant with that identifier.",
         )
 
+    # Lock the quote first, as submission and recalculation do, then re-read the approval: either
+    # may have changed while this request waited.
     quote = db.scalar(
-        select(Quote).where(Quote.tenant_id == ctx.tenant_id, Quote.id == approval.quote_id)
+        select(Quote)
+        .where(Quote.tenant_id == ctx.tenant_id, Quote.id == approval.quote_id)
+        .with_for_update()
     )
+    db.refresh(approval)
     rev = db.scalar(
         select(QuoteRevision).where(
             QuoteRevision.tenant_id == ctx.tenant_id,

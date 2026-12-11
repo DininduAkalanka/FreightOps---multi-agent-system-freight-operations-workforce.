@@ -840,6 +840,39 @@ export async function createQuote(
   return (await response.json()) as QuoteDetailOut;
 }
 
+export interface QuoteRecalculateIn {
+  expected_version: number;
+  inquiry_revision: number;
+  rate_version_id: string;
+  currency: string;
+  allow_clarification_draft: boolean;
+}
+
+/** Adds a revision; a pending approval is withdrawn by the server. */
+export async function recalculateQuote(
+  token: string,
+  tenantId: string,
+  quoteId: string,
+  payload: QuoteRecalculateIn,
+): Promise<QuoteDetailOut> {
+  const url = `${getApiBaseUrl()}/api/v1/quotes/${encodeURIComponent(quoteId)}/recalculate`;
+  const response = await apiFetch("Quote recalculation", url, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Quote recalculation", response);
+  }
+  return (await response.json()) as QuoteDetailOut;
+}
+
 export async function submitQuote(
   token: string,
   tenantId: string,

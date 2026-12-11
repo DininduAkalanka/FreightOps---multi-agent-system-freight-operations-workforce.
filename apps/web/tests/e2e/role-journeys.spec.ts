@@ -362,6 +362,16 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await page.getByRole("button", { name: "Export Approved Draft (Manual)" }).click();
     await expect(main.getByRole("alert")).toContainText("422");
 
+    // FR-13/FR-15: recalculating adds a revision and keeps the earlier one.
+    await main.getByText("Recalculate this quote").click();
+    await page.locator("#recalculate-rate").selectOption({ label: rateName });
+    await assertZeroSeriousA11yViolations(page, "Quote Recalculation");
+    await main.getByRole("button", { name: "Create revision 2" }).click();
+    await expect(
+      main.getByRole("heading", { name: /Quote Revision 2 \(draft\).*1300\.00 USD/ }),
+    ).toBeVisible();
+    await expect(main.getByText(/^Revision 1 · 1300\.00 USD/)).toBeVisible();
+
     await page.getByRole("button", { name: /Submit Revision \d+ for Approval/i }).click();
     await expect(page.getByText(/Submitted revision \d+ for distinct reviewer approval/i)).toBeVisible();
 

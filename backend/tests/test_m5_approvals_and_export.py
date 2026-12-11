@@ -374,6 +374,45 @@ def test_tc14_recalculate_supersedes_pending_and_reject_returns_to_draft(
     assert q_after["status"] == "draft"
 
 
+def test_tc14_recalculating_an_approved_quote_withdraws_it_from_export(
+    client: TestClient,
+    test_settings: Settings,
+    mock_oidc: MockOIDCAdapter,
+    sqlite_engine: Engine,
+    seeded_tenants: SeededTenants,
+) -> None:
+    data = _bootstrap_firm_quote(client, test_settings, mock_oidc, sqlite_engine, seeded_tenants)
+    tid = str(seeded_tenants.tenant_a_id)
+    h_mgr = {"Authorization": f"Bearer {data['mgr_token']}", "X-Tenant-ID": tid}
+    h_rev = {"Authorization": f"Bearer {data['rev_token']}", "X-Tenant-ID": tid}
+    quote_url = f"/api/v1/quotes/{data['quote_id']}"
+    approval = client.post(
+        f"{quote_url}/submit", headers=h_mgr, json={"revision": 1, "expected_version": 1}
+    ).json()
+    decided = client.post(
+        f"/api/v1/approvals/{approval['id']}/decision",
+        headers=h_rev,
+        json={
+            "decision": "approved",
+            "reason": "Totals verified",
+            "expected_payload_hash": data["payload_hash"],
+            "expected_version": 1,
+        },
+    )
+    assert decided.status_code == 200
+    assert client.get(f"{quote_url}/export", headers=h_mgr).status_code == 200
+
+    # A reviewer may approve a quote but never change its price.
+    body = {"expected_version": 3}
+    assert client.post(f"{quote_url}/recalculate", headers=h_rev, json=body).status_code == 403
+
+    recalc = client.post(f"{quote_url}/recalculate", headers=h_mgr, json=body)
+    assert recalc.status_code == 200
+    assert (recalc.json()["status"], recalc.json()["current_revision"]) == ("draft", 2)
+    blocked = client.get(f"{quote_url}/export", headers=h_mgr)
+    assert (blocked.status_code, blocked.json()["code"]) == (422, "QUOTE_NOT_APPROVED")
+
+
 def test_tc15_tc19_approved_export_revoked_reviewer_and_expiry_blocks(
     client: TestClient,
     test_settings: Settings,
