@@ -353,6 +353,14 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await reviewLi.getByRole("button", { name: "View Rates" }).click();
     await expect(reviewLi.getByRole("row", { name: /FRA to IATA ORD.* 3 USD per kg/ })).toBeVisible();
     await assertZeroSeriousA11yViolations(page, "Reviewer Rate Review");
+    // The extra charges those rates refer to can be read too.
+    await main.getByRole("button", { name: "View Pricing Rules" }).click();
+    const rulesRegion = main.getByRole("region", { name: "Pricing rules" });
+    const ruleLi = rulesRegion.getByRole("listitem").filter({ hasText: "SUR_DEMO" });
+    await expect(ruleLi).toContainText("In use");
+    await expect(ruleLi).toContainText("HANDLING: 100.00 per shipment");
+    await assertZeroSeriousA11yViolations(page, "Reviewer Pricing Rules");
+    await main.getByRole("button", { name: "Hide Pricing Rules" }).click();
     await reviewLi.getByRole("button", { name: "Publish (Reviewer)" }).click();
     await expect(page.getByText(`Published rate version '${rateName}'`)).toBeVisible();
 

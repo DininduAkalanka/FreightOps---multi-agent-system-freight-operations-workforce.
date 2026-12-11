@@ -17,6 +17,7 @@ import {
   type QuoteSummaryOut,
   type RateVersionSummaryOut,
 } from "@/lib/api-client";
+import { PricingRulesPanel } from "@/components/pricing-rules-panel";
 import { RateReviewPanel } from "@/components/rate-review-panel";
 import { ApiProblemError, type ApiFieldError } from "@/lib/api-problem";
 import { describeRateImportError } from "@/lib/rate-review";
@@ -65,6 +66,7 @@ export function QuoteEditorPanel({
   const [rateCsv, setRateCsv] = useState("");
   const [importErrors, setImportErrors] = useState<readonly ApiFieldError[]>([]);
   const [reviewRateId, setReviewRateId] = useState<string | null>(null);
+  const [showRules, setShowRules] = useState(false);
   const [selectedInquiryId, setSelectedInquiryId] = useState("");
   const [selectedRateVersionId, setSelectedRateVersionId] = useState("");
   const [currency, setCurrency] = useState("USD");
@@ -386,6 +388,15 @@ export function QuoteEditorPanel({
             ))}
           </ul>
           {ratesLoadMore}
+          <button
+            type="button"
+            aria-expanded={showRules}
+            onClick={() => setShowRules((current) => !current)}
+            className="mt-4 rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+          >
+            {showRules ? "Hide Pricing Rules" : "View Pricing Rules"}
+          </button>
+          {showRules ? <PricingRulesPanel token={token} tenantId={tenantId} role={role} /> : null}
         </div>
 
         <div className="rounded border border-slate-200 bg-white p-4 text-sm">

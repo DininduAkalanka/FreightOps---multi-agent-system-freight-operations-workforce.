@@ -40,7 +40,7 @@ class PricingRule(Base):
     rule_ref: Mapped[str] = mapped_column(String(64), nullable=False)
     rule_version: Mapped[str] = mapped_column(String(32), nullable=False, default="1.0.0")
     rule_kind: Mapped[str] = mapped_column(String(32), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="approved")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     config_json: Mapped[dict[str, Any]] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"),
         nullable=False,

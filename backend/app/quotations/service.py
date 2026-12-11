@@ -47,6 +47,7 @@ from app.quotations.schemas import (
     QuoteSummaryOut,
 )
 from app.rates.models import PricingRule, RateRow, RateVersion
+from app.rates.service import independently_approved
 
 
 def _fmt_qty(value: Decimal) -> str:
@@ -271,10 +272,10 @@ def _load_rate_and_rules(
 ) -> tuple[RateVersion | None, list[RateRow], dict[str, PricingRule]]:
     rules = list(
         db.scalars(
-            select(PricingRule).where(
-                PricingRule.tenant_id == tenant_id,
-                PricingRule.status == "approved",
-            )
+            select(PricingRule)
+            .where(PricingRule.tenant_id == tenant_id, independently_approved())
+            # Newest last, so it wins where older data has several approved versions.
+            .order_by(PricingRule.created_at, PricingRule.id)
         ).all()
     )
     rules_by_ref = {r.rule_ref: r for r in rules}

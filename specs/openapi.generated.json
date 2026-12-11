@@ -5016,7 +5016,7 @@
       },
       "PricingRuleCreateIn": {
         "additionalProperties": false,
-        "description": "Create a versioned approved pricing/volumetric/FX/tax rule for the active tenant.",
+        "description": "Propose a versioned pricing/volumetric/FX/tax rule for the active tenant.",
         "properties": {
           "config_json": {
             "additionalProperties": true,
@@ -12484,7 +12484,7 @@
         ]
       },
       "post": {
-        "description": "Create a versioned approved pricing/volumetric/FX rule.",
+        "description": "Propose a draft pricing/volumetric/FX rule for someone else to approve.",
         "operationId": "create_pricing_rule_endpoint_api_v1_pricing_rules_post",
         "parameters": [
           {
@@ -12553,6 +12553,82 @@
           }
         },
         "summary": "Create Pricing Rule Endpoint",
+        "tags": [
+          "rates"
+        ]
+      }
+    },
+    "/api/v1/pricing-rules/{rule_id}/approve": {
+      "post": {
+        "description": "Approve a draft pricing rule; its creator cannot (SEC-08).",
+        "operationId": "approve_pricing_rule_endpoint_api_v1_pricing_rules__rule_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Tenant-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Tenant-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingRuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Pricing Rule Endpoint",
         "tags": [
           "rates"
         ]

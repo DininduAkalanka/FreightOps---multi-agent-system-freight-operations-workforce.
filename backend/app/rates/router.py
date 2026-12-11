@@ -8,7 +8,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
+from app.auth.dependencies import (
+    TenantContext,
+    get_db,
+    get_settings_dep,
+    require_roles,
+    require_sensitive_roles,
+)
 from app.core.config import Settings
 from app.core.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, CursorPage
 from app.rates.schemas import (
@@ -20,6 +26,7 @@ from app.rates.schemas import (
     RateVersionSummaryOut,
 )
 from app.rates.service import (
+    approve_pricing_rule,
     create_pricing_rule,
     get_rate_version_detail,
     import_rate_csv,
@@ -46,9 +53,21 @@ def create_pricing_rule_endpoint(
     ctx: Annotated[TenantContext, Depends(require_roles(*_PRICING_ROLES))],
     db: Annotated[Session, Depends(get_db)],
 ) -> PricingRuleOut:
-    """Create a versioned approved pricing/volumetric/FX rule."""
+    """Propose a draft pricing/volumetric/FX rule for someone else to approve."""
     trace_id = getattr(request.state, "trace_id", None)
     return create_pricing_rule(db, ctx=ctx, payload=payload, correlation_id=trace_id)
+
+
+@router.post("/pricing-rules/{rule_id}/approve", response_model=PricingRuleOut)
+def approve_pricing_rule_endpoint(
+    rule_id: uuid.UUID,
+    request: Request,
+    ctx: Annotated[TenantContext, Depends(require_sensitive_roles(*_PUBLISH_ROLES))],
+    db: Annotated[Session, Depends(get_db)],
+) -> PricingRuleOut:
+    """Approve a draft pricing rule; its creator cannot (SEC-08)."""
+    trace_id = getattr(request.state, "trace_id", None)
+    return approve_pricing_rule(db, ctx=ctx, rule_id=rule_id, correlation_id=trace_id)
 
 
 @router.get("/pricing-rules", response_model=list[PricingRuleOut])

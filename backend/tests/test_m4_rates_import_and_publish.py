@@ -133,6 +133,10 @@ def test_tc11_valid_csv_import_and_distinct_reviewer_publish(
         },
     )
     assert r2.status_code == 201
+    for created in (r1, r2):
+        assert created.json()["status"] == "draft"
+        approve_url = f"/api/v1/pricing-rules/{created.json()['id']}/approve"
+        assert client.post(approve_url, headers=rev_headers).status_code == 200
 
     # 2. Import valid CSV into draft RateVersion
     imp = client.post(

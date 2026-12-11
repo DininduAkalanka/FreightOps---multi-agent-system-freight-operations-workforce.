@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from fastapi import status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
@@ -23,6 +23,7 @@ from app.core.pagination import (
 )
 from app.rates.importer import parse_and_validate_rate_csv
 from app.rates.models import PricingRule, RateRow, RateVersion
+from app.rates.rule_config import check_rule_config
 from app.rates.schemas import (
     PricingRuleCreateIn,
     PricingRuleOut,
@@ -42,6 +43,39 @@ def _fmt_dec(value: Decimal) -> str:
     return format(normalized, "f")
 
 
+def independently_approved() -> ColumnElement[bool]:
+    """Rules usable for pricing: approved by a person other than their creator.
+
+    Rules approved by their own creator, before this was enforced, do not qualify.
+    """
+    return and_(
+        PricingRule.status == "approved",
+        PricingRule.approved_by_user_id.is_not(None),
+        PricingRule.approved_by_user_id != PricingRule.created_by_user_id,
+    )
+
+
+def _rule_status(rule: PricingRule) -> str:
+    """Same test as independently_approved, for one row: self-approved counts as draft."""
+    if rule.status == "approved" and rule.approved_by_user_id in (None, rule.created_by_user_id):
+        return "draft"
+    return rule.status
+
+
+def _rule_out(rule: PricingRule) -> PricingRuleOut:
+    return PricingRuleOut(
+        id=rule.id,
+        rule_ref=rule.rule_ref,
+        rule_version=rule.rule_version,
+        rule_kind=rule.rule_kind,
+        status=_rule_status(rule),
+        config_json=dict(rule.config_json),
+        created_by_user_id=rule.created_by_user_id,
+        approved_by_user_id=rule.approved_by_user_id,
+        created_at=rule.created_at,
+    )
+
+
 def create_pricing_rule(
     db: Session,
     *,
@@ -49,7 +83,7 @@ def create_pricing_rule(
     payload: PricingRuleCreateIn,
     correlation_id: str | None = None,
 ) -> PricingRuleOut:
-    """Register an approved pricing rule (volumetric divisor, surcharge, FX, or tax)."""
+    """Register a draft pricing rule; it has no effect until someone else approves it."""
     existing = db.scalar(
         select(PricingRule).where(
             PricingRule.tenant_id == ctx.tenant_id,
@@ -70,10 +104,10 @@ def create_pricing_rule(
         rule_ref=payload.rule_ref,
         rule_version=payload.rule_version,
         rule_kind=payload.rule_kind,
-        status="approved",
+        status="draft",
         config_json=dict(payload.config_json),
         created_by_user_id=ctx.user.id,
-        approved_by_user_id=ctx.user.id,
+        approved_by_user_id=None,
     )
     db.add(rule)
     db.flush()
@@ -90,17 +124,102 @@ def create_pricing_rule(
         correlation_id=correlation_id,
     )
     db.commit()
-    return PricingRuleOut(
-        id=rule.id,
-        rule_ref=rule.rule_ref,
-        rule_version=rule.rule_version,
-        rule_kind=rule.rule_kind,
-        status=rule.status,
-        config_json=dict(rule.config_json),
-        created_by_user_id=rule.created_by_user_id,
-        approved_by_user_id=rule.approved_by_user_id,
-        created_at=rule.created_at,
+    return _rule_out(rule)
+
+
+def approve_pricing_rule(
+    db: Session,
+    *,
+    ctx: TenantContext,
+    rule_id: uuid.UUID,
+    correlation_id: str | None = None,
+) -> PricingRuleOut:
+    """Approve a draft rule as someone other than its creator; replaces the version in use."""
+    rule_ref = db.scalar(
+        select(PricingRule.rule_ref).where(
+            PricingRule.tenant_id == ctx.tenant_id, PricingRule.id == rule_id
+        )
     )
+    if rule_ref is None:
+        raise AppProblemError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="PRICING_RULE_NOT_FOUND",
+            title="Pricing rule not found",
+            detail="No pricing rule exists in the active tenant with that identifier.",
+        )
+    # Lock every version in a fixed order, so two approvals cannot both end up in use.
+    versions = list(
+        db.scalars(
+            select(PricingRule)
+            .where(PricingRule.tenant_id == ctx.tenant_id, PricingRule.rule_ref == rule_ref)
+            .order_by(PricingRule.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+    )
+    rule = next(v for v in versions if v.id == rule_id)
+
+    if rule.created_by_user_id == ctx.user.id:
+        record_audit_event(
+            db,
+            tenant_id=ctx.tenant_id,
+            actor_kind="user",
+            actor_id=str(ctx.user.id),
+            action="pricing_rule.approve_denied",
+            resource_type="pricing_rule",
+            resource_id=str(rule.id),
+            policy_result="denied",
+            delta={"reason": "self_approval_forbidden"},
+            correlation_id=correlation_id,
+        )
+        db.commit()
+        raise AppProblemError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="SELF_APPROVAL_FORBIDDEN",
+            title="Self-approval is forbidden",
+            detail="A pricing rule must be approved by someone other than its creator.",
+        )
+    if _rule_status(rule) != "draft":
+        raise AppProblemError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="PRICING_RULE_NOT_DRAFT",
+            title="Pricing rule is not a draft",
+            detail=f"This pricing rule is already {rule.status}.",
+        )
+    try:
+        # Rules saved before settings were checked are checked here instead.
+        check_rule_config(rule.rule_kind, dict(rule.config_json))
+    except ValueError as exc:
+        raise AppProblemError(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            code="PRICING_RULE_INVALID",
+            title="Pricing rule settings are not valid",
+            detail=str(exc),
+        ) from exc
+
+    replaced = [v for v in versions if v.id != rule.id and v.status == "approved"]
+    for version in replaced:
+        version.status = "superseded"
+    rule.status = "approved"
+    rule.approved_by_user_id = ctx.user.id
+    record_audit_event(
+        db,
+        tenant_id=ctx.tenant_id,
+        actor_kind="user",
+        actor_id=str(ctx.user.id),
+        action="pricing_rule.approved",
+        resource_type="pricing_rule",
+        resource_id=str(rule.id),
+        policy_result="allowed",
+        delta={
+            "rule_ref": rule.rule_ref,
+            "rule_version": rule.rule_version,
+            "replaced_versions": [v.rule_version for v in replaced],
+        },
+        correlation_id=correlation_id,
+    )
+    db.commit()
+    return _rule_out(rule)
 
 
 def list_pricing_rules(db: Session, *, tenant_id: uuid.UUID) -> list[PricingRuleOut]:
@@ -112,20 +231,7 @@ def list_pricing_rules(db: Session, *, tenant_id: uuid.UUID) -> list[PricingRule
             .order_by(PricingRule.rule_ref.asc(), PricingRule.created_at.desc())
         ).all()
     )
-    return [
-        PricingRuleOut(
-            id=r.id,
-            rule_ref=r.rule_ref,
-            rule_version=r.rule_version,
-            rule_kind=r.rule_kind,
-            status=r.status,
-            config_json=dict(r.config_json),
-            created_by_user_id=r.created_by_user_id,
-            approved_by_user_id=r.approved_by_user_id,
-            created_at=r.created_at,
-        )
-        for r in rows
-    ]
+    return [_rule_out(r) for r in rows]
 
 
 def import_rate_csv(
@@ -140,7 +246,7 @@ def import_rate_csv(
         db.scalars(
             select(PricingRule.rule_ref).where(
                 PricingRule.tenant_id == ctx.tenant_id,
-                PricingRule.status == "approved",
+                independently_approved(),
             )
         ).all()
     )

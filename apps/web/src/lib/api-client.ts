@@ -232,6 +232,18 @@ export interface RateRowOut {
   volumetric_divisor_ref: string | null;
 }
 
+export interface PricingRuleOut {
+  id: string;
+  rule_ref: string;
+  rule_version: string;
+  rule_kind: string;
+  status: string;
+  config_json: Record<string, unknown>;
+  created_by_user_id: string;
+  approved_by_user_id: string | null;
+  created_at: string;
+}
+
 export interface RateVersionSummaryOut {
   id: string;
   name: string;
@@ -797,6 +809,46 @@ export async function publishRateVersion(
     throw await toApiProblemError("Rate version publish", response);
   }
   return (await response.json()) as RateVersionOut;
+}
+
+export async function fetchPricingRules(
+  token: string,
+  tenantId: string,
+): Promise<PricingRuleOut[]> {
+  const response = await apiFetch("Pricing rule list", `${getApiBaseUrl()}/api/v1/pricing-rules`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Pricing rule list", response);
+  }
+  return (await response.json()) as PricingRuleOut[];
+}
+
+export async function approvePricingRule(
+  token: string,
+  tenantId: string,
+  ruleId: string,
+): Promise<PricingRuleOut> {
+  const url = `${getApiBaseUrl()}/api/v1/pricing-rules/${encodeURIComponent(ruleId)}/approve`;
+  const response = await apiFetch("Pricing rule approval", url, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Pricing rule approval", response);
+  }
+  return (await response.json()) as PricingRuleOut;
 }
 
 export async function fetchQuotes(
