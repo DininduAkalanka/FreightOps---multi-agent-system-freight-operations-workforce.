@@ -6,11 +6,13 @@ import { fileURLToPath } from "node:url";
 
 import {
   blockedDetail,
+  canRecalculateQuote,
   canSubmitRevision,
   describeQuoteInputs,
   hasFirmPrice,
   listBlockedFields,
   quoteExpiryState,
+  recalculationWarning,
 } from "../src/lib/quote-evidence.ts";
 
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -85,6 +87,14 @@ test("submit is offered only for a draft revision of a draft quote", () => {
   assert.equal(canSubmitRevision("clarification", "clarification"), false);
 });
 
+test("only pricing roles may recalculate, and losing an approval is stated first", () => {
+  assert.equal(canRecalculateQuote("pricing_officer"), true);
+  assert.equal(canRecalculateQuote("reviewer"), false);
+  assert.match(recalculationWarning("pending_approval"), /withdraws/);
+  assert.match(recalculationWarning("approved"), /approved again/);
+  assert.equal(recalculationWarning("draft"), null);
+});
+
 test("quote editor renders the required evidence and clears results from another quote", () => {
   const panel = fs.readFileSync(
     path.join(webRoot, "src", "components", "quote-editor-panel.tsx"),
@@ -102,5 +112,5 @@ test("quote editor renders the required evidence and clears results from another
     assert.ok(panel.includes(required), `quote editor must render ${required}`);
   }
   assert.match(panel, /function showQuote\([\s\S]*?setExportedQuote\(null\);[\s\S]*?setOutboundEffects\(\[\]\);/);
-  assert.equal(panel.match(/showQuote\(detail\)/g)?.length, 2);
+  assert.equal(panel.match(/showQuote\(detail\)/g)?.length, 3);
 });

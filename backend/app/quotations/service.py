@@ -591,7 +591,12 @@ def recalculate_quote(
     correlation_id: str | None = None,
 ) -> QuoteDetailOut:
     """Create a new immutable QuoteRevision with optimistic version concurrency."""
-    quote = db.scalar(select(Quote).where(Quote.tenant_id == ctx.tenant_id, Quote.id == quote_id))
+    # Locked so a submission, decision or recalculation cannot overlap on the same quote.
+    quote = db.scalar(
+        select(Quote)
+        .where(Quote.tenant_id == ctx.tenant_id, Quote.id == quote_id)
+        .with_for_update()
+    )
     if quote is None:
         raise AppProblemError(
             status_code=status.HTTP_404_NOT_FOUND,

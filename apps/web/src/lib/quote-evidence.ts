@@ -100,3 +100,19 @@ export function quoteExpiryState(expiresAt: string, nowMs: number = Date.now()):
 export function canSubmitRevision(quoteStatus: string, revisionStatus: string): boolean {
   return quoteStatus === "draft" && revisionStatus === "draft";
 }
+
+/** Display gate only: the server enforces the same roles. Reviewers approve but never reprice. */
+export function canRecalculateQuote(role: string): boolean {
+  return ["coordinator", "pricing_officer", "manager"].includes(role);
+}
+
+/** What recalculating gives up, for quotes already sent to or through review. */
+export function recalculationWarning(quoteStatus: string): string | null {
+  if (quoteStatus === "pending_approval") {
+    return "This quote is waiting for approval. Recalculating withdraws that request.";
+  }
+  if (quoteStatus === "approved") {
+    return "This quote is approved. After recalculating, it cannot be exported until it is approved again.";
+  }
+  return null;
+}

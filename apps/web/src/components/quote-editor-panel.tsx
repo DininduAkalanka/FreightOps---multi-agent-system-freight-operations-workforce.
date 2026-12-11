@@ -18,6 +18,7 @@ import {
   type QuoteSummaryOut,
   type RateVersionSummaryOut,
 } from "@/lib/api-client";
+import { QuoteRecalculatePanel } from "@/components/quote-recalculate-panel";
 import { formatAuditTimestamp } from "@/lib/provenance";
 import {
   blockedDetail,
@@ -643,6 +644,23 @@ export function QuoteEditorPanel({
               {exportedQuote.export_text}
             </pre>
           ) : null}
+
+          <QuoteRecalculatePanel
+            key={`${selectedQuote.id}-${selectedQuote.version}`}
+            token={token}
+            tenantId={tenantId}
+            role={role}
+            quote={selectedQuote}
+            current={latestQuoteRev}
+            publishedRates={publishedRates}
+            onRecalculated={async (detail) => {
+              showQuote(detail);
+              setErrorMessage(null);
+              setStatusMessage(`Created quote revision ${detail.current_revision} (${detail.status}).`);
+              await refreshAll();
+              if (onApprovalsChanged) await onApprovalsChanged();
+            }}
+          />
 
           <div className="mt-4 rounded border border-slate-200 bg-white p-3 space-y-2">
             <h4 className="text-xs font-semibold text-slate-900">
