@@ -7,31 +7,45 @@ import {
   type InquiryDetailOut,
   type InquirySummaryOut,
 } from "@/lib/api-client";
+import { ManualInquiryForm } from "@/components/manual-inquiry-form";
+import { LOCATION_TYPES } from "@/lib/manual-inquiry-draft";
 import { describeRevisionSource, formatAuditTimestamp, shortUserRef } from "@/lib/provenance";
 import { confirmWorkspaceNavigation, useUnsavedChangesGuard } from "@/lib/use-browser-state";
+
+/** Roles the API lets create and correct requests. */
+const WRITE_ROLES = ["coordinator", "pricing_officer", "reviewer", "manager"];
+const DEFAULT_LOCATION_TYPE = "UNLOCODE";
 
 interface InquiryReviewPanelProps {
   token: string;
   tenantId: string;
+  role: string;
   inquiries: InquirySummaryOut[];
   selectedInquiry: InquiryDetailOut | null;
   onSelectInquiry: (inquiryId: string) => Promise<void>;
   onInquiryUpdated: (updated: InquiryDetailOut) => void;
+  onInquiryCreated: (created: InquiryDetailOut) => void;
   loadMore?: ReactNode;
 }
 
 export function InquiryReviewPanel({
   token,
   tenantId,
+  role,
   inquiries,
   selectedInquiry,
   onSelectInquiry,
   onInquiryUpdated,
+  onInquiryCreated,
   loadMore,
 }: InquiryReviewPanelProps) {
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [manualDirty, setManualDirty] = useState(false);
   const [modeInput, setModeInput] = useState("");
   const [originInput, setOriginInput] = useState("");
+  const [originTypeInput, setOriginTypeInput] = useState(DEFAULT_LOCATION_TYPE);
   const [destInput, setDestInput] = useState("");
+  const [destTypeInput, setDestTypeInput] = useState(DEFAULT_LOCATION_TYPE);
   const [weightInput, setWeightInput] = useState("");
   const [weightUnitInput, setWeightUnitInput] = useState("kg");
   const [reasonInput, setReasonInput] = useState("");
@@ -48,7 +62,9 @@ export function InquiryReviewPanel({
   const hasUnsavedDraft = latestRevision
     ? modeInput !== (latestRevision.mode ?? "") ||
       originInput !== (latestRevision.origin_code ?? "") ||
+      originTypeInput !== (latestRevision.origin_namespace ?? DEFAULT_LOCATION_TYPE) ||
       destInput !== (latestRevision.destination_code ?? "") ||
+      destTypeInput !== (latestRevision.destination_namespace ?? DEFAULT_LOCATION_TYPE) ||
       weightInput !== (latestRevision.gross_weight ?? "") ||
       weightUnitInput !== (latestRevision.weight_unit ?? "kg") ||
       reasonInput.trim() !== ""
@@ -62,7 +78,9 @@ export function InquiryReviewPanel({
     if (!rev) return;
     setModeInput(rev.mode ?? "");
     setOriginInput(rev.origin_code ?? "");
+    setOriginTypeInput(rev.origin_namespace ?? DEFAULT_LOCATION_TYPE);
     setDestInput(rev.destination_code ?? "");
+    setDestTypeInput(rev.destination_namespace ?? DEFAULT_LOCATION_TYPE);
     setWeightInput(rev.gross_weight ?? "");
     setWeightUnitInput(rev.weight_unit ?? "kg");
     setReasonInput("");
@@ -73,10 +91,26 @@ export function InquiryReviewPanel({
     if (!rev) return;
     setModeInput(rev.mode ?? "");
     setOriginInput(rev.origin_code ?? "");
+    setOriginTypeInput(rev.origin_namespace ?? DEFAULT_LOCATION_TYPE);
     setDestInput(rev.destination_code ?? "");
+    setDestTypeInput(rev.destination_namespace ?? DEFAULT_LOCATION_TYPE);
     setWeightInput(rev.gross_weight ?? "");
     setWeightUnitInput(rev.weight_unit ?? "kg");
     setReasonInput("");
+  }
+
+  function handleCancelManual() {
+    if (manualDirty && !confirmWorkspaceNavigation()) return;
+    setShowManualForm(false);
+  }
+
+  function handleManualCreated(created: InquiryDetailOut) {
+    setShowManualForm(false);
+    setErrorMessage(null);
+    onInquiryCreated(created);
+    setStatusMessage(
+      `Saved the request as revision ${created.current_revision}. Review it, then confirm it.`,
+    );
   }
 
   async function handleInspect(inquiryId: string) {
@@ -94,13 +128,18 @@ export function InquiryReviewPanel({
     setSubmitting(true);
     setErrorMessage(null);
     setStatusMessage(null);
+    const originCode = originInput.trim().toUpperCase() || null;
+    const destCode = destInput.trim().toUpperCase() || null;
     try {
       const updated = await correctInquiry(token, tenantId, selectedInquiry.id, {
         expected_version: selectedInquiry.version,
         correction_reason: reasonInput.trim(),
         mode: modeInput.trim() || null,
-        origin_code: originInput.trim().toUpperCase() || null,
-        destination_code: destInput.trim().toUpperCase() || null,
+        origin_code: originCode,
+        // A code is priced only together with its location type.
+        origin_namespace: originCode ? originTypeInput : null,
+        destination_code: destCode,
+        destination_namespace: destCode ? destTypeInput : null,
         gross_weight: weightInput.trim() || null,
         weight_unit: weightInput.trim() ? weightUnitInput : null,
       });
@@ -144,12 +183,34 @@ export function InquiryReviewPanel({
         <h2 id="inquiry-review-heading" className="text-base font-semibold text-slate-900">
           Inquiry Extraction &amp; Split-Source Review (M3)
         </h2>
-        <span className="text-xs text-slate-600">{inquiries.length} inquiry(ies)</span>
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-slate-600">{inquiries.length} inquiry(ies)</span>
+          {WRITE_ROLES.includes(role) && !showManualForm ? (
+            <button
+              type="button"
+              onClick={() => setShowManualForm(true)}
+              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
+            >
+              New Request
+            </button>
+          ) : null}
+        </div>
       </div>
+
+      {showManualForm ? (
+        <ManualInquiryForm
+          token={token}
+          tenantId={tenantId}
+          onCreated={handleManualCreated}
+          onCancel={handleCancelManual}
+          onDirtyChange={setManualDirty}
+        />
+      ) : null}
 
       {inquiries.length === 0 ? (
         <p className="mt-2 text-sm text-slate-600">
-          No extracted inquiries yet. Run extraction on a clean email from the inbox above.
+          No inquiries yet. Run extraction on a clean email from the inbox, or enter a request
+          by hand.
         </p>
       ) : (
         <div
@@ -311,6 +372,19 @@ export function InquiryReviewPanel({
                   placeholder="CNSHA"
                   className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
                 />
+                <select
+                  aria-label="Origin Code Type"
+                  id="inq-origin-type"
+                  value={originTypeInput}
+                  onChange={(e) => setOriginTypeInput(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm"
+                >
+                  {LOCATION_TYPES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label htmlFor="inq-dest" className="block text-xs font-medium text-slate-700">
@@ -323,6 +397,19 @@ export function InquiryReviewPanel({
                   placeholder="USLAX"
                   className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
                 />
+                <select
+                  aria-label="Destination Code Type"
+                  id="inq-dest-type"
+                  value={destTypeInput}
+                  onChange={(e) => setDestTypeInput(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm"
+                >
+                  {LOCATION_TYPES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

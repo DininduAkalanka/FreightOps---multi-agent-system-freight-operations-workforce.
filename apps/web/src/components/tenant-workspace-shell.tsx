@@ -538,6 +538,24 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     }
   }
 
+  function handleInquiryCreated(created: InquiryDetailOut) {
+    setSelectedInquiry(created);
+    const summary: InquirySummaryOut = {
+      id: created.id,
+      email_id: created.email_id,
+      status: created.status,
+      current_revision: created.current_revision,
+      classification: created.classification,
+      classification_reason: created.classification_reason,
+      review_required: created.review_required,
+      warnings: created.warnings,
+      version: created.version,
+      created_at: created.created_at,
+      updated_at: created.updated_at,
+    };
+    setInquiries((prev) => [summary, ...prev.filter((item) => item.id !== created.id)]);
+  }
+
   function handleInquiryUpdated(updated: InquiryDetailOut) {
     setSelectedInquiry(updated);
     setInquiries((prev) =>
@@ -993,10 +1011,12 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
             <InquiryReviewPanel
               token={tokenInput.trim()}
               tenantId={selectedTenantId}
+              role={activeRole}
               inquiries={inquiries}
               selectedInquiry={selectedInquiry}
               onSelectInquiry={handleSelectInquiry}
               onInquiryUpdated={handleInquiryUpdated}
+              onInquiryCreated={handleInquiryCreated}
               loadMore={loadMoreBar("inquiries", "inquiries", inquiries, fetchInquiries, setInquiries)}
             />
           ) : null}

@@ -8,7 +8,31 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+# Location namespaces a rate row can carry (mirrors app.rates.importer.SUPPORTED_NAMESPACES).
+# Rate rows store namespaces and codes in upper case and pricing matches them exactly, so an
+# inquiry route is normalized the same way or it could never be priced.
+ROUTE_NAMESPACES = frozenset({"IATA", "UNLOCODE", "CARRIER_LOC"})
+
+
+def _normalize_route_code(value: str | None) -> str | None:
+    if value is None:
+        return None
+    code = value.strip().upper()
+    if not code:
+        raise ValueError("Location code must not be blank.")
+    return code
+
+
+def _normalize_route_namespace(value: str | None) -> str | None:
+    if value is None:
+        return None
+    namespace = value.strip().upper()
+    if namespace not in ROUTE_NAMESPACES:
+        allowed = ", ".join(sorted(ROUTE_NAMESPACES))
+        raise ValueError(f"Location type must be one of: {allowed}.")
+    return namespace
 
 
 class EmailClassification(StrEnum):
@@ -135,6 +159,11 @@ class ManualInquiryCreateIn(BaseModel):
     incoterm: str | None = Field(default=None, max_length=16)
     readiness_date: date | None = None
 
+    _route_codes = field_validator("origin_code", "destination_code")(_normalize_route_code)
+    _route_namespaces = field_validator("origin_namespace", "destination_namespace")(
+        _normalize_route_namespace
+    )
+
 
 class InquiryCorrectionIn(BaseModel):
     """Operator correction creating a new immutable inquiry revision (FR-08, TC-08)."""
@@ -160,6 +189,11 @@ class InquiryCorrectionIn(BaseModel):
     dimensions_text: str | None = Field(default=None, max_length=200)
     incoterm: str | None = Field(default=None, max_length=16)
     readiness_date: date | None = None
+
+    _route_codes = field_validator("origin_code", "destination_code")(_normalize_route_code)
+    _route_namespaces = field_validator("origin_namespace", "destination_namespace")(
+        _normalize_route_namespace
+    )
 
 
 class InquiryConfirmIn(BaseModel):

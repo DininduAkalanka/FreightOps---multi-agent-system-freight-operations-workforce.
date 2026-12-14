@@ -1,3 +1,4 @@
+import type { ManualInquiryRequest } from "./manual-inquiry-draft";
 import type { PricingRuleRequest } from "./pricing-rule-draft";
 import { fetchOrNetworkProblem, toApiProblemError } from "./api-problem";
 import { pageQuery, type PageRequest } from "./list-paging";
@@ -633,6 +634,29 @@ export async function triggerEmailExtraction(
   });
   if (!response.ok) {
     throw await toApiProblemError("Email extraction", response);
+  }
+  return (await response.json()) as InquiryDetailOut;
+}
+
+/** Creates a request typed in by hand; it calls no AI and starts unconfirmed (FR-08, FR-23). */
+export async function createManualInquiry(
+  token: string,
+  tenantId: string,
+  payload: ManualInquiryRequest,
+): Promise<InquiryDetailOut> {
+  const response = await apiFetch("Manual request entry", `${getApiBaseUrl()}/api/v1/inquiries`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Manual request entry", response);
   }
   return (await response.json()) as InquiryDetailOut;
 }

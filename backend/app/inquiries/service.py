@@ -69,11 +69,12 @@ def compute_missing_critical_fields(rev: InquiryRevision) -> list[str]:
     missing: list[str] = []
     if not rev.mode:
         missing.append("mode")
-    if not rev.origin_code:
+    # Same rule as the pricing gate: a route needs its location type and a weight needs its unit.
+    if not rev.origin_code or not rev.origin_namespace:
         missing.append("origin")
-    if not rev.destination_code:
+    if not rev.destination_code or not rev.destination_namespace:
         missing.append("destination")
-    if rev.gross_weight is None:
+    if rev.gross_weight is None or not rev.weight_unit:
         missing.append("gross_weight")
     return missing
 
@@ -663,8 +664,11 @@ def create_manual_inquiry(
 ) -> InquiryDetailOut:
     """Create a manual inquiry directly when operator initiates or overrides extraction."""
     if payload.email_id is not None:
+        # Lock the email so two concurrent manual entries cannot both pass the check below.
         email = db.scalar(
-            select(Email).where(Email.tenant_id == ctx.tenant_id, Email.id == payload.email_id)
+            select(Email)
+            .where(Email.tenant_id == ctx.tenant_id, Email.id == payload.email_id)
+            .with_for_update()
         )
         if email is None:
             raise AppProblemError(
@@ -672,6 +676,26 @@ def create_manual_inquiry(
                 code="INQUIRY_EMAIL_NOT_FOUND",
                 title="Email not found",
                 detail="Linked source email does not exist in this tenant.",
+            )
+        # Same guards as extraction: never link a blocked email, never two inquiries per email.
+        if email.scan_state == "blocked":
+            raise AppProblemError(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                code="EMAIL_SCAN_BLOCKED",
+                title="Email blocked by quarantine scan",
+                detail="An inquiry cannot be linked to a blocked or malware-flagged email.",
+            )
+        existing = db.scalar(
+            select(Inquiry.id).where(
+                Inquiry.tenant_id == ctx.tenant_id, Inquiry.email_id == email.id
+            )
+        )
+        if existing is not None:
+            raise AppProblemError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="INQUIRY_EXISTS_FOR_EMAIL",
+                title="Email already has an inquiry",
+                detail=f"Email already has inquiry {existing}; correct that inquiry instead.",
             )
         email.classification = payload.classification.value
 
