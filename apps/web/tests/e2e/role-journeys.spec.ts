@@ -163,6 +163,19 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(main).toContainText("Current values: Human-corrected (revision");
     await assertZeroSeriousA11yViolations(page, "Coordinator Inquiry Review");
 
+    // FR-08/FR-23 manual entry: a request typed by hand is saved unconfirmed, with gaps listed.
+    await main.getByRole("button", { name: "New Request" }).click();
+    await page.getByLabel("Transport mode").selectOption("air");
+    await page.getByLabel("Origin code type", { exact: true }).selectOption("IATA");
+    await page.getByLabel("Origin code", { exact: true }).fill("fra");
+    await assertZeroSeriousA11yViolations(page, "Coordinator Manual Request Form");
+    await page.getByRole("button", { name: "Save Request" }).click();
+    await expect(page.getByText(/Saved the request as revision 1/)).toBeVisible();
+    await expect(main).toContainText("Missing required fields: destination, gross_weight");
+    await expect(main).toContainText("Current values: Manual entry (no AI values)");
+    await expect(page.locator("#inq-origin")).toHaveValue("FRA");
+    await expect(page.locator("#inq-origin-type")).toHaveValue("IATA");
+
     // Coordinator RBAC negative check on Quotations & Rates CSV import -> must be 403 blocked.
     await nav.getByRole("button", { name: /Quotations & Rates/i }).click();
     await page.locator("#rate-version-name").fill(`Unauthorized Coord Tariff ${suffix}`);
