@@ -36,6 +36,10 @@ flowchart LR
 
 ---
 
+### Job Scheduler (optional, off by default)
+
+Queued jobs run by themselves only when the scheduler is started: `docker compose --profile jobs up`, or `celery beat` with `ENABLE_JOB_SCHEDULER=true`. Every `JOB_SCHEDULER_INTERVAL_SECONDS` (default `10`, allowed `2`-`300`) it relays each active tenant's due outbox events, one tenant per transaction under that tenant's RLS context. It reads only tenant IDs without a tenant context. Run one scheduler per deployment; a second only causes duplicate deliveries, which the job lease absorbs. With it running, new emails are extracted automatically within the tenant's AI limit.
+
 ## 3. Modular Monolith Domain Boundaries
 
 | Module (`backend/app/`) | Owned Responsibilities | Key Downstream Dependencies |
