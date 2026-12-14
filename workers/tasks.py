@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -12,6 +13,8 @@ if TYPE_CHECKING:
     from app.core.config import Settings
     from app.workflows.models import Job
     from sqlalchemy.orm import Session, sessionmaker
+
+_LOG = logging.getLogger(__name__)
 
 _NON_RETRYABLE_PROBLEM_CODES: frozenset[str] = frozenset(
     {
@@ -156,6 +159,47 @@ def run_outbox_relay_with_session(
         return {"tenant_id": str(tenant_id), "published_count": published}
 
 
+def relay_all_tenant_outboxes(
+    session_factory: sessionmaker[Session],
+    *,
+    dispatch_fn: Callable[[uuid.UUID, uuid.UUID, str], None],
+    batch_limit: int = 50,
+) -> dict[str, int]:
+    """Relay every active tenant's due outbox events, one tenant per transaction.
+
+    Only tenant IDs are read without a tenant context (the organizations table holds no
+    tenant records); each relay then runs under that tenant's RLS context alone.
+    """
+    from app.organizations.models import Organization
+    from sqlalchemy import select
+
+    with session_factory() as db:
+        tenant_ids = list(
+            db.scalars(
+                select(Organization.id)
+                .where(Organization.status == "active")
+                .order_by(Organization.id)
+            ).all()
+        )
+
+    published = 0
+    failed = 0
+    for tenant_id in tenant_ids:
+        try:
+            result = run_outbox_relay_with_session(
+                session_factory,
+                tenant_id=tenant_id,
+                dispatch_fn=dispatch_fn,
+                batch_limit=batch_limit,
+            )
+            published += int(str(result["published_count"]))
+        except Exception:  # noqa: BLE001 - isolation boundary; logged below
+            # One tenant's problem must not stop the others; its events stay pending.
+            failed += 1
+            _LOG.exception("Outbox relay failed for tenant %s", tenant_id)
+    return {"tenants": len(tenant_ids), "published": published, "failed_tenants": failed}
+
+
 @celery_app.task(name="freightops.system.ping")
 def system_ping() -> dict[str, str]:
     """Verify worker task registration and serialization without side effects."""
@@ -199,6 +243,24 @@ def relay_tenant_outbox(tenant_id_str: str, batch_limit: int = 50) -> dict[str, 
         return run_outbox_relay_with_session(
             session_factory,
             tenant_id=tenant_id,
+            batch_limit=batch_limit,
+            dispatch_fn=lambda tid, jid, _evt: process_outbox_job.delay(str(tid), str(jid)),
+        )
+    finally:
+        engine.dispose()
+
+
+@celery_app.task(name="freightops.workflows.relay_all_outboxes")
+def relay_all_outboxes(batch_limit: int = 50) -> dict[str, int]:
+    """Scheduled by `celery beat` when ENABLE_JOB_SCHEDULER is true."""
+    from app.core.config import get_settings
+    from app.core.database import build_engine, build_session_factory
+
+    settings = get_settings()
+    engine = build_engine(settings)
+    try:
+        return relay_all_tenant_outboxes(
+            build_session_factory(engine),
             batch_limit=batch_limit,
             dispatch_fn=lambda tid, jid, _evt: process_outbox_job.delay(str(tid), str(jid)),
         )
