@@ -142,6 +142,8 @@ interface TenantContextPanelProps {
 export function TenantContextPanel({ overviewContent }: TenantContextPanelProps) {
   // Keep mock token purely in React memory (never persisted to localStorage per SEC-01/web baseline).
   const [tokenInput, setTokenInput] = useState("");
+  // The token signed in with. Panels use only this one, never text still being typed in the box.
+  const [sessionToken, setSessionToken] = useState("");
   const [activeTab, setActiveTab] = useState<WorkspaceTabId>("overview");
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
   const [me, setMe] = useState<MeResponse | null>(null);
@@ -213,7 +215,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setItems: Dispatch<SetStateAction<T[]>>,
   ): Promise<boolean> {
     const cursor = listCursors[key];
-    const token = tokenInput.trim();
+    const token = sessionToken;
     if (!cursor || !token || !selectedTenantId || loadingListRef.current) return false;
     const epoch = listEpoch.current;
     loadingListRef.current = true;
@@ -376,6 +378,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setLoading(true);
     setErrorMessage(null);
     setMe(null);
+    setSessionToken(cleanToken);
     setSelectedTenantId("");
     resetTenantCollections();
     try {
@@ -426,11 +429,11 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setSelectedTenantId(newTenantId);
     resetTenantCollections();
     setErrorMessage(null);
-    if (!newTenantId || !tokenInput.trim() || !me) return;
+    if (!newTenantId || !sessionToken || !me) return;
     const membership = me.memberships.find((m) => m.tenant_id === newTenantId);
     setLoading(true);
     try {
-      await loadTenantData(tokenInput.trim(), newTenantId, membership?.role ?? "coordinator");
+      await loadTenantData(sessionToken, newTenantId, membership?.role ?? "coordinator");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to load tenant workspace");
     } finally {
@@ -439,10 +442,10 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   }
 
   async function handleSelectEmail(emailId: string) {
-    if (!selectedTenantId || !tokenInput.trim()) return;
+    if (!selectedTenantId || !sessionToken) return;
     setErrorMessage(null);
     try {
-      const detail = await fetchEmailDetail(tokenInput.trim(), selectedTenantId, emailId);
+      const detail = await fetchEmailDetail(sessionToken, selectedTenantId, emailId);
       setSelectedEmail(detail);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to load email detail");
@@ -450,15 +453,15 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   }
 
   async function handleExtractEmail(emailId: string) {
-    if (!selectedTenantId || !tokenInput.trim()) return;
+    if (!selectedTenantId || !sessionToken) return;
     setErrorMessage(null);
     try {
-      const extracted = await triggerEmailExtraction(tokenInput.trim(), selectedTenantId, emailId);
+      const extracted = await triggerEmailExtraction(sessionToken, selectedTenantId, emailId);
       setSelectedInquiry(extracted);
       const requestSeq = ++inboxRequestSeq.current;
       const [inquiryPage, inboxPage] = await Promise.all([
-        fetchInquiries(tokenInput.trim(), selectedTenantId, reloadRequest("inquiries")),
-        fetchInboxEmails(tokenInput.trim(), selectedTenantId, inboxFilters),
+        fetchInquiries(sessionToken, selectedTenantId, reloadRequest("inquiries")),
+        fetchInboxEmails(sessionToken, selectedTenantId, inboxFilters),
       ]);
       showFirstPage("inquiries", inquiryPage, setInquiries);
       if (requestSeq === inboxRequestSeq.current) showFirstInboxPage(inboxPage);
@@ -475,7 +478,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
 
   async function handleLoadMoreEmails() {
     if (!inboxCursor || inboxLoadingMoreRef.current) return;
-    if (!selectedTenantId || !tokenInput.trim()) return;
+    if (!selectedTenantId || !sessionToken) return;
     // Not a new sequence: any filter change, extraction or tenant switch supersedes this page.
     const requestSeq = inboxRequestSeq.current;
     inboxLoadingMoreRef.current = true;
@@ -483,7 +486,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setErrorMessage(null);
     try {
       const page = await fetchInboxEmails(
-        tokenInput.trim(),
+        sessionToken,
         selectedTenantId,
         inboxFilters,
         inboxCursor,
@@ -507,11 +510,11 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setInboxFilters(next);
     // Cursors are bound to the filters they were issued for.
     setInboxCursor(null);
-    if (!selectedTenantId || !tokenInput.trim()) return;
+    if (!selectedTenantId || !sessionToken) return;
     const requestSeq = ++inboxRequestSeq.current;
     setErrorMessage(null);
     try {
-      const page = await fetchInboxEmails(tokenInput.trim(), selectedTenantId, next);
+      const page = await fetchInboxEmails(sessionToken, selectedTenantId, next);
       // Ignore responses that were overtaken by a newer filter change or tenant switch.
       if (requestSeq === inboxRequestSeq.current) showFirstInboxPage(page);
     } catch (err) {
@@ -528,10 +531,10 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   }
 
   async function handleSelectInquiry(inquiryId: string) {
-    if (!selectedTenantId || !tokenInput.trim()) return;
+    if (!selectedTenantId || !sessionToken) return;
     setErrorMessage(null);
     try {
-      const detail = await fetchInquiryDetail(tokenInput.trim(), selectedTenantId, inquiryId);
+      const detail = await fetchInquiryDetail(sessionToken, selectedTenantId, inquiryId);
       setSelectedInquiry(detail);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Failed to load inquiry detail");
@@ -787,9 +790,9 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
             {me ? (
               <AcceptInvitationForm
                 key={me.user_id}
-                token={tokenInput.trim()}
+                token={sessionToken}
                 defaultOpen={me.memberships.length === 0}
-                onAccepted={() => signInWithToken(tokenInput)}
+                onAccepted={() => signInWithToken(sessionToken)}
               />
             ) : null}
           </section>
@@ -1009,7 +1012,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
 
           {me && selectedTenantId && activeTab === "inquiries" ? (
             <InquiryReviewPanel
-              token={tokenInput.trim()}
+              token={sessionToken}
               tenantId={selectedTenantId}
               role={activeRole}
               inquiries={inquiries}
@@ -1023,7 +1026,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
 
           {me && selectedTenantId && activeTab === "quotations" ? (
             <QuoteEditorPanel
-              token={tokenInput.trim()}
+              token={sessionToken}
               tenantId={selectedTenantId}
               role={activeRole || "coordinator"}
               outboundSendEnabled={Boolean(capabilities?.p1_capabilities?.outbound_send)}
@@ -1032,14 +1035,14 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               quotes={quotes}
               onDataRefresh={async () => {
                 const [ratesPage, quotesPage] = await Promise.all([
-                  fetchRateVersions(tokenInput.trim(), selectedTenantId, reloadRequest("rateVersions")),
-                  fetchQuotes(tokenInput.trim(), selectedTenantId, reloadRequest("quotes")),
+                  fetchRateVersions(sessionToken, selectedTenantId, reloadRequest("rateVersions")),
+                  fetchQuotes(sessionToken, selectedTenantId, reloadRequest("quotes")),
                 ]);
                 showFirstPage("rateVersions", ratesPage, setRateVersions);
                 showFirstPage("quotes", quotesPage, setQuotes);
               }}
               onApprovalsChanged={async () => {
-                const page = await fetchApprovals(tokenInput.trim(), selectedTenantId, reloadRequest("approvals"));
+                const page = await fetchApprovals(sessionToken, selectedTenantId, reloadRequest("approvals"));
                 showFirstPage("approvals", page, setApprovals);
               }}
               inquiriesLoadMore={loadMoreBar("inquiries", "inquiries", inquiries, fetchInquiries, setInquiries)}
@@ -1050,13 +1053,13 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
 
           {me && selectedTenantId && activeTab === "review" ? (
             <ReviewQueuePanel
-              token={tokenInput.trim()}
+              token={sessionToken}
               tenantId={selectedTenantId}
               approvals={approvals}
               onDecisionRecorded={async () => {
                 const [appPage, qPage] = await Promise.all([
-                  fetchApprovals(tokenInput.trim(), selectedTenantId, reloadRequest("approvals")),
-                  fetchQuotes(tokenInput.trim(), selectedTenantId, reloadRequest("quotes")),
+                  fetchApprovals(sessionToken, selectedTenantId, reloadRequest("approvals")),
+                  fetchQuotes(sessionToken, selectedTenantId, reloadRequest("quotes")),
                 ]);
                 showFirstPage("approvals", appPage, setApprovals);
                 showFirstPage("quotes", qPage, setQuotes);
@@ -1067,7 +1070,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
 
           {me && selectedTenantId && (activeTab === "operations" || activeTab === "analytics") ? (
             <OpsWorkspacePanel
-              token={tokenInput.trim()}
+              token={sessionToken}
               tenantId={selectedTenantId}
               trackingEnabled={Boolean(capabilities?.p1_capabilities?.carrier_tracking)}
               customers={customers}
@@ -1081,7 +1084,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               onRefresh={async () => {
                 const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
                 await loadTenantData(
-                  tokenInput.trim(),
+                  sessionToken,
                   selectedTenantId,
                   membership?.role ?? "coordinator",
                 );
@@ -1092,18 +1095,18 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
           {me && selectedTenantId && activeTab === "documents" ? (
             <DocumentsPanel
               key={selectedTenantId}
-              token={tokenInput.trim()}
+              token={sessionToken}
               tenantId={selectedTenantId}
               role={activeRole}
               onRecordsChanged={() =>
-                loadTenantData(tokenInput.trim(), selectedTenantId, activeRole || "coordinator")
+                loadTenantData(sessionToken, selectedTenantId, activeRole || "coordinator")
               }
             />
           ) : null}
 
           {me && selectedTenantId && activeTab === "finance" ? (
             <InvoiceReconciliationPanel
-              token={tokenInput.trim()}
+              token={sessionToken}
               tenantId={selectedTenantId}
               role={activeRole || "coordinator"}
               financeEnabled={Boolean(capabilities?.p2_capabilities?.invoice_reconciliation)}
@@ -1113,7 +1116,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               onRefresh={async () => {
                 const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
                 await loadTenantData(
-                  tokenInput.trim(),
+                  sessionToken,
                   selectedTenantId,
                   membership?.role ?? "coordinator",
                 );
@@ -1123,7 +1126,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
 
           {me && selectedTenantId && activeTab === "knowledge" ? (
             <KnowledgeRagPanel
-              token={tokenInput.trim()}
+              token={sessionToken}
               tenantId={selectedTenantId}
               role={activeRole || "coordinator"}
               ragEnabled={Boolean(capabilities?.p1_capabilities?.knowledge_rag)}
@@ -1131,7 +1134,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               onRefresh={async () => {
                 const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
                 await loadTenantData(
-                  tokenInput.trim(),
+                  sessionToken,
                   selectedTenantId,
                   membership?.role ?? "coordinator",
                 );
@@ -1167,7 +1170,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               {canViewAdminRecords(activeRole) ? (
                 <AdminWorkspacePanel
                   key={selectedTenantId}
-                  token={tokenInput.trim()}
+                  token={sessionToken}
                   tenantId={selectedTenantId}
                   role={activeRole}
                   currentUserId={me.user_id}
@@ -1179,21 +1182,21 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               {activeRole === "tenant_admin" ? (
                 <div className="space-y-6">
                   <NativeMailPanel
-                    token={tokenInput.trim()}
+                    token={sessionToken}
                     tenantId={selectedTenantId}
                     nativeMailEnabled={Boolean(capabilities?.p1_capabilities?.native_mail)}
                     connections={mailConnections}
                     onRefresh={async () => {
-                      await loadTenantData(tokenInput.trim(), selectedTenantId, activeRole);
+                      await loadTenantData(sessionToken, selectedTenantId, activeRole);
                     }}
                   />
                   <PrivacyGovernancePanel
-                    token={tokenInput.trim()}
+                    token={sessionToken}
                     tenantId={selectedTenantId}
                     exportsList={privacyExports}
                     deletionRequests={deletionRequests}
                     onRefresh={async () => {
-                      await loadTenantData(tokenInput.trim(), selectedTenantId, activeRole);
+                      await loadTenantData(sessionToken, selectedTenantId, activeRole);
                     }}
                   />
                 </div>
