@@ -14,12 +14,14 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Integer,
     Numeric,
     PrimaryKeyConstraint,
     String,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -103,6 +105,15 @@ class Inquiry(Base):
             ["emails.tenant_id", "emails.id"],
             name="fk_inquiries_email",
             ondelete="RESTRICT",
+        ),
+        # At most one inquiry per source email (migration 0013).
+        Index(
+            "uq_inquiries_tenant_email",
+            "tenant_id",
+            "email_id",
+            unique=True,
+            postgresql_where=text("email_id IS NOT NULL"),
+            sqlite_where=text("email_id IS NOT NULL"),
         ),
     )
 

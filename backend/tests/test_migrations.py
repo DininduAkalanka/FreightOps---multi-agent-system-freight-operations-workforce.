@@ -60,6 +60,10 @@ def test_alembic_postgres_offline_upgrade_and_downgrade_sql(
         assert "CREATE TABLE tracking_events" in up_sql
         assert "CREATE TABLE invoice_reconciliations" in up_sql
         assert "ck_invoice_reconcile_no_payment" in up_sql
+        assert (
+            "CREATE UNIQUE INDEX uq_inquiries_tenant_email ON inquiries (tenant_id, email_id) "
+            "WHERE email_id IS NOT NULL" in up_sql
+        )
         assert "FORCE ROW LEVEL SECURITY" in up_sql
 
         assert "CREATE POLICY inbound_aliases_webhook_lookup" in up_sql
@@ -67,8 +71,9 @@ def test_alembic_postgres_offline_upgrade_and_downgrade_sql(
         cfg_down = Config(str(backend_dir / "alembic.ini"))
         cfg_down.set_main_option("path_separator", "os")
         cfg_down.set_main_option("script_location", str(backend_dir / "migrations"))
-        command.downgrade(cfg_down, "0012_p2_invoice_reconcile:base", sql=True)
+        command.downgrade(cfg_down, "0013_inquiry_one_per_email:base", sql=True)
         down_sql = capsys.readouterr().out
+        assert "DROP INDEX uq_inquiries_tenant_email" in down_sql
         assert "DROP TABLE invoice_reconciliations" in down_sql
         assert "DROP TABLE tracking_events" in down_sql
         assert "DROP TABLE mail_oauth_connections" in down_sql
