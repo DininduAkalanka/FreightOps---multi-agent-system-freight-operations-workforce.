@@ -293,23 +293,27 @@ def test_a_manual_exception_cannot_suppress_a_detected_mismatch(
     packing = _upload(client, headers, "packing.pdf")
     _extract(client, headers, invoice, "Gross Weight: 350 kg")
     _extract(client, headers, packing, "Gross Weight: 380 kg")
-    manual = client.post(
-        "/api/v1/exceptions",
-        headers=headers,
-        json={
-            "linked_type": "document",
-            "linked_id": invoice,
-            "kind": "document_mismatch",
-            "severity": "low",
-            "summary": "Manually created",
-            "evidence_json": {
-                "field_name": "gross_weight",
-                "values": {invoice: "350 kg", packing: "380 kg"},
+    # A person cannot open a mismatch with typed-in "document values"; only comparison can.
+    for kind in ("document_mismatch", " Document_Mismatch ", "invoice_variance"):
+        manual = client.post(
+            "/api/v1/exceptions",
+            headers=headers,
+            json={
+                "linked_type": "document",
+                "linked_id": invoice,
+                "kind": kind,
+                "severity": "low",
+                "summary": "Manually created",
+                "evidence_json": {
+                    "field_name": "gross_weight",
+                    "values": {invoice: "350 kg", packing: "999 kg"},
+                },
             },
-        },
-    )
-    assert manual.status_code == 201
-    assert len(_compare(client, headers, invoice, packing).json()["exceptions_opened"]) == 1
+        )
+        assert manual.status_code == 422, kind
+    opened = _compare(client, headers, invoice, packing).json()["exceptions_opened"]
+    assert len(opened) == 1
+    assert opened[0]["evidence_json"]["values"] == {invoice: "350 kg", packing: "380 kg"}
 
 
 def test_comparison_rejects_repeated_documents_and_unknown_shipments(
