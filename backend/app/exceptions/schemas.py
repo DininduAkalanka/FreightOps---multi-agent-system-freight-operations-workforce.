@@ -2,11 +2,53 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+
+# Kinds only the system opens, from evidence it recorded itself (document comparison, document
+# match review, invoice reconciliation). A person cannot open one through the API: its evidence
+# would be typed in, yet the review screen and a mismatch decision treat it as document values.
+SYSTEM_EXCEPTION_KINDS = frozenset(
+    {"document_match_review", "document_mismatch", "invoice_currency_mismatch", "invoice_variance"}
+)
+
+# Evidence a person supplies is a few short fields (ids, a note). These bounds sit far above
+# that and stop oversized or deeply nested JSON from being stored and replayed in history.
+MAX_EVIDENCE_BYTES = 16_384
+MAX_EVIDENCE_DEPTH = 6
+
+
+def _nests_deeper_than(value: Any, limit: int) -> bool:
+    # Iterative, and stops at the first container past the limit.
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, dict):
+            children = list(item.values())
+        elif isinstance(item, list):
+            children = item
+        else:
+            continue
+        if depth + 1 > limit:
+            return True
+        stack.extend((child, depth + 1) for child in children)
+    return False
+
+
+def _bounded_evidence(value: dict[str, Any]) -> dict[str, Any]:
+    if _nests_deeper_than(value, MAX_EVIDENCE_DEPTH):
+        raise ValueError(f"Evidence may nest at most {MAX_EVIDENCE_DEPTH} levels.")
+    size = len(json.dumps(value, ensure_ascii=False, default=str).encode("utf-8"))
+    if size > MAX_EVIDENCE_BYTES:
+        raise ValueError(f"Evidence may be at most {MAX_EVIDENCE_BYTES} bytes as JSON.")
+    return value
+
+
+Evidence = Annotated[dict[str, Any], AfterValidator(_bounded_evidence)]
 
 
 class ExceptionCreateIn(BaseModel):
@@ -19,7 +61,14 @@ class ExceptionCreateIn(BaseModel):
     kind: str = Field(min_length=2, max_length=64)
     severity: Literal["low", "medium", "high"] = "medium"
     summary: str = Field(min_length=3, max_length=500)
-    evidence_json: dict[str, Any] = Field(default_factory=dict)
+    evidence_json: Evidence = Field(default_factory=dict)
+
+    @field_validator("kind")
+    @classmethod
+    def _not_a_system_kind(cls, value: str) -> str:
+        if value.strip().lower() in SYSTEM_EXCEPTION_KINDS:
+            raise ValueError("This kind is opened only by the system from recorded evidence.")
+        return value
 
 
 class ExceptionAssignIn(BaseModel):
@@ -45,7 +94,7 @@ class ExceptionResolveIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     resolution_reason: str = Field(min_length=3, max_length=500)
-    resolution_evidence: dict[str, Any] = Field(default_factory=dict)
+    resolution_evidence: Evidence = Field(default_factory=dict)
     expected_version: int = Field(ge=1)
 
 
@@ -55,7 +104,7 @@ class ExceptionReopenIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reason: str = Field(min_length=3, max_length=500)
-    new_evidence: dict[str, Any] = Field(default_factory=dict)
+    new_evidence: Evidence = Field(default_factory=dict)
     expected_version: int = Field(ge=1)
 
 
