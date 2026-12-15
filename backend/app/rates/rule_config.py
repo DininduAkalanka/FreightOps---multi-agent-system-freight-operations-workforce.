@@ -90,22 +90,24 @@ class _Fx(_Config):
         return value
 
 
-class _Tax(_Config):
-    tax_rate: Annotated[_Number, Field(ge=0, le=1)]
-
-
 _BY_KIND: dict[str, type[_Config]] = {
     "volumetric": _Volumetric,
     "surcharge": _Surcharge,
     "fx": _Fx,
-    "tax": _Tax,
 }
 
 
 def check_rule_config(rule_kind: str, config: dict[str, Any]) -> None:
     """Raise ValueError naming the first wrong setting; submitted values are not echoed."""
+    model = _BY_KIND.get(rule_kind)
+    if model is None:
+        # Older databases may hold drafts of kind "tax", which no rate row can refer to.
+        raise ValueError(
+            "rule_kind: quotes do not use this kind of rule; "
+            "for tax, set tax_rate in a surcharge rule."
+        )
     try:
-        _BY_KIND[rule_kind].model_validate(config)
+        model.model_validate(config)
     except ValidationError as exc:
         first = exc.errors(include_url=False, include_input=False)[0]
         where = ".".join(str(part) for part in first["loc"])[:120]

@@ -5016,7 +5016,7 @@
       },
       "PricingRuleCreateIn": {
         "additionalProperties": false,
-        "description": "Propose a versioned pricing/volumetric/FX/tax rule for the active tenant.",
+        "description": "Propose a versioned volumetric, surcharge or FX rule for the active tenant.",
         "properties": {
           "config_json": {
             "additionalProperties": true,
@@ -5027,8 +5027,7 @@
             "enum": [
               "volumetric",
               "surcharge",
-              "fx",
-              "tax"
+              "fx"
             ],
             "title": "Rule Kind",
             "type": "string"

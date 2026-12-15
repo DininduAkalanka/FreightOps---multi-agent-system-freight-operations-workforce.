@@ -112,7 +112,7 @@ export function PricingRulesPanel({
                     {rule.rule_ref} version {rule.rule_version} · {rule.rule_kind} ·{" "}
                     {pricingRuleStatus(rule.status)}
                   </p>
-                  {rule.status === "draft" && APPROVER_ROLES.includes(role) ? (
+                  {rule.status === "draft" && rule.rule_kind !== "tax" && APPROVER_ROLES.includes(role) ? (
                     <button
                       type="button"
                       disabled={saving}
@@ -130,9 +130,11 @@ export function PricingRulesPanel({
                   </p>
                 ))}
                 {rule.rule_kind === "tax" ? (
-                  <p className="text-slate-700">Quotes do not use this kind of rule yet.</p>
+                  <p className="text-slate-700">
+                    Quotes do not use this kind of rule. Set the tax rate in a surcharge rule.
+                  </p>
                 ) : null}
-                {rule.status === "draft" && replaces ? (
+                {rule.status === "draft" && rule.rule_kind !== "tax" && replaces ? (
                   <p className="text-slate-700">
                     Approving this replaces version {replaces}.
                   </p>
