@@ -220,6 +220,7 @@ erDiagram
 |---|---|
 | **Prompt Injection in Untrusted Email / PDF** | Delimiter isolation (`P-INQ-001`), zero raw tools, exact character-offset check against sanitized text, HTML script/pixel stripping. |
 | **Abusive Request Bursts / Credential Stuffing** | Per-caller token-bucket rate limits (`SEC-12`) return RFC 9457 `429 RATE_LIMITED` with `Retry-After`, with a stricter budget for credential issuance and privacy actions; rejections and `401`/`403` spikes raise Prometheus alerts. |
+| **Oversized Request Bodies** | Request size limits (`SEC-12`) are enforced before authentication and parsing, and return RFC 9457 `413 PAYLOAD_TOO_LARGE`; document uploads and the signed email webhook have their own limits. |
 | **Model Provider Outage or Usage Cap** | `AI_KILL_SWITCH_ENABLED=true` or `429 AI_QUOTA_EXCEEDED` pauses automated extraction cleanly while keeping manual workflows 100% operational. |
 | **Worker Crash After DB Commit** | Transactional outbox replays missed queue publishes; CAS `fencing_token` prevents split-brain duplicate jobs; `Idempotency-Key` deduplicates retries. |
 | **Backup Restore Resurrecting Erased PII** | `POST /api/v1/privacy/restore-reconcile` replays immutable `deletion_tombstones` after restore so redacted personal data stays scrubbed. |

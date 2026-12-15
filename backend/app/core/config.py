@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     s3_secret_key: SecretStr = SecretStr("local_synthetic_minio_secret")
     quarantine_storage_dir: str = ".local-storage/quarantine"
     max_upload_bytes: int = Field(default=20 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+    # SEC-12: largest request body, except file uploads and the signed email webhook.
+    max_request_body_bytes: int = Field(
+        default=3 * 1024 * 1024, ge=1024 * 1024, le=10 * 1024 * 1024
+    )
     max_email_attachments: int = Field(default=10, ge=1, le=25)
     webhook_replay_window_seconds: int = Field(default=300, ge=30, le=3600)
 

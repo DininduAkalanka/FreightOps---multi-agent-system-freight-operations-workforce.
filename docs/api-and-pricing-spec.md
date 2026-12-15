@@ -32,6 +32,10 @@
   - **Caller identity:** SHA-256 digest of the bearer token (raw tokens are never stored or logged); anonymous requests fall back to client IP. `X-Forwarded-For` is honoured only for `RATE_LIMIT_TRUSTED_PROXY_HOPS` trusted proxies, so clients cannot spoof their identity.
   - **Scopes:** `default` (`RATE_LIMIT_DEFAULT_PER_MINUTE`, 600) for general traffic; `strict` (`RATE_LIMIT_STRICT_PER_MINUTE`, 30) for `POST` credential issuance (`/auth/*`) and privacy mutations (`/exports`, `/deletion-requests`, `/privacy/*`). Health, readiness, metrics and CORS preflight are exempt.
   - **Operations:** rejections increment `freightops_http_rate_limited_total{scope}` and feed the `FreightOpsRateLimitSurge` alert; staging/production refuse to start with `RATE_LIMIT_ENABLED=false`. Limits are enforced per API process, so multi-replica deployments pair them with edge limits (load balancer / WAF).
+- **Request Body Limits (`core/body_limit.py`, `SEC-12`):** Bodies over the limit return `413 PAYLOAD_TOO_LARGE` (`application/problem+json`) before authentication and parsing. A declared `Content-Length` over the limit is refused unread; other bodies are counted as they arrive.
+  - **General requests:** 3 MiB (`MAX_REQUEST_BODY_BYTES`).
+  - **Document upload (`POST /documents/{id}/complete`):** the file limit (20 MiB) plus 64 KiB for the multipart wrapper.
+  - **Signed email webhook:** the general limit plus 30 MiB of base64 for each allowed attachment (10), so no email within the attachment limits is lost. That is 303 MiB by default; set a lower limit at the edge if the mail provider allows one.
 
 ---
 

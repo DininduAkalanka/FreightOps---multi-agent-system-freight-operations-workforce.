@@ -15,6 +15,7 @@ from app.approvals.router import router as approvals_router
 from app.audit.router import router as audit_router
 from app.auth.router import create_mock_auth_router
 from app.auth.router import router as auth_router
+from app.core.body_limit import BodySizeLimitMiddleware
 from app.core.config import Settings, get_settings
 from app.core.database import (
     build_engine,
@@ -75,6 +76,9 @@ def create_app(
     app.state.db_engine = db_engine
     app.state.session_factory = build_session_factory(db_engine)
     app.state.object_storage = storage
+
+    # Registered first so it runs innermost: oversized requests still use up the rate limit.
+    app.add_middleware(BodySizeLimitMiddleware, settings=cfg)
 
     # SEC-12: registered before CORS so it runs inside CORS and correlation middleware,
     # letting 429 responses carry CORS, X-Request-ID and security headers.

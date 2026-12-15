@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from fastapi import Depends, Header, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
@@ -86,6 +87,45 @@ def get_oidc_verifier(
     )
 
 
+def _find_user(db: Session, identity: VerifiedIdentity) -> User | None:
+    return db.scalar(
+        select(User).where(
+            User.issuer == identity.issuer,
+            User.subject == identity.subject,
+        )
+    )
+
+
+def _find_or_create_user(db: Session, identity: VerifiedIdentity) -> User:
+    """Load the user, or create it on first sign-in.
+
+    A new person's browser can send several requests at once. Only one can create the user;
+    the others hit the unique identity rule and must use the user that was just created.
+    """
+    user = _find_user(db, identity)
+    if user is not None:
+        return user
+    user = User(
+        id=uuid.uuid4(),
+        issuer=identity.issuer,
+        subject=identity.subject,
+        email=identity.email,
+        display_name=identity.display_name,
+        status="active",
+    )
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = _find_user(db, identity)
+        if existing is None:
+            raise
+        return existing
+    db.refresh(user)
+    return user
+
+
 def get_current_principal(
     authorization: str | None = Header(default=None),
     verifier: OIDCVerifierPort = Depends(get_oidc_verifier),
@@ -110,25 +150,8 @@ def get_current_principal(
 
     identity = verifier.verify_bearer_token(token)
 
-    user = db.scalar(
-        select(User).where(
-            User.issuer == identity.issuer,
-            User.subject == identity.subject,
-        )
-    )
-    if user is None:
-        user = User(
-            id=uuid.uuid4(),
-            issuer=identity.issuer,
-            subject=identity.subject,
-            email=identity.email,
-            display_name=identity.display_name,
-            status="active",
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-    elif user.status != "active":
+    user = _find_or_create_user(db, identity)
+    if user.status != "active":
         raise AppProblemError(
             status_code=status.HTTP_403_FORBIDDEN,
             code="USER_INACTIVE",

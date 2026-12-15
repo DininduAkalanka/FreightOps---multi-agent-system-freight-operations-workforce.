@@ -527,9 +527,19 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
       },
     });
     expect(inviteeToken.status()).toBe(200);
-    await page
-      .locator("#mock-token-input")
-      .fill(((await inviteeToken.json()) as { access_token: string }).access_token);
+    const { access_token: inviteeAccessToken } = (await inviteeToken.json()) as {
+      access_token: string;
+    };
+    // Open panels must not use a token that is only typed in the box.
+    const inviteeRequests: string[] = [];
+    page.on("request", (req) => {
+      if (req.headers().authorization === `Bearer ${inviteeAccessToken}`) {
+        inviteeRequests.push(req.url());
+      }
+    });
+    await page.locator("#mock-token-input").fill(inviteeAccessToken);
+    await expect(invitationRow.locator("code")).toHaveText(inviteCode);
+    expect(inviteeRequests).toEqual([]);
     await page.getByRole("button", { name: "Verify Session" }).click();
     await expect(page.locator("#tenant-switcher")).toContainText("No active memberships");
     await page.locator("#invitation-code").fill(inviteCode);
