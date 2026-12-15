@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import status
 from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
@@ -62,6 +63,25 @@ _EDITABLE_REVISION_FIELDS = (
     "incoterm",
     "readiness_date",
 )
+
+
+def _lock_email_and_find_inquiry(
+    db: Session, *, tenant_id: uuid.UUID, email_id: uuid.UUID
+) -> uuid.UUID | None:
+    """Lock the email row, then return the inquiry already made from it, if any.
+
+    Manual entry and extraction both take this lock before creating an inquiry for an email,
+    so they run one after the other; the second one sees the first one's inquiry. The unique
+    index ``uq_inquiries_tenant_email`` is the backstop for any other writer.
+    """
+    db.execute(
+        select(Email.id)
+        .where(Email.tenant_id == tenant_id, Email.id == email_id)
+        .with_for_update()
+    )
+    return db.scalar(
+        select(Inquiry.id).where(Inquiry.tenant_id == tenant_id, Inquiry.email_id == email_id)
+    )
 
 
 def compute_missing_critical_fields(rev: InquiryRevision) -> list[str]:
@@ -328,6 +348,9 @@ def extract_inquiry_from_email(
 
     # Manual fallback when AI kill-switch is enabled or gateway disabled (ai-security.md)
     if settings.ai_kill_switch_enabled or settings.model_gateway_mode == "disabled":
+        existing_id = _lock_email_and_find_inquiry(db, tenant_id=tenant_id, email_id=email.id)
+        if existing_id is not None:
+            return get_inquiry_detail(db, tenant_id=tenant_id, inquiry_id=existing_id)
         run = ExtractionRun(
             tenant_id=tenant_id,
             subject_type="email",
@@ -447,6 +470,27 @@ def extract_inquiry_from_email(
         except ValueError as exc:
             schema_error_detail = str(exc)
             verified = None
+
+    # Someone may have entered this email by hand while the model ran: keep their inquiry.
+    existing_id = _lock_email_and_find_inquiry(db, tenant_id=tenant_id, email_id=email.id)
+    if existing_id is not None:
+        record_audit_event(
+            db,
+            tenant_id=tenant_id,
+            actor_kind=actor_kind,
+            actor_id=actor_id_str,
+            action="inquiry.extraction_discarded",
+            resource_type="inquiry",
+            resource_id=str(existing_id),
+            policy_result="allowed",
+            delta={"email_id": str(email.id), "reason": "inquiry_already_exists"},
+            correlation_id=correlation_id,
+        )
+        if commit:
+            db.commit()
+        else:
+            db.flush()
+        return get_inquiry_detail(db, tenant_id=tenant_id, inquiry_id=existing_id)
 
     if verified is None or last_invocation is None:
         prompt_id = last_invocation.prompt_id if last_invocation else PROMPT_ID
@@ -711,7 +755,17 @@ def create_manual_inquiry(
         version=1,
     )
     db.add(inquiry)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        # Backstop: another writer created an inquiry for this email first.
+        db.rollback()
+        raise AppProblemError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="INQUIRY_EXISTS_FOR_EMAIL",
+            title="Email already has an inquiry",
+            detail="Email already has an inquiry; correct that inquiry instead.",
+        ) from exc
 
     rev = InquiryRevision(
         tenant_id=ctx.tenant_id,
