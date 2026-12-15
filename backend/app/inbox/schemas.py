@@ -8,6 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.body_limit import MAX_ATTACHMENT_BASE64_CHARS
+
 EmailScanStateFilter = Literal["quarantined", "clean", "partial_blocked"]
 """Message-level scan states an inbox list may be filtered by."""
 
@@ -41,7 +43,7 @@ class WebhookAttachmentIn(BaseModel):
 
     filename: str = Field(min_length=1, max_length=255)
     declared_mime: str = Field(min_length=3, max_length=128)
-    content_base64: str = Field(min_length=1, max_length=30 * 1024 * 1024)
+    content_base64: str = Field(min_length=1, max_length=MAX_ATTACHMENT_BASE64_CHARS)
 
 
 class SignedEmailWebhookIn(BaseModel):
