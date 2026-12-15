@@ -12,13 +12,13 @@ from app.rates.rule_config import check_rule_config
 
 
 class PricingRuleCreateIn(BaseModel):
-    """Propose a versioned pricing/volumetric/FX/tax rule for the active tenant."""
+    """Propose a versioned volumetric, surcharge or FX rule for the active tenant."""
 
     model_config = ConfigDict(extra="forbid")
 
     rule_ref: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_.\-]+$")
     rule_version: str = Field(default="1.0.0", min_length=1, max_length=32)
-    rule_kind: Literal["volumetric", "surcharge", "fx", "tax"]
+    rule_kind: Literal["volumetric", "surcharge", "fx"]
     config_json: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")

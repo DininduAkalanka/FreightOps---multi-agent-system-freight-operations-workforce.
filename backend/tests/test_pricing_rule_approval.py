@@ -196,7 +196,6 @@ def test_a_rule_its_creator_approved_before_counts_as_a_draft(
         ("fx", {"pairs": {"EUR->EUR": "1"}, "expires_on": "2026-12-31"}),
         ("fx", {"pairs": {"EUR->USD": "1.1"}, "expires_on": "soon"}),
         ("fx", {"pairs": {"EUR->USD": "1.1"}}),
-        ("tax", {"tax_rate": "2"}),
     ],
 )
 def test_wrong_settings_are_refused(kind: str, config: dict[str, Any]) -> None:
@@ -214,7 +213,6 @@ def test_correct_settings_are_accepted() -> None:
         },
     )
     check_rule_config("fx", {"pairs": {"EUR->USD": "1.10"}, "expires_on": "2026-12-31"})
-    check_rule_config("tax", {"tax_rate": "0"})
 
 
 def test_wrong_settings_are_reported_by_the_api(client: TestClient, as_role: Any) -> None:
@@ -225,3 +223,54 @@ def test_wrong_settings_are_reported_by_the_api(client: TestClient, as_role: Any
     )
     assert response.status_code == 422
     assert "divisor_cm3_per_kg" in response.json()["errors"][0]["reason"]
+
+
+def test_standalone_tax_rules_are_refused_and_never_replace_a_rule_in_use(
+    client: TestClient, as_role: Any, sqlite_engine: Engine, seeded_tenants: SeededTenants
+) -> None:
+    creator = as_role("pricing_officer", name="-tax")
+    reviewer = as_role("reviewer", name="-tax")
+    refused = client.post(
+        _URL,
+        headers=creator,
+        json={"rule_ref": "SUR_TAX", "rule_kind": "tax", "config_json": {"tax_rate": "0.18"}},
+    )
+    assert refused.status_code == 422
+
+    surcharge = client.post(
+        _URL,
+        headers=creator,
+        json={
+            "rule_ref": "SUR_TAX",
+            "rule_kind": "surcharge",
+            "config_json": {"tax_rate": "0.18"},
+        },
+    ).json()
+    approved = client.post(f"{_URL}/{surcharge['id']}/approve", headers=reviewer)
+    assert approved.status_code == 200
+
+    # A tax draft saved before this kind was refused, with the reference of the rule in use.
+    old_id = uuid.uuid4()
+    with build_session_factory(sqlite_engine)() as db:
+        db.add(
+            PricingRule(
+                tenant_id=seeded_tenants.tenant_a_id,
+                id=old_id,
+                rule_ref="SUR_TAX",
+                rule_version="0.9.0",
+                rule_kind="tax",
+                status="draft",
+                config_json={"tax_rate": "0.18"},
+                created_by_user_id=seeded_tenants.admin_a_user_id,
+            )
+        )
+        db.commit()
+    res = client.post(f"{_URL}/{old_id}/approve", headers=reviewer)
+    assert res.status_code == 422
+    assert res.json()["code"] == "PRICING_RULE_INVALID"
+    assert "surcharge" in res.json()["detail"]
+
+    listed = client.get(_URL, headers=reviewer).json()
+    states = {r["id"]: r["status"] for r in listed}
+    assert states[str(old_id)] == "draft"
+    assert states[surcharge["id"]] == "approved"
