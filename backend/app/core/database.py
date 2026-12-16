@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Generator
 from typing import Any
@@ -133,6 +134,22 @@ def set_inbound_alias_lookup_rls_context(
         )
     else:
         session.info["lookup_inbound_alias"] = (alias_address, provider, account_id)
+
+
+def lock_identical_requests(session: Session, *parts: str) -> None:
+    """Make a copy of the same request wait until the first one commits or rolls back.
+
+    Call this before looking for an earlier result, so a waiting copy finds it. The lock ends
+    with the transaction. Different requests never wait, except in the very unlikely case that
+    their 64-bit keys are equal.
+    """
+    if session.bind is None or session.bind.dialect.name != "postgresql":
+        return
+    digest = hashlib.sha256("\x1f".join(parts).encode("utf-8")).digest()
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"),
+        {"key": int.from_bytes(digest[:8], "big", signed=True)},
+    )
 
 
 def check_database_connectivity(settings: Settings, engine: Engine | None = None) -> bool:

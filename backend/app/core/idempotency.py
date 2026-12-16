@@ -16,13 +16,14 @@ from sqlalchemy import (
     Integer,
     PrimaryKeyConstraint,
     String,
+    UniqueConstraint,
     Uuid,
     select,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from app.core.database import Base
+from app.core.database import Base, lock_identical_requests
 from app.core.errors import AppProblemError
 
 
@@ -52,6 +53,13 @@ class IdempotencyRecord(Base):
 
     __table_args__ = (
         PrimaryKeyConstraint("tenant_id", "id", name="pk_idempotency_records"),
+        UniqueConstraint(
+            "tenant_id",
+            "actor_id",
+            "route",
+            "idempotency_key",
+            name="uq_idempotency_tenant_actor_route_key",
+        ),
     )
 
 
@@ -70,7 +78,13 @@ def lookup_idempotent_response(
     idempotency_key: str,
     request_hash: str,
 ) -> tuple[int, dict[str, Any]] | None:
-    """Return stored response if key matches payload; raise 409 if payload differs."""
+    """Return stored response if key matches payload; raise 409 if payload differs.
+
+    A copy sent at the same moment waits here for the first request, then gets its response.
+    """
+    lock_identical_requests(
+        session, "idempotency", str(tenant_id), str(actor_id), route, idempotency_key
+    )
     stmt = select(IdempotencyRecord).where(
         IdempotencyRecord.tenant_id == tenant_id,
         IdempotencyRecord.actor_id == actor_id,

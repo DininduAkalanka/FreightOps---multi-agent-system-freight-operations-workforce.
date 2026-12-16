@@ -18,7 +18,11 @@ from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
 from app.core.config import Settings
-from app.core.database import set_inbound_alias_lookup_rls_context, set_tenant_rls_context
+from app.core.database import (
+    lock_identical_requests,
+    set_inbound_alias_lookup_rls_context,
+    set_tenant_rls_context,
+)
 from app.core.errors import AppProblemError
 from app.core.logging import trace_id_ctx
 from app.documents.models import Document, StoredObject
@@ -138,7 +142,11 @@ def ingest_signed_webhook_email(
     tenant_id = alias.tenant_id
     set_tenant_rls_context(db, tenant_id)
 
-    # Deduplicate provider delivery within tenant (FR-04, TC-04).
+    # Deduplicate provider delivery within tenant (FR-04, TC-04). A copy delivered at the same
+    # moment waits, so it never writes a second raw email to storage that no record points to.
+    lock_identical_requests(
+        db, "email", str(tenant_id), provider, payload.account_id, payload.provider_event_id
+    )
     existing_email = db.scalar(
         select(Email).where(
             Email.tenant_id == tenant_id,
