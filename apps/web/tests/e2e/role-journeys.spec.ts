@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const SYNTHETIC_RATE_CSV = [
   "rate_ref,carrier_ref,mode,origin_namespace,origin_code,destination_namespace,destination_code,service,basis,min_qty,max_qty,currency,unit_amount,minimum_charge,effective_from,effective_to,priority,surcharge_rule_ref,volumetric_divisor_ref",
-  "AIR-E2E-1,CARR-SYNTH,air,IATA,FRA,IATA,ORD,STANDARD,per_kg,0,5000,USD,3.00,100.00,2026-01-01,2026-12-31,100,SUR_DEMO,VOL_DEMO_6000",
+  "AIR-E2E-1,CARR-SYNTH,air,IATA,FRA,IATA,ORD,STANDARD,per_kg,0,5000,USD,3.00,100.00,2026-01-01,2099-12-31,100,SUR_DEMO,VOL_DEMO_6000",
 ].join("\n");
 
 async function assertZeroSeriousA11yViolations(page: Page, contextLabel: string) {
@@ -17,6 +17,11 @@ async function assertZeroSeriousA11yViolations(page: Page, contextLabel: string)
     serious,
     `${contextLabel}: serious/critical axe violations: ${JSON.stringify(serious, null, 2)}`,
   ).toEqual([]);
+}
+
+async function signInAs(page: Page, persona: string, name: RegExp) {
+  await page.getByRole("button", { name: persona }).click();
+  await expect(page.getByText(name)).toBeVisible();
 }
 
 test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
@@ -57,23 +62,37 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+});
 
-  test("J2-J5: Full Coordinator -> Pricing Officer -> Reviewer -> Admin cross-role E2E journey", async ({
-    page,
-  }) => {
-    const server5xx: Array<{ url: string; status: number }> = [];
-    const pageErrors: string[] = [];
+// One journey in order: a later test uses records made by an earlier one, so a failure skips the rest.
+// Records carry the suffix and rows are picked by content, so the journey can run again on used data.
+test.describe.serial("FreightOps AI — Live Cross-Role Journey (J2-J5)", () => {
+  const suffix = Date.now().toString(36).slice(-5);
+  const rateName = `E2E Air Tariff ${suffix}`;
+  let server5xx: Array<{ url: string; status: number }> = [];
+  let pageErrors: string[] = [];
+
+  test.beforeEach(({ page }) => {
+    server5xx = [];
+    pageErrors = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
     page.on("response", (res) => {
       if (res.status() >= 500) server5xx.push({ url: res.url(), status: res.status() });
     });
+  });
 
-    const suffix = Date.now().toString(36).slice(-5);
+  test.afterEach(() => {
+    expect(server5xx, `Unexpected 5xx API responses: ${JSON.stringify(server5xx)}`).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("J2a: Coordinator reviews the inbox and a request, and cannot import rates", async ({
+    page,
+  }) => {
+    const nav = page.getByRole("navigation");
+    const main = page.getByRole("main");
     await page.goto("/");
-
-    // --- ROLE 1: COORDINATOR ---
-    await page.getByRole("button", { name: "Demo Coordinator" }).click();
-    await expect(page.getByText(/Signed in as.*Acme Coordinator/i)).toBeVisible();
+    await signInAs(page, "Demo Coordinator", /Signed in as.*Acme Coordinator/i);
     await expect(page.locator("#tenant-switcher")).toContainText("Acme Freight Synthetic");
 
     // Verify token is NEVER written to WebStorage (SEC-01).
@@ -138,15 +157,16 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(loadMore).toHaveCount(0);
     await page.unroute(isInboxList);
 
-    // Switch to Inquiries, review inquiry, auto-populated fields check (DEF-FE-02), correct & confirm.
-    const nav = page.getByRole("navigation");
-    const main = page.getByRole("main");
-    await nav.getByRole("button", { name: /Inquiries/i }).click();
+    // Open the seeded email's inquiry, auto-populated fields check (DEF-FE-02), correct & confirm.
+    await main
+      .getByRole("row", { name: /Air RFQ FRA to ORD 350 kg/ })
+      .getByRole("button", { name: "Open Linked Inquiry" })
+      .click();
     await expect(
       page.getByRole("heading", { name: /Inquiry Extraction & Split-Source Review/i }),
     ).toBeVisible();
-    await main.getByRole("button", { name: "Review", exact: true }).first().click();
-    await expect(page.locator("#inq-origin")).not.toHaveValue("");
+    await expect(page.locator("#inq-origin")).toHaveValue("FRA");
+    await expect(page.locator("#inq-dest")).toHaveValue("ORD");
     await page.locator("#inq-weight").fill("350");
     await page.locator("#inq-reason").fill(`E2E verified 350 kg (${suffix})`);
     await page.getByRole("button", { name: "Save New Revision" }).click();
@@ -175,6 +195,9 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(main).toContainText("Current values: Manual entry (no AI values)");
     await expect(page.locator("#inq-origin")).toHaveValue("FRA");
     await expect(page.locator("#inq-origin-type")).toHaveValue("IATA");
+    // The newest request is first in the list, and opens from there.
+    await main.getByRole("button", { name: "Review", exact: true }).first().click();
+    await expect(main).toContainText("Current values: Manual entry (no AI values)");
 
     // Coordinator RBAC negative check on Quotations & Rates CSV import -> must be 403 blocked.
     await nav.getByRole("button", { name: /Quotations & Rates/i }).click();
@@ -189,11 +212,21 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
       unsavedPrompts.push(`${dialog.type()}: ${dialog.message()}`);
       await dialog.accept();
     });
-    // Shipments & Exceptions tab (DEF-FE-03): create Customer + Manual Shipment + advance milestone.
     await nav.getByRole("button", { name: /Shipments & Exceptions/i }).click();
     await expect.poll(() => unsavedPrompts).toEqual([
       "confirm: You have unsaved changes on this screen. Leave and discard them?",
     ]);
+    await expect(page.getByLabel("Customer Name")).toBeVisible();
+  });
+
+  test("J2b: Coordinator handles a shipment, its documents and a mismatch", async ({ page }) => {
+    const nav = page.getByRole("navigation");
+    const main = page.getByRole("main");
+    await page.goto("/");
+    await signInAs(page, "Demo Coordinator", /Signed in as.*Acme Coordinator/i);
+
+    // Shipments & Exceptions tab (DEF-FE-03): create Customer + Manual Shipment + advance milestone.
+    await nav.getByRole("button", { name: /Shipments & Exceptions/i }).click();
     const custRef = `E2E-CUST-${suffix}`;
     const shipRef = `E2E-SHP-${suffix}`;
     await page.getByLabel("Customer Name").fill(`E2E Customer ${suffix}`);
@@ -335,11 +368,15 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await mismatchItem.getByRole("button", { name: "Record Decision" }).click();
     await expect(page.getByText("Recorded the mismatch decision.")).toBeVisible();
     await expect(mismatchItem).toContainText("Confirmed value: 380 kg");
+  });
 
-    // --- ROLE 2: PRICING OFFICER (CSV import + self-publish 403 block) ---
-    await page.getByRole("button", { name: "Demo Pricing Officer" }).click();
-    await expect(page.getByText(/Signed in as.*Acme Pricing/i)).toBeVisible();
-    const rateName = `E2E Air Tariff ${suffix}`;
+  test("J3: Pricing officer drafts rates and a rule, and a reviewer approves them", async ({ page }) => {
+    const nav = page.getByRole("navigation");
+    const main = page.getByRole("main");
+    await page.goto("/");
+
+    // --- PRICING OFFICER (CSV import + self-publish 403 block) ---
+    await signInAs(page, "Demo Pricing Officer", /Signed in as.*Acme Pricing/i);
     await page.locator("#rate-version-name").fill(rateName);
     // A bad row is reported by row and column, and nothing is imported.
     await page.locator("#rate-csv-input").fill(SYNTHETIC_RATE_CSV.replace(",USD,", ",XYZ,"));
@@ -385,9 +422,8 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await expect(newRule.getByRole("button")).toHaveCount(0);
     await main.getByRole("button", { name: "Hide Pricing Rules" }).click();
 
-    // --- ROLE 3: REVIEWER (Publish rate sheet) ---
-    await page.getByRole("button", { name: "Demo Reviewer (MFA)" }).click();
-    await expect(page.getByText(/Signed in as.*Acme Reviewer/i)).toBeVisible();
+    // --- REVIEWER (Publish rate sheet) ---
+    await signInAs(page, "Demo Reviewer (MFA)", /Signed in as.*Acme Reviewer/i);
     await nav.getByRole("button", { name: /Quotations & Rates/i }).click();
     // FR-11: the reviewer sees the prices before publishing them.
     const reviewLi = page.locator("li", { hasText: rateName });
@@ -405,10 +441,15 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await main.getByRole("button", { name: "Hide Pricing Rules" }).click();
     await reviewLi.getByRole("button", { name: "Publish (Reviewer)" }).click();
     await expect(page.getByText(`Published rate version '${rateName}'`)).toBeVisible();
+  });
 
-    // --- ROLE 1 AGAIN: COORDINATOR creates Golden 1300.00 USD quote & submits for approval ---
-    await page.getByRole("button", { name: "Demo Coordinator" }).click();
-    await expect(page.getByText(/Signed in as.*Acme Coordinator/i)).toBeVisible();
+  test("J4: Coordinator quotes, a different reviewer approves, and the quote is exported", async ({ page }) => {
+    const nav = page.getByRole("navigation");
+    const main = page.getByRole("main");
+    await page.goto("/");
+
+    // --- COORDINATOR creates Golden 1300.00 USD quote & submits for approval ---
+    await signInAs(page, "Demo Coordinator", /Signed in as.*Acme Coordinator/i);
     await nav.getByRole("button", { name: /Quotations & Rates/i }).click();
     await page.locator("#quote-inquiry-select").selectOption({ index: 1 });
     await page.locator("#quote-rate-select").selectOption({ label: rateName });
@@ -445,9 +486,8 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await main.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(main.getByRole("alert")).toContainText("403");
 
-    // --- ROLE 3 AGAIN: DISTINCT REVIEWER approves & exports quote ---
-    await page.getByRole("button", { name: "Demo Reviewer (MFA)" }).click();
-    await expect(page.getByText(/Signed in as.*Acme Reviewer/i)).toBeVisible();
+    // --- DISTINCT REVIEWER approves & exports quote ---
+    await signInAs(page, "Demo Reviewer (MFA)", /Signed in as.*Acme Reviewer/i);
     await expect(page.getByRole("heading", { name: /Review Queue/i })).toBeVisible();
     // Reviewer must see the bound revision's evidence (lines, totals, hash check) before approving.
     await main.getByRole("button", { name: "Review Decision" }).first().click();
@@ -464,10 +504,15 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await page.locator("li", { hasText: "approved" }).first().getByRole("button", { name: "Inspect Lines" }).click();
     await page.getByRole("button", { name: "Export Approved Draft (Manual)" }).click();
     await expect(page.getByText(/Generated approved manual export bundle/i)).toBeVisible();
+  });
 
-    // --- ROLE 4: TENANT ADMIN MFA (Privacy Export & Restore Tombstone Reconcile) ---
-    await page.getByRole("button", { name: "Demo Admin (MFA)" }).click();
-    await expect(page.getByText(/Signed in as.*Acme Admin/i)).toBeVisible();
+  test("J5: Admin manages privacy, limits, invitations, roles and members", async ({ page }) => {
+    const nav = page.getByRole("navigation");
+    const main = page.getByRole("main");
+    await page.goto("/");
+
+    // --- TENANT ADMIN MFA (Privacy Export & Restore Tombstone Reconcile) ---
+    await signInAs(page, "Demo Admin (MFA)", /Signed in as.*Acme Admin/i);
     await expect(page.getByRole("heading", { name: /Privacy Export, Deletion Holds/i })).toBeVisible();
     await page.getByRole("button", { name: "Generate Tenant Export" }).click();
     await expect(page.getByText(/Generated tenant privacy export/i)).toBeVisible();
@@ -476,27 +521,12 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     // Admin records: members, usage limit and the append-only audit trail.
     await expect(main.getByRole("region", { name: "Workspace members", exact: true })).toContainText("Tenant administrator");
     await expect(main.getByText(/\d+ of \d+ AI operations used in/)).toBeVisible();
-    // FR-03/FR-23: change a role and the AI limit. The role is restored for later journeys.
-    for (const [label, value] of [
-      ["Manager", "manager"],
-      ["Coordinator", "coordinator"],
-    ] as const) {
-      const memberRow = main
-        .getByRole("region", { name: "Workspace members", exact: true })
-        .getByRole("row", { name: /coord@acme\.example\.invalid/ });
-      await memberRow.getByRole("button", { name: /^Change role of/ }).click();
-      await page.locator("#member-role").selectOption(value);
-      await main.getByRole("button", { name: "Confirm role change" }).click();
-      await expect(main.getByText(/Changed the role of .*Coordinator\./)).toBeVisible();
-      await expect(memberRow).toContainText(`${label}active`);
-    }
+    // FR-23: change the AI limit.
     await page.locator("#ai-usage-limit").fill("500");
     await main.getByRole("button", { name: "Save limit" }).click();
     await expect(main.getByText(/\d+ of 500 AI operations used in/)).toBeVisible();
     const auditRegion = main.getByRole("region", { name: "Audit trail events" });
-    await expect(auditRegion).toContainText("membership.role_changed");
     await expect(auditRegion).toContainText("usage.quota_updated");
-    await expect(auditRegion).toBeVisible();
     await expect(auditRegion).toContainText("Allowed");
     await assertZeroSeriousA11yViolations(page, "Admin Privacy Governance");
 
@@ -546,17 +576,20 @@ test.describe("FreightOps AI — Live All-Role E2E & WCAG Journeys", () => {
     await page.getByRole("button", { name: "Accept invitation" }).click();
     await expect(page.locator("#tenant-switcher")).toContainText("Acme Freight Synthetic (coordinator)");
 
-    await page.getByRole("button", { name: "Demo Admin (MFA)" }).click();
-    await expect(page.getByText(/Signed in as.*Acme Admin/i)).toBeVisible();
+    // FR-03: change that member's role. The shared demo people keep their roles.
+    await signInAs(page, "Demo Admin (MFA)", /Signed in as.*Acme Admin/i);
     const inviteeRow = main
       .getByRole("region", { name: "Workspace members", exact: true })
       .getByRole("row", { name: new RegExp(inviteEmail) });
+    await inviteeRow.getByRole("button", { name: /^Change role of/ }).click();
+    await page.locator("#member-role").selectOption("manager");
+    await main.getByRole("button", { name: "Confirm role change" }).click();
+    await expect(main.getByText(`Changed the role of Invitee ${suffix}.`)).toBeVisible();
+    await expect(inviteeRow).toContainText("Manageractive");
+    await expect(auditRegion).toContainText("membership.role_changed");
     await inviteeRow.getByRole("button", { name: `Remove Invitee ${suffix}` }).click();
     await assertZeroSeriousA11yViolations(page, "Member removal confirmation");
     await main.getByRole("button", { name: "Confirm removal" }).click();
     await expect(inviteeRow).toContainText("revoked");
-
-    expect(server5xx, `Unexpected 5xx API responses: ${JSON.stringify(server5xx)}`).toEqual([]);
-    expect(pageErrors).toEqual([]);
   });
 });

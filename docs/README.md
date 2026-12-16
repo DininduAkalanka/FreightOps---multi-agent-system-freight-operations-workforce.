@@ -9,7 +9,7 @@ This directory provides the technical architecture, multi-agent orchestration de
 | [database-and-rls.md](database-and-rls.md) | Data & Tenant Isolation | PostgreSQL 16 `FORCE ROW LEVEL SECURITY`, `freightops_app` `NOBYPASSRLS`, composite `(tenant_id, id)` keys, `RESET ALL` & deletion tombstones |
 | [ai-safety-and-evals.md](ai-safety-and-evals.md) | AI Governance, Document AI Security & Evals | Quarantine-first scanning, HITL decision locks, zero raw tools, kill-switch & quota governance, CI eval gates (`16/16`) |
 | [api-and-pricing-spec.md](api-and-pricing-spec.md) | REST API & Deterministic Pricing | RFC 9457 errors, idempotency, HMAC cursors, pure `Decimal` `ROUND_HALF_UP` rules, `1300.00 USD` golden fixture, dual-control approval |
-| [quality-and-testing.md](quality-and-testing.md) | Quality Engineering & E2E | Test pyramid (`69` backend tests, PG16 RLS CI, `bandit`, `pip-audit`, Playwright + `@axe-core/playwright` E2E), resolved live defects |
+| [quality-and-testing.md](quality-and-testing.md) | Quality Engineering & E2E | Test pyramid (more than 350 backend tests, PG16 RLS CI, `bandit`, `pip-audit`, Playwright + `@axe-core/playwright` E2E), resolved live defects |
 
 ## Related Machine-Readable Specifications
 

@@ -38,7 +38,7 @@ _CSV = (
     "destination_code,service,basis,min_qty,max_qty,currency,unit_amount,minimum_charge,"
     "effective_from,effective_to,priority,surcharge_rule_ref,volumetric_divisor_ref\n"
     "AIR-DUP,CARR-SYNTH,air,IATA,FRA,IATA,ORD,STANDARD,per_kg,0,5000,USD,3.00,100.00,"
-    "2026-01-01,2026-12-31,100,,\n"
+    "2026-01-01,2099-12-31,100,,\n"
 )
 
 pytestmark = [
