@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record_audit_event
 from app.auth.dependencies import TenantContext
 from app.core.config import Settings
+from app.core.database import lock_until_transaction_ends
 from app.core.errors import AppProblemError
 from app.core.pagination import (
     DEFAULT_PAGE_LIMIT,
@@ -106,6 +107,8 @@ def create_pricing_rule(
     correlation_id: str | None = None,
 ) -> PricingRuleOut:
     """Register a draft pricing rule; it has no effect until someone else approves it."""
+    # One at a time per reference, so copies sent together get the clear answer below.
+    lock_until_transaction_ends(db, "pricing-rule", str(ctx.tenant_id), payload.rule_ref)
     versions = list(
         db.scalars(
             select(PricingRule).where(
