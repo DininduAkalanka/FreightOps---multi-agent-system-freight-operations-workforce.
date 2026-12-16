@@ -136,12 +136,13 @@ def set_inbound_alias_lookup_rls_context(
         session.info["lookup_inbound_alias"] = (alias_address, provider, account_id)
 
 
-def lock_identical_requests(session: Session, *parts: str) -> None:
-    """Make a copy of the same request wait until the first one commits or rolls back.
+def lock_until_transaction_ends(session: Session, *parts: str) -> None:
+    """Let one transaction at a time work on the thing named by ``parts``.
 
-    Call this before looking for an earlier result, so a waiting copy finds it. The lock ends
-    with the transaction. Different requests never wait, except in the very unlikely case that
-    their 64-bit keys are equal.
+    Call this before reading the state a decision depends on, so a waiting transaction sees
+    what the first one saved. The lock ends on commit or rollback; never hold it during a model
+    or provider call. Other names never wait, except in the very unlikely case that their
+    64-bit keys are equal.
     """
     if session.bind is None or session.bind.dialect.name != "postgresql":
         return

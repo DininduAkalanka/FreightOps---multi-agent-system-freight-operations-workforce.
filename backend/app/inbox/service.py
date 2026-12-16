@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record_audit_event
 from app.core.config import Settings
 from app.core.database import (
-    lock_identical_requests,
+    lock_until_transaction_ends,
     set_inbound_alias_lookup_rls_context,
     set_tenant_rls_context,
 )
@@ -144,7 +144,7 @@ def ingest_signed_webhook_email(
 
     # Deduplicate provider delivery within tenant (FR-04, TC-04). A copy delivered at the same
     # moment waits, so it never writes a second raw email to storage that no record points to.
-    lock_identical_requests(
+    lock_until_transaction_ends(
         db, "email", str(tenant_id), provider, payload.account_id, payload.provider_event_id
     )
     existing_email = db.scalar(

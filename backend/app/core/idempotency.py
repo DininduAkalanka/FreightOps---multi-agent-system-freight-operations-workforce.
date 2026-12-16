@@ -23,7 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from app.core.database import Base, lock_identical_requests
+from app.core.database import Base, lock_until_transaction_ends
 from app.core.errors import AppProblemError
 
 
@@ -82,7 +82,7 @@ def lookup_idempotent_response(
 
     A copy sent at the same moment waits here for the first request, then gets its response.
     """
-    lock_identical_requests(
+    lock_until_transaction_ends(
         session, "idempotency", str(tenant_id), str(actor_id), route, idempotency_key
     )
     stmt = select(IdempotencyRecord).where(

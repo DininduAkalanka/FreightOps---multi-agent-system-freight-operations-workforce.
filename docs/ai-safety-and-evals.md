@@ -53,7 +53,7 @@ No parser, OCR layer, or AI model can touch unverified files or raw HTML:
 ## 4. Runtime AI Governance & Continuous Evaluation
 
 - **Prompt & Model Lineage (`extraction_runs`):** Every extraction run records prompt template ID (`P-INQ-001`), model adapter/version, validation outcome, and correlation `trace_id` without exposing chain-of-thought or secrets.
-- **Economic & Token Quota Governance (`usage/`):** Atomic usage reservations keyed by `(tenant_id, metric, source_event_id)` prevent duplicate charges on retries and enforce tenant AI caps cleanly (`429 AI_QUOTA_EXCEEDED`), while manual freight workflows remain fully functional.
+- **Economic & Token Quota Governance (`usage/`):** Atomic usage reservations keyed by `(tenant_id, metric, source_event_id)` prevent duplicate charges on retries and enforce tenant AI caps cleanly (`429 AI_QUOTA_EXCEEDED`), while manual freight workflows remain fully functional. Reservations are checked one at a time per tenant and saved before the model call, so requests that arrive together cannot pass the cap. A failed call stays counted; its retry is free.
 - **Emergency AI Kill Switch (`AI_KILL_SWITCH_ENABLED`):** Setting `ai_kill_switch_enabled=true` immediately halts model calls during provider outages, security incidents, or cost spikes while keeping manual RFQ entry, quoting, approvals, and exports online.
 - **Redacted Audit Logging (`audit/`):** Append-only `audit_events` (`UPDATE`/`DELETE` revoked in Postgres) scrub tokens, credentials, and raw attack payloads from operational logs.
 

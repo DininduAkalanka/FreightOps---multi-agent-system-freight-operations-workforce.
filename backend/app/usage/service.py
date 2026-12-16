@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 
 from fastapi import status
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit.service import record_audit_event
+from app.core.database import lock_until_transaction_ends
 from app.core.errors import AppProblemError
 from app.core.logging import pseudonymize_tenant_id
 from app.core.telemetry import telemetry_registry
@@ -45,6 +45,10 @@ def _as_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
+def _lock_tenant_usage(db: Session, tenant_id: uuid.UUID) -> None:
+    lock_until_transaction_ends(db, "ai-usage", str(tenant_id))
+
+
 def get_tenant_ai_limit(db: Session, *, tenant_id: uuid.UUID) -> int:
     """Return configured monthly AI limit or default limit if unset."""
     row = db.scalar(select(TenantQuota).where(TenantQuota.tenant_id == tenant_id))
@@ -60,7 +64,14 @@ def reserve_usage_event(
     amount: int = 1,
     correlation_id: str | None = None,
 ) -> UsageReservationResult:
-    """Atomically meter usage once per source_event_id and enforce tenant AI quota cap."""
+    """Atomically meter usage once per source_event_id and enforce tenant AI quota cap.
+
+    Commits the session. Call this before any other change and before the model call: other
+    requests then see the usage while the model runs, and no lock is held during the call. A
+    call that fails stays counted, because the provider may have charged for it; a retry with
+    the same source_event_id is free.
+    """
+    _lock_tenant_usage(db, tenant_id)
     period_ym = _current_period_ym()
     limit = get_tenant_ai_limit(db, tenant_id=tenant_id)
 
@@ -81,6 +92,7 @@ def reserve_usage_event(
         or 0
     )
     if existing is not None:
+        db.commit()
         return UsageReservationResult(
             event_id=existing.id,
             deduplicated=True,
@@ -124,26 +136,8 @@ def reserve_usage_event(
         amount=amount,
         period_ym=period_ym,
     )
-    try:
-        with db.begin_nested():
-            db.add(evt)
-            db.flush()
-    except IntegrityError:
-        dup = db.scalar(
-            select(UsageEvent).where(
-                UsageEvent.tenant_id == tenant_id,
-                UsageEvent.metric == metric,
-                UsageEvent.source_event_id == source_event_id,
-            )
-        )
-        if dup is not None:
-            return UsageReservationResult(
-                event_id=dup.id,
-                deduplicated=True,
-                used_this_period=used_total,
-                monthly_ai_limit=limit,
-            )
-        raise
+    db.add(evt)
+    db.commit()
 
     res_used = used_total + amount
     telemetry_registry.set_tenant_ai_quota(
@@ -216,6 +210,7 @@ def update_tenant_quota(
     correlation_id: str | None = None,
 ) -> UsageSummaryOut:
     """Set configurable monthly AI cap for active tenant."""
+    _lock_tenant_usage(db, tenant_id)
     quota = db.scalar(select(TenantQuota).where(TenantQuota.tenant_id == tenant_id))
     previous_limit = quota.monthly_ai_limit if quota is not None else DEFAULT_MONTHLY_AI_LIMIT
     now = datetime.now(tz=UTC)
