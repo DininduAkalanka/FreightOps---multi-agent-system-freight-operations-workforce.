@@ -532,11 +532,11 @@ def reconcile_outbound_effect(
     correlation_id: str | None = None,
 ) -> OutboundEffectOut:
     """Resolve an UNKNOWN_EFFECT frozen outbound record via MFA human reconciliation."""
+    # Locked so "sent" and "not sent" cannot both be accepted; "not sent" allows sending again.
     effect = db.scalar(
-        select(OutboundEffect).where(
-            OutboundEffect.tenant_id == ctx.tenant_id,
-            OutboundEffect.id == effect_id,
-        )
+        select(OutboundEffect)
+        .where(OutboundEffect.tenant_id == ctx.tenant_id, OutboundEffect.id == effect_id)
+        .with_for_update()
     )
     if effect is None:
         raise AppProblemError(

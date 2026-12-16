@@ -195,6 +195,8 @@ def sync_shipment_tracking(
             detail=result.error_detail or "Carrier tracking endpoint unavailable.",
         )
 
+    # Locked only now, after the provider call, so copies of a sync store each event once.
+    db.refresh(shipment, with_for_update=True)
     ingested = 0
     deduplicated = 0
     seen_keys: set[tuple[str, str]] = set()

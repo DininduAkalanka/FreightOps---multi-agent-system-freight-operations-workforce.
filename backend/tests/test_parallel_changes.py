@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
+from pathlib import Path
 from typing import Any
 
 import pytest
 from app.customers.models import Customer
+from app.main import create_app
 from app.privacy.models import DeletionTombstone
+from app.workflows.models import Job
+from fastapi.testclient import TestClient
 from httpx import Response
 from tests import test_parallel_duplicate_requests as parallel
 
@@ -135,6 +140,45 @@ def test_deletion_request_runs_once(workspace: Any) -> None:
         )
         _assert_only_one_saved(responses, saved=200, refused_code="DELETION_VERSION_CONFLICT")
         assert workspace.count(DeletionTombstone) == number
+
+
+def test_document_upload_is_finished_once(workspace: Any) -> None:
+    coordinator = workspace.headers["coordinator"]
+    pdf = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF"
+    # Separate app instances stand in for the several server processes used in hosting.
+    with ExitStack() as stack:
+        servers = [
+            stack.enter_context(
+                TestClient(
+                    create_app(workspace.settings, engine=workspace.engine),
+                    raise_server_exceptions=False,
+                )
+            )
+            for _ in range(parallel._COPIES)
+        ]
+        for number in _ROUNDS:
+            registered = workspace.client.post(
+                "/api/v1/documents",
+                headers=coordinator,
+                json={
+                    "filename": f"invoice-{number}.pdf",
+                    "declared_mime": "application/pdf",
+                    "expected_bytes": len(pdf),
+                },
+            ).json()
+            responses = parallel._send_together(
+                lambda copy, registered=registered: servers[copy].post(  # type: ignore[misc]
+                    f"/api/v1/documents/{registered['document_id']}/complete",
+                    headers={**coordinator, "X-Upload-Token": registered["upload_token"]},
+                    files={"file": ("invoice.pdf", pdf, "application/pdf")},
+                )
+            )
+            _assert_only_one_saved(
+                responses, saved=200, refused_code="DOCUMENT_ALREADY_COMPLETED"
+            )
+            assert workspace.count(Job) == number
+            stored = Path(workspace.settings.quarantine_storage_dir).rglob("*")
+            assert sum(1 for item in stored if item.is_file()) == number
 
 
 def test_customer_reference_is_taken_once(workspace: Any) -> None:

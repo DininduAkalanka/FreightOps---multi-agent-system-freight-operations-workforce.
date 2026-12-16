@@ -330,6 +330,25 @@ def get_knowledge_document_chunks(
     return _serialize_document(doc, chunk_count=len(chunks)), summaries
 
 
+def _lock_document(
+    db: Session, *, tenant_id: uuid.UUID, document_id: uuid.UUID
+) -> KnowledgeDocument:
+    """Lock a document before changing it, so an approval covers only the text it checked."""
+    doc = db.scalar(
+        select(KnowledgeDocument)
+        .where(KnowledgeDocument.tenant_id == tenant_id, KnowledgeDocument.id == document_id)
+        .with_for_update()
+    )
+    if doc is None:
+        raise AppProblemError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="KNOWLEDGE_DOCUMENT_NOT_FOUND",
+            title="Knowledge document not found",
+            detail="Target SOP document does not exist.",
+        )
+    return doc
+
+
 def approve_knowledge_document(
     db: Session,
     *,
@@ -341,19 +360,7 @@ def approve_knowledge_document(
 ) -> KnowledgeDocumentOut:
     """Approve a draft SOP version via dual-control and activate its chunks for RAG."""
     assert_knowledge_rag_enabled(settings)
-    doc = db.scalar(
-        select(KnowledgeDocument).where(
-            KnowledgeDocument.tenant_id == ctx.tenant_id,
-            KnowledgeDocument.id == document_id,
-        )
-    )
-    if doc is None:
-        raise AppProblemError(
-            status_code=status.HTTP_404_NOT_FOUND,
-            code="KNOWLEDGE_DOCUMENT_NOT_FOUND",
-            title="Knowledge document not found",
-            detail="Target SOP document does not exist.",
-        )
+    doc = _lock_document(db, tenant_id=ctx.tenant_id, document_id=document_id)
     if doc.status != "draft":
         raise AppProblemError(
             status_code=status.HTTP_409_CONFLICT,
@@ -444,19 +451,7 @@ def reindex_knowledge_document(
 ) -> KnowledgeDocumentOut:
     """Reindex an SOP under an incremented version, purging previous stale chunks."""
     assert_knowledge_rag_enabled(settings)
-    doc = db.scalar(
-        select(KnowledgeDocument).where(
-            KnowledgeDocument.tenant_id == ctx.tenant_id,
-            KnowledgeDocument.id == document_id,
-        )
-    )
-    if doc is None:
-        raise AppProblemError(
-            status_code=status.HTTP_404_NOT_FOUND,
-            code="KNOWLEDGE_DOCUMENT_NOT_FOUND",
-            title="Knowledge document not found",
-            detail="Target SOP document does not exist.",
-        )
+    doc = _lock_document(db, tenant_id=ctx.tenant_id, document_id=document_id)
     if doc.status == "revoked":
         raise AppProblemError(
             status_code=status.HTTP_409_CONFLICT,
@@ -545,19 +540,7 @@ def refresh_knowledge_document_embeddings(
 ) -> KnowledgeDocumentOut:
     """Recompute chunk embeddings for an approved SOP without altering approval state."""
     assert_knowledge_rag_enabled(settings)
-    doc = db.scalar(
-        select(KnowledgeDocument).where(
-            KnowledgeDocument.tenant_id == tenant_id,
-            KnowledgeDocument.id == document_id,
-        )
-    )
-    if doc is None:
-        raise AppProblemError(
-            status_code=status.HTTP_404_NOT_FOUND,
-            code="KNOWLEDGE_DOCUMENT_NOT_FOUND",
-            title="Knowledge document not found",
-            detail="Target SOP document does not exist.",
-        )
+    doc = _lock_document(db, tenant_id=tenant_id, document_id=document_id)
     if doc.status == "revoked":
         raise AppProblemError(
             status_code=status.HTTP_409_CONFLICT,
@@ -617,19 +600,7 @@ def revoke_knowledge_document(
 ) -> KnowledgeDocumentOut:
     """Revoke an SOP document and immediately delete its vector/keyword chunks (TC-27)."""
     assert_knowledge_rag_enabled(settings)
-    doc = db.scalar(
-        select(KnowledgeDocument).where(
-            KnowledgeDocument.tenant_id == ctx.tenant_id,
-            KnowledgeDocument.id == document_id,
-        )
-    )
-    if doc is None:
-        raise AppProblemError(
-            status_code=status.HTTP_404_NOT_FOUND,
-            code="KNOWLEDGE_DOCUMENT_NOT_FOUND",
-            title="Knowledge document not found",
-            detail="Target SOP document does not exist.",
-        )
+    doc = _lock_document(db, tenant_id=ctx.tenant_id, document_id=document_id)
 
     purged = _doc_chunk_count(db, tenant_id=ctx.tenant_id, document_id=doc.id)
     db.execute(
