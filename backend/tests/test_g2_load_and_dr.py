@@ -108,7 +108,7 @@ def test_tc28_seeded_dataset_prices_e2e_golden_quote_1300_usd(
         "destination_code,service,basis,min_qty,max_qty,currency,unit_amount,minimum_charge,"
         "effective_from,effective_to,priority,surcharge_rule_ref,volumetric_divisor_ref\n"
         "AIR-E2E-1,CARR-SYNTH,air,IATA,FRA,IATA,ORD,STANDARD,per_kg,0,5000,USD,3.00,100.00,"
-        "2026-01-01,2026-12-31,100,SUR_DEMO,VOL_DEMO_6000\n"
+        "2026-01-01,2099-12-31,100,SUR_DEMO,VOL_DEMO_6000\n"
     )
     with TestClient(app) as client:
         inquiries = client.get("/api/v1/inquiries", headers=coord_h).json()["items"]
