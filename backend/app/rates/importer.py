@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -183,7 +184,7 @@ def _limit_errors(errors: list[FieldErrorDetail]) -> list[FieldErrorDetail]:
 def parse_and_validate_rate_csv(
     csv_content: str,
     *,
-    known_rule_refs: set[str],
+    known_rule_refs: Mapping[str, str],
 ) -> RateImportParseResult:
     """Validate CSV structure, domain rules, formula injection, and band overlaps."""
     errors: list[FieldErrorDetail] = []
@@ -379,18 +380,18 @@ def parse_and_validate_rate_csv(
 
         surcharge_ref = normalized_dict.get("surcharge_rule_ref", "") or None
         divisor_ref = normalized_dict.get("volumetric_divisor_ref", "") or None
-        if surcharge_ref and surcharge_ref not in known_rule_refs:
+        if surcharge_ref and known_rule_refs.get(surcharge_ref) != "surcharge":
             errors.append(
                 FieldErrorDetail(
                     field=f"row[{row_num}].surcharge_rule_ref",
-                    reason=f"Unknown or unapproved surcharge_rule_ref: {surcharge_ref}",
+                    reason=f"Not an approved surcharge rule: {surcharge_ref}",
                 )
             )
-        if divisor_ref and divisor_ref not in known_rule_refs:
+        if divisor_ref and known_rule_refs.get(divisor_ref) != "volumetric":
             errors.append(
                 FieldErrorDetail(
                     field=f"row[{row_num}].volumetric_divisor_ref",
-                    reason=f"Unknown or unapproved volumetric_divisor_ref: {divisor_ref}",
+                    reason=f"Not an approved volumetric rule: {divisor_ref}",
                 )
             )
 

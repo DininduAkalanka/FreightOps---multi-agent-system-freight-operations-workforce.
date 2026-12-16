@@ -86,6 +86,22 @@ export function currencyRuleLabel(rule: PricingRuleLike): string {
   return `${rule.rule_ref} (${pairs.join(", ")})${until}`;
 }
 
+/** The kind of the rule already using this reference, if it differs; the API then refuses. */
+export function otherKindInUse(
+  rule: PricingRuleLike,
+  rules: readonly PricingRuleLike[],
+): string | null {
+  const inUse = rules.find(
+    (other) =>
+      other.rule_ref === rule.rule_ref &&
+      other.status === "approved" &&
+      other.rule_kind !== rule.rule_kind &&
+      // Quotes never use old standalone tax rules, so they do not hold a reference.
+      other.rule_kind !== "tax",
+  );
+  return inUse?.rule_kind ?? null;
+}
+
 /** The version in use that approving this draft would replace. */
 export function replacedVersion(
   rule: PricingRuleLike,

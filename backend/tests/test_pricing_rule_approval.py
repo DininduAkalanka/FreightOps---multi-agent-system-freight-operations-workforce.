@@ -274,3 +274,58 @@ def test_standalone_tax_rules_are_refused_and_never_replace_a_rule_in_use(
     states = {r["id"]: r["status"] for r in listed}
     assert states[str(old_id)] == "draft"
     assert states[surcharge["id"]] == "approved"
+
+
+_CSV_HEADER = (
+    "rate_ref,carrier_ref,mode,origin_namespace,origin_code,destination_namespace,"
+    "destination_code,service,basis,min_qty,max_qty,currency,unit_amount,minimum_charge,"
+    "effective_from,effective_to,priority,surcharge_rule_ref,volumetric_divisor_ref\n"
+)
+_CSV_ROW = (
+    "AIR-1,CARR-SYNTH,air,IATA,FRA,IATA,ORD,STANDARD,per_kg,0,5000,USD,3.00,100.00,"
+    "2026-01-01,2026-12-31,100,{surcharge},{volumetric}\n"
+)
+
+
+def test_a_reference_in_use_keeps_its_kind(
+    client: TestClient, as_role: Any, sqlite_engine: Engine, seeded_tenants: SeededTenants
+) -> None:
+    creator, reviewer = as_role("pricing_officer"), as_role("reviewer")
+    surcharge = {
+        "rule_ref": "VOL",
+        "rule_version": "2.0.0",
+        "rule_kind": "surcharge",
+        "config_json": {"tax_rate": "0.18"},
+    }
+    # Two drafts may share a reference: a mistaken draft must not reserve the name.
+    volumetric_id = _create(client, creator)
+    draft = client.post(_URL, headers=creator, json=surcharge)
+    assert draft.status_code == 201
+    approved = client.post(f"{_URL}/{volumetric_id}/approve", headers=reviewer)
+    assert approved.status_code == 200
+
+    refused = client.post(f"{_URL}/{draft.json()['id']}/approve", headers=reviewer)
+    assert (refused.status_code, refused.json()["code"]) == (409, "PRICING_RULE_KIND_CONFLICT")
+    new_draft = client.post(_URL, headers=creator, json={**surcharge, "rule_version": "3.0.0"})
+    assert (new_draft.status_code, new_draft.json()["code"]) == (409, "PRICING_RULE_KIND_CONFLICT")
+    assert "volumetric" in new_draft.json()["detail"]
+    assert _usable(sqlite_engine, seeded_tenants) == {"VOL": "1.0.0"}
+
+
+def test_rate_import_refuses_a_rule_of_the_wrong_kind(client: TestClient, as_role: Any) -> None:
+    creator, reviewer = as_role("pricing_officer"), as_role("reviewer")
+    rule_id = _create(client, creator)
+    assert client.post(f"{_URL}/{rule_id}/approve", headers=reviewer).status_code == 200
+
+    def import_row(surcharge: str, volumetric: str) -> Any:
+        content = _CSV_HEADER + _CSV_ROW.format(surcharge=surcharge, volumetric=volumetric)
+        return client.post(
+            "/api/v1/rate-imports",
+            headers=creator,
+            json={"name": "Kinds", "csv_content": content},
+        )
+
+    wrong = import_row("VOL", "")
+    assert (wrong.status_code, wrong.json()["code"]) == (422, "RATE_IMPORT_INVALID")
+    assert [e["reason"] for e in wrong.json()["errors"]] == ["Not an approved surcharge rule: VOL"]
+    assert import_row("", "VOL").status_code == 201

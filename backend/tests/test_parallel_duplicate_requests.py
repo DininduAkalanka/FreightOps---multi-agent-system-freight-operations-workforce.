@@ -24,6 +24,7 @@ from app.inbox.service import sign_webhook_body
 from app.main import create_app
 from app.organizations.models import InboundAlias, Invitation, Membership, Organization, User
 from app.quotations.models import Quote
+from app.rates.models import PricingRule
 from app.workflows.models import Job
 from fastapi.testclient import TestClient
 from httpx import Response
@@ -242,6 +243,25 @@ def test_quote_requested_several_times_at_once_is_created_once(workspace: _Works
         assert [r.status_code for r in responses] == [201] * _COPIES, responses[0].text
         assert len({r.json()["id"] for r in responses}) == 1
         assert workspace.count(Quote) == number
+
+
+def test_pricing_rule_saved_several_times_at_once_is_stored_once(workspace: _Workspace) -> None:
+    for number in range(1, 6):
+        responses = _send_together(
+            lambda _, number=number: workspace.client.post(  # type: ignore[misc]
+                "/api/v1/pricing-rules",
+                headers=workspace.headers["pricing_officer"],
+                json={
+                    "rule_ref": f"VOL_{number}",
+                    "rule_kind": "volumetric",
+                    "config_json": {"divisor_cm3_per_kg": "6000", "require_volume": True},
+                },
+            )
+        )
+        assert sorted(r.status_code for r in responses) == [201, 409, 409, 409]
+        refused = {r.json()["code"] for r in responses if r.status_code == 409}
+        assert refused == {"PRICING_RULE_EXISTS"}
+        assert workspace.count(PricingRule) == number
 
 
 def test_admin_actions_sent_several_times_at_once_happen_once(workspace: _Workspace) -> None:

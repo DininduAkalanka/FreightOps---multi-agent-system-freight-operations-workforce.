@@ -96,6 +96,8 @@ _BY_KIND: dict[str, type[_Config]] = {
     "fx": _Fx,
 }
 
+USABLE_RULE_KINDS = frozenset(_BY_KIND)
+
 
 def check_rule_config(rule_kind: str, config: dict[str, Any]) -> None:
     """Raise ValueError naming the first wrong setting; submitted values are not echoed."""
