@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   currencyRuleLabel,
   describePricingRule,
+  otherKindInUse,
   pricingRuleStatus,
   replacedVersion,
 } from "../src/lib/pricing-rules.ts";
@@ -54,6 +55,16 @@ test("a draft names the version it would replace", () => {
   assert.equal(replacedVersion(draft, [draft, rule({ status: "approved" })]), "1.0.0");
   assert.equal(replacedVersion(draft, [draft, rule({ status: "superseded" })]), null);
   assert.equal(replacedVersion(draft, [draft, rule({ rule_ref: "B", status: "approved" })]), null);
+});
+
+test("a draft is flagged when another kind of rule uses its reference", () => {
+  const draft = rule({ id: "2", rule_version: "2.0.0" });
+  const other = (changes) => [draft, rule({ rule_kind: "volumetric", status: "approved", ...changes })];
+  assert.equal(otherKindInUse(draft, other({})), "volumetric");
+  assert.equal(otherKindInUse(draft, other({ status: "draft" })), null);
+  assert.equal(otherKindInUse(draft, other({ rule_ref: "B" })), null);
+  assert.equal(otherKindInUse(draft, other({ rule_kind: "surcharge" })), null);
+  assert.equal(otherKindInUse(draft, other({ rule_kind: "tax" })), null);
 });
 
 test("statuses are in plain words", () => {

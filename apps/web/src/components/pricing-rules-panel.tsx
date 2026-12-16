@@ -3,7 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { PricingRuleForm } from "@/components/pricing-rule-form";
 import { approvePricingRule, fetchPricingRules, type PricingRuleOut } from "@/lib/api-client";
-import { describePricingRule, pricingRuleStatus, replacedVersion } from "@/lib/pricing-rules";
+import {
+  describePricingRule,
+  otherKindInUse,
+  pricingRuleStatus,
+  replacedVersion,
+} from "@/lib/pricing-rules";
 
 interface PricingRulesPanelProps {
   token: string;
@@ -105,6 +110,9 @@ export function PricingRulesPanel({
         <ul className="space-y-2">
           {rules.map((rule) => {
             const replaces = replacedVersion(rule, rules);
+            const otherKind = otherKindInUse(rule, rules);
+            const canBeApproved =
+              rule.status === "draft" && rule.rule_kind !== "tax" && otherKind === null;
             return (
               <li key={rule.id} className="rounded border border-slate-200 bg-white px-3 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -112,7 +120,7 @@ export function PricingRulesPanel({
                     {rule.rule_ref} version {rule.rule_version} · {rule.rule_kind} ·{" "}
                     {pricingRuleStatus(rule.status)}
                   </p>
-                  {rule.status === "draft" && rule.rule_kind !== "tax" && APPROVER_ROLES.includes(role) ? (
+                  {canBeApproved && APPROVER_ROLES.includes(role) ? (
                     <button
                       type="button"
                       disabled={saving}
@@ -134,7 +142,13 @@ export function PricingRulesPanel({
                     Quotes do not use this kind of rule. Set the tax rate in a surcharge rule.
                   </p>
                 ) : null}
-                {rule.status === "draft" && rule.rule_kind !== "tax" && replaces ? (
+                {rule.status === "draft" && rule.rule_kind !== "tax" && otherKind ? (
+                  <p className="text-slate-700">
+                    This cannot be approved: {rule.rule_ref} is in use as a {otherKind} rule. Save
+                    it again with a different reference.
+                  </p>
+                ) : null}
+                {canBeApproved && replaces ? (
                   <p className="text-slate-700">
                     Approving this replaces version {replaces}.
                   </p>

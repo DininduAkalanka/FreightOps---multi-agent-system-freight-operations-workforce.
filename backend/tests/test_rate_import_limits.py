@@ -43,7 +43,7 @@ def _row(**changes: str) -> str:
 
 
 def _parse(*rows: str) -> RateImportParseResult:
-    return parse_and_validate_rate_csv("\n".join([_HEADER, *rows]), known_rule_refs=set())
+    return parse_and_validate_rate_csv("\n".join([_HEADER, *rows]), known_rule_refs={})
 
 
 def test_the_largest_storable_values_are_accepted() -> None:
@@ -103,7 +103,7 @@ def test_bands_that_do_not_overlap_are_accepted() -> None:
 
 @pytest.mark.parametrize("content", ["a\x00b", f'{_HEADER}\n"{"x" * 200_000}"'])
 def test_unreadable_files_are_refused(content: str) -> None:
-    result = parse_and_validate_rate_csv(content, known_rule_refs=set())
+    result = parse_and_validate_rate_csv(content, known_rule_refs={})
     assert [error.field for error in result.errors] == ["csv_content"]
     assert result.rows == []
 
