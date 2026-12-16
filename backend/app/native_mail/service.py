@@ -252,6 +252,19 @@ def complete_mail_oauth_callback(
         account_binding=conn.account_binding,
         scopes=tuple(conn.granted_scopes_json),
     )
+    # Someone may have revoked or finished this connection during the provider call.
+    db.refresh(conn, with_for_update=True)
+    if conn.status != "pending_consent":
+        current_status, provider = conn.status, conn.provider
+        db.rollback()
+        # Nothing will use this new token, so do not leave it valid.
+        active_adapter.revoke_token(provider=provider, refresh_token=exchanged.refresh_token)
+        raise AppProblemError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="OAUTH_STATE_NOT_PENDING",
+            title="Connection is not awaiting OAuth callback",
+            detail=f"Connection in state '{current_status}' cannot complete callback.",
+        )
     conn.encrypted_token_ref = _encrypt_tokens(
         settings,
         access_token=exchanged.access_token,
@@ -326,9 +339,20 @@ def revoke_mail_oauth_connection(
         )
 
     active_adapter = adapter or build_native_mail_adapter(settings)
-    if conn.encrypted_token_ref:
-        _, refresh_tok = _decrypt_tokens(settings, conn.encrypted_token_ref)
+    revoked_token_ref = conn.encrypted_token_ref
+    if revoked_token_ref:
+        _, refresh_tok = _decrypt_tokens(settings, revoked_token_ref)
         active_adapter.revoke_token(provider=conn.provider, refresh_token=refresh_tok)
+
+    db.refresh(conn, with_for_update=True)
+    if conn.encrypted_token_ref not in (None, revoked_token_ref):
+        # The consent finished meanwhile: its token was not revoked at the provider above.
+        raise AppProblemError(
+            status_code=status.HTTP_409_CONFLICT,
+            code="MAIL_CONNECTION_CHANGED",
+            title="Mailbox connection changed",
+            detail="This mailbox connection has just been activated. Revoke it again.",
+        )
 
     now = datetime.now(tz=UTC)
     conn.encrypted_token_ref = None
@@ -406,6 +430,17 @@ def sync_native_mailbox(
         account_binding=conn.account_binding,
         access_token=access_token,
     )
+
+    # Locked only now, after the provider call: copies of a sync store each message once, and
+    # messages are not stored for a connection that was revoked meanwhile.
+    db.refresh(conn, with_for_update=True)
+    if conn.status != "active":
+        raise AppProblemError(
+            status_code=status.HTTP_403_FORBIDDEN,
+            code="CONNECTION_REVOKED",
+            title="Mailbox connection revoked or inactive",
+            detail="Revoked or pending OAuth connections cannot invoke provider sync.",
+        )
 
     if result.outcome == "AUTH_REVOKED":
         now = datetime.now(tz=UTC)

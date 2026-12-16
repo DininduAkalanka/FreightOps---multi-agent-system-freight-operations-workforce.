@@ -410,11 +410,14 @@ def acknowledge_invoice_reconciliation(
 ) -> InvoiceReconciliationOut:
     """Record MFA finance review note without ever authorizing outbound payment."""
     _assert_finance_enabled(settings)
+    # Locked so two notes cannot both pass the version check.
     rec = db.scalar(
-        select(InvoiceReconciliation).where(
+        select(InvoiceReconciliation)
+        .where(
             InvoiceReconciliation.tenant_id == ctx.tenant_id,
             InvoiceReconciliation.id == reconciliation_id,
         )
+        .with_for_update()
     )
     if rec is None:
         raise AppProblemError(

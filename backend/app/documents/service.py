@@ -133,11 +133,11 @@ def complete_quarantined_document(
     settings: Settings,
 ) -> DocumentOut:
     """Verify upload token, persist bytes to quarantine, scan, and queue job if clean."""
+    # Locked so one upload cannot be finished twice, with two files or two jobs.
     doc = db.scalar(
-        select(Document).where(
-            Document.tenant_id == ctx.tenant_id,
-            Document.id == document_id,
-        )
+        select(Document)
+        .where(Document.tenant_id == ctx.tenant_id, Document.id == document_id)
+        .with_for_update()
     )
     if doc is None:
         raise AppProblemError(

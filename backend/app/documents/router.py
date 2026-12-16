@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, File, Header, Query, Request, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
@@ -91,17 +92,21 @@ async def complete_document_upload(
             detail="Uploaded file exceeds the P0 maximum byte limit.",
         )
 
-    out = complete_quarantined_document(
-        db,
-        ctx=ctx,
-        document_id=document_id,
-        upload_token=upload_token,
-        raw_bytes=chunk,
-        storage=storage,
-        settings=settings,
-    )
-    db.commit()
-    return out
+    def complete_and_commit() -> DocumentOut:
+        out = complete_quarantined_document(
+            db,
+            ctx=ctx,
+            document_id=document_id,
+            upload_token=upload_token,
+            raw_bytes=chunk,
+            storage=storage,
+            settings=settings,
+        )
+        db.commit()
+        return out
+
+    # In a worker thread: storage, scanning and waiting for a copy must not stop other requests.
+    return await run_in_threadpool(complete_and_commit)
 
 
 @router.get("/documents", response_model=CursorPage[DocumentOut])
