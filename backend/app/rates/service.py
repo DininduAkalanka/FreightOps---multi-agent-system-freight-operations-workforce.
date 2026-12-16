@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record_audit_event
 from app.auth.dependencies import TenantContext
 from app.core.config import Settings
+from app.core.database import lock_until_transaction_ends
 from app.core.errors import AppProblemError
 from app.core.pagination import (
     DEFAULT_PAGE_LIMIT,
@@ -23,7 +25,7 @@ from app.core.pagination import (
 )
 from app.rates.importer import parse_and_validate_rate_csv
 from app.rates.models import PricingRule, RateRow, RateVersion
-from app.rates.rule_config import check_rule_config
+from app.rates.rule_config import USABLE_RULE_KINDS, check_rule_config
 from app.rates.schemas import (
     PricingRuleCreateIn,
     PricingRuleOut,
@@ -76,6 +78,27 @@ def _rule_out(rule: PricingRule) -> PricingRuleOut:
     )
 
 
+def _refuse_reference_of_another_kind(
+    rule_ref: str, rule_kind: str, versions: Iterable[PricingRule]
+) -> None:
+    """A reference in use keeps its kind: rates name it as a surcharge or a volumetric rule."""
+    for other in versions:
+        if (
+            other.rule_kind != rule_kind
+            and other.rule_kind in USABLE_RULE_KINDS
+            and _rule_status(other) == "approved"
+        ):
+            raise AppProblemError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="PRICING_RULE_KIND_CONFLICT",
+                title="Reference already used by another kind of rule",
+                detail=(
+                    f"{rule_ref} is in use as a {other.rule_kind} rule. "
+                    "Save this rule with a different reference."
+                ),
+            )
+
+
 def create_pricing_rule(
     db: Session,
     *,
@@ -84,20 +107,24 @@ def create_pricing_rule(
     correlation_id: str | None = None,
 ) -> PricingRuleOut:
     """Register a draft pricing rule; it has no effect until someone else approves it."""
-    existing = db.scalar(
-        select(PricingRule).where(
-            PricingRule.tenant_id == ctx.tenant_id,
-            PricingRule.rule_ref == payload.rule_ref,
-            PricingRule.rule_version == payload.rule_version,
-        )
+    # One at a time per reference, so copies sent together get the clear answer below.
+    lock_until_transaction_ends(db, "pricing-rule", str(ctx.tenant_id), payload.rule_ref)
+    versions = list(
+        db.scalars(
+            select(PricingRule).where(
+                PricingRule.tenant_id == ctx.tenant_id,
+                PricingRule.rule_ref == payload.rule_ref,
+            )
+        ).all()
     )
-    if existing is not None:
+    if any(v.rule_version == payload.rule_version for v in versions):
         raise AppProblemError(
             status_code=status.HTTP_409_CONFLICT,
             code="PRICING_RULE_EXISTS",
             title="Pricing rule already exists",
             detail=f"Rule {payload.rule_ref} v{payload.rule_version} is already registered.",
         )
+    _refuse_reference_of_another_kind(payload.rule_ref, payload.rule_kind, versions)
 
     rule = PricingRule(
         tenant_id=ctx.tenant_id,
@@ -196,6 +223,7 @@ def approve_pricing_rule(
             title="Pricing rule settings are not valid",
             detail=str(exc),
         ) from exc
+    _refuse_reference_of_another_kind(rule.rule_ref, rule.rule_kind, versions)
 
     replaced = [v for v in versions if v.id != rule.id and v.status == "approved"]
     for version in replaced:
@@ -242,14 +270,15 @@ def import_rate_csv(
     correlation_id: str | None = None,
 ) -> RateVersionOut:
     """Validate rate CSV atomically into a draft RateVersion (FR-11, TC-11)."""
-    known_refs = set(
-        db.scalars(
-            select(PricingRule.rule_ref).where(
-                PricingRule.tenant_id == ctx.tenant_id,
-                independently_approved(),
-            )
-        ).all()
-    )
+    # Newest last, as in pricing, so both use the same rule where older data has several.
+    known_refs = {
+        rule.rule_ref: rule.rule_kind
+        for rule in db.scalars(
+            select(PricingRule)
+            .where(PricingRule.tenant_id == ctx.tenant_id, independently_approved())
+            .order_by(PricingRule.created_at, PricingRule.id)
+        )
+    }
     parsed = parse_and_validate_rate_csv(payload.csv_content, known_rule_refs=known_refs)
     if parsed.errors:
         raise AppProblemError(
