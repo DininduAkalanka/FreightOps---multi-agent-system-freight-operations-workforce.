@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.audit.service import record_audit_event
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
 from app.core.config import Settings
+from app.core.database import lock_until_transaction_ends
 from app.core.errors import AppProblemError
 from app.core.pagination import (
     DEFAULT_PAGE_LIMIT,
@@ -50,6 +51,8 @@ def create_customer(
     payload: CustomerCreateIn,
     correlation_id: str | None = None,
 ) -> CustomerOut:
+    # One at a time per reference, so copies sent together get the clear answer below.
+    lock_until_transaction_ends(db, "customer", str(ctx.tenant_id), payload.external_ref)
     existing = db.scalar(
         select(Customer).where(
             Customer.tenant_id == ctx.tenant_id,

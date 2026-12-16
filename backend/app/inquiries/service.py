@@ -158,10 +158,14 @@ def _serialize_revision(
     )
 
 
-def _load_inquiry_or_404(db: Session, *, tenant_id: uuid.UUID, inquiry_id: uuid.UUID) -> Inquiry:
-    inquiry = db.scalar(
-        select(Inquiry).where(Inquiry.tenant_id == tenant_id, Inquiry.id == inquiry_id)
-    )
+def _load_inquiry_or_404(
+    db: Session, *, tenant_id: uuid.UUID, inquiry_id: uuid.UUID, for_update: bool = False
+) -> Inquiry:
+    """Load an inquiry; changes lock it first, so the version they check cannot change."""
+    stmt = select(Inquiry).where(Inquiry.tenant_id == tenant_id, Inquiry.id == inquiry_id)
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    inquiry = db.scalar(stmt)
     if inquiry is None:
         raise AppProblemError(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -819,7 +823,9 @@ def correct_inquiry(
     correlation_id: str | None = None,
 ) -> InquiryDetailOut:
     """Create immutable human-corrected revision preserving prior history and evidence."""
-    inquiry = _load_inquiry_or_404(db, tenant_id=ctx.tenant_id, inquiry_id=inquiry_id)
+    inquiry = _load_inquiry_or_404(
+        db, tenant_id=ctx.tenant_id, inquiry_id=inquiry_id, for_update=True
+    )
 
     expected_ver = (
         payload.expected_version if payload.expected_version is not None else if_match_version
@@ -945,7 +951,9 @@ def confirm_inquiry(
     correlation_id: str | None = None,
 ) -> InquiryDetailOut:
     """Confirm an exact inquiry revision for downstream quotation drafting (FR-08)."""
-    inquiry = _load_inquiry_or_404(db, tenant_id=ctx.tenant_id, inquiry_id=inquiry_id)
+    inquiry = _load_inquiry_or_404(
+        db, tenant_id=ctx.tenant_id, inquiry_id=inquiry_id, for_update=True
+    )
 
     if inquiry.version != payload.expected_version:
         raise AppProblemError(

@@ -314,11 +314,11 @@ def execute_deletion_request(
     correlation_id: str | None = None,
 ) -> DeletionRequestOut:
     """Execute deletion and persist immutable tombstone unless blocked by legal hold."""
+    # Locked so the same request cannot run twice.
     row = db.scalar(
-        select(DeletionRequest).where(
-            DeletionRequest.tenant_id == ctx.tenant_id,
-            DeletionRequest.id == request_id,
-        )
+        select(DeletionRequest)
+        .where(DeletionRequest.tenant_id == ctx.tenant_id, DeletionRequest.id == request_id)
+        .with_for_update()
     )
     if row is None:
         raise AppProblemError(
