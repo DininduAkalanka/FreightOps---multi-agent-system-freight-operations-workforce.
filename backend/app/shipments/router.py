@@ -155,8 +155,11 @@ def update_shipment(
     if_match_version: int | None = None,
     correlation_id: str | None = None,
 ) -> ShipmentOut:
+    # Locked so two changes cannot both pass the version check.
     row = db.scalar(
-        select(Shipment).where(Shipment.tenant_id == ctx.tenant_id, Shipment.id == shipment_id)
+        select(Shipment)
+        .where(Shipment.tenant_id == ctx.tenant_id, Shipment.id == shipment_id)
+        .with_for_update()
     )
     if row is None:
         raise AppProblemError(
