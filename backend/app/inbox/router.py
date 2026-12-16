@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
@@ -32,6 +33,7 @@ from app.inbox.schemas import (
     WebhookAckOut,
 )
 from app.inbox.service import (
+    WebhookIngestResult,
     ingest_signed_webhook_email,
     summarize_inbox_emails,
     verify_webhook_signature,
@@ -86,15 +88,20 @@ async def receive_email_webhook(
             errors=field_errors,
         ) from exc
 
-    result = ingest_signed_webhook_email(
-        db,
-        provider=provider.strip().lower(),
-        payload=payload,
-        raw_body=raw_body,
-        storage=storage,
-        settings=settings,
-    )
-    db.commit()
+    def ingest_and_commit() -> WebhookIngestResult:
+        result = ingest_signed_webhook_email(
+            db,
+            provider=provider.strip().lower(),
+            payload=payload,
+            raw_body=raw_body,
+            storage=storage,
+            settings=settings,
+        )
+        db.commit()
+        return result
+
+    # In a worker thread: storage, scanning and waiting for a copy must not stop other requests.
+    result = await run_in_threadpool(ingest_and_commit)
     return WebhookAckOut(
         email_id=result.email_id,
         job_id=result.job_id,
