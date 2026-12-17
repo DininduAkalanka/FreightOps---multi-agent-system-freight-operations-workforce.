@@ -71,4 +71,4 @@ Financial math **never runs inside an LLM**. Every quote revision computes deter
 - **Creator vs. Reviewer Separation:** Submitting a quote locks `payload_hash` and `expires_at`. Approving or rejecting requires MFA and a **different active tenant member** (`403` if creator attempts self-approval; `403` if reviewer membership is revoked before export).
 - **Automatic Stale Invalidation:** Editing inquiry inputs or recalculating a quote supersedes pending approvals cleanly (`superseded`).
 - **Pre-Approval & Expiry Enforcement:** Attempting `GET /api/v1/quotes/{id}/export` on an unapproved or expired revision fails cleanly (`422`).
-- **Explicit P0 Outbound Block:** `POST /api/v1/quotes/{id}/send` is registered solely as a fail-closed guard returning `403 FEATURE_DISABLED_IN_P0`.
+- **Explicit P0 Outbound Block:** `POST /api/v1/quotes/{id}/send` returns `403 FEATURE_DISABLED_IN_P0` unless `ENABLE_OUTBOUND_SEND` is set. The flag is off by default and stays off in P0; when it is on, the send re-checks the approval, hash, line totals and expiry, and an unclear result is frozen for human reconciliation.

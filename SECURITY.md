@@ -5,7 +5,7 @@
 This repository contains the **FreightOps AI** synthetic engineering baseline (local/CI evaluation scope only).
 
 - Default adapters (`MockOIDCAdapter`, `MockModelGatewayAdapter`, `LocalQuarantineStorageAdapter`) and `.env.example` use synthetic `.invalid` fixtures with **zero** production credentials, real customer data, or live outbound mail/carrier connections.
-- Outbound email dispatch (`POST /api/v1/quotes/{quote_id}/send`), live carrier bookings, customs filing, and payment execution remain explicitly disabled (`403 FEATURE_DISABLED_IN_P0`).
+- Outbound email dispatch (`POST /api/v1/quotes/{quote_id}/send`), live carrier bookings, customs filing, and payment execution remain disabled (`403 FEATURE_DISABLED_IN_P0`). Customer send, mailbox connections, carrier tracking, guidance search and invoice comparison exist only behind feature flags that are off by default, using labelled mock providers.
 
 ## Built-In Security Architecture
 

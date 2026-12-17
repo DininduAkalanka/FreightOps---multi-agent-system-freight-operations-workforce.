@@ -234,7 +234,7 @@ erDiagram
 |---|---|---|
 | **Frontend Workspace** | Next.js 15, React 19, TypeScript (`strict`), Tailwind CSS v4 | In-memory bearer state (`0` WebStorage writes), CSP headers, Playwright + `@axe-core/playwright` E2E |
 | **Backend API** | Python 3.12+ (FastAPI), Pydantic v2 (`extra="forbid"`), Uvicorn | Modular monolith, RFC 9457 errors, correlation IDs, structured JSON logging |
-| **Database & Migrations** | PostgreSQL 16 (`pgvector/pgvector:pg16`), SQLAlchemy 2, Alembic | Non-owner `FORCE RLS` (`0001`–`0008`), composite keys, outbox pattern |
+| **Database & Migrations** | PostgreSQL 16 (`pgvector/pgvector:pg16`), SQLAlchemy 2, Alembic | Non-owner `FORCE RLS` (`0001`–`0013`; `0009`–`0012` serve features that are off by default), composite keys, outbox pattern |
 | **Workers & Queue** | Celery 5, Redis 7 | Lease fencing, bounded retries (`max_attempts=3`), DLQ replay |
 | **Object Storage** | MinIO (`cgr.dev/chainguard/minio`) / Local Quarantine Emulator | Private quarantine buckets, SHA-256 checksums, signed upload tokens |
 | **Contracts & Quality** | OpenAPI 3.1, CycloneDX 1.5 SBOM, Pytest, Ruff, Mypy, Bandit, ESLint | Automated secret/hygiene CI guard, `pip-audit`, AI evaluation harness |
@@ -265,11 +265,11 @@ erDiagram
 │   └── release-process.md          # Build-once/promote-by-digest release & supply-chain process
 ├── specs/
 │   ├── openapi.generated.json      # Canonical OpenAPI 3.1 schema snapshot (82 paths)
-│   └── sbom.cdx.json               # Deterministic CycloneDX 1.5 SBOM (35 components)
+│   └── sbom.cdx.json               # Deterministic CycloneDX 1.5 SBOM (36 components)
 ├── apps/web/                       # Next.js 15 TypeScript UI + Playwright E2E & WCAG test suites
 ├── backend/
 │   ├── app/                        # Modular FastAPI domain services & RLS enforcement
-│   ├── migrations/versions/        # Alembic schema & RLS migrations (0001–0008)
+│   ├── migrations/versions/        # Alembic schema & RLS migrations (0001–0013)
 │   ├── scripts/                    # OpenAPI exporter, SBOM generator & latency baseline script
 │   ├── tests/                      # Unit, API, security, migration & PG16 RLS integration tests
 │   ├── pyproject.toml              # Ruff, Mypy (`strict`), and Pytest configuration
