@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   decideApproval,
   fetchQuoteDetail,
@@ -13,6 +13,7 @@ import {
   findApprovalRevision,
 } from "@/lib/approval-evidence";
 import { formatAuditTimestamp, shortUserRef } from "@/lib/provenance";
+import { createRecordSelection } from "@/lib/record-selection";
 
 interface ReviewQueuePanelProps {
   token: string;
@@ -41,6 +42,8 @@ export function ReviewQueuePanel({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Evidence, its loading state and its errors belong to the request opened last.
+  const requestSelection = useRef(createRecordSelection());
 
   const selected = approvals.find((item) => item.id === selectedId) ?? null;
   const selectedRevision =
@@ -58,14 +61,17 @@ export function ReviewQueuePanel({
     setErrorMessage(null);
     setStatusMessage(null);
     setLoadingEvidence(true);
+    const isLatest = requestSelection.current.begin();
     try {
       const detail = await fetchQuoteDetail(token, tenantId, item.quote_id);
+      if (!isLatest()) return;
       setEvidence({ approvalId: item.id, revision: findApprovalRevision(detail.revisions, item) });
     } catch (err) {
+      if (!isLatest()) return;
       setEvidence({ approvalId: item.id, revision: null });
       setErrorMessage(err instanceof Error ? err.message : "Quote evidence lookup failed");
     } finally {
-      setLoadingEvidence(false);
+      if (isLatest()) setLoadingEvidence(false);
     }
   }
 

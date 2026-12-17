@@ -26,6 +26,7 @@ import { describeRateImportError } from "@/lib/rate-review";
 import { QuoteRecalculatePanel } from "@/components/quote-recalculate-panel";
 import { currencyRuleLabel } from "@/lib/pricing-rules";
 import { formatAuditTimestamp } from "@/lib/provenance";
+import { createRecordSelection, messageFor } from "@/lib/record-selection";
 import {
   blockedDetail,
   canSubmitRevision,
@@ -89,6 +90,8 @@ export function QuoteEditorPanel({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Export text, dispatch records and messages must stay with the quote they belong to.
+  const quoteSelection = useRef(createRecordSelection());
 
   useEffect(() => {
     let cancelled = false;
@@ -125,6 +128,7 @@ export function QuoteEditorPanel({
 
   // Export text and dispatch effects belong to one quote; never carry them over to another.
   function showQuote(detail: QuoteDetailOut) {
+    quoteSelection.current.show(detail.id);
     setSelectedQuote(detail);
     setExportedQuote(null);
     setOutboundEffects([]);
@@ -187,16 +191,24 @@ export function QuoteEditorPanel({
 
   async function handleInspectQuote(quoteId: string) {
     setErrorMessage(null);
+    // Only the quote opened last is shown, whichever answer arrives first.
+    const isLatest = quoteSelection.current.begin();
     try {
       const detail = await fetchQuoteDetail(token, tenantId, quoteId);
-      showQuote(detail);
+      if (isLatest()) showQuote(detail);
     } catch (err) {
+      if (!isLatest()) return;
       setErrorMessage(err instanceof Error ? err.message : "Failed to load quote detail");
     }
   }
 
+  function quoteMessage(quoteId: string, text: string): string {
+    return messageFor(quoteSelection.current, quoteId, "Quote", text);
+  }
+
   async function handleSubmitForApproval() {
     if (!selectedQuote || !latestQuoteRev) return;
+    const quoteId = selectedQuote.id;
     setSubmitting(true);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -209,13 +221,17 @@ export function QuoteEditorPanel({
         selectedQuote.version,
         latestQuoteRev.payload_hash,
       );
-      const updatedDetail = await fetchQuoteDetail(token, tenantId, selectedQuote.id);
-      setSelectedQuote(updatedDetail);
+      const updatedDetail = await fetchQuoteDetail(token, tenantId, quoteId);
+      if (quoteSelection.current.isShown(quoteId)) setSelectedQuote(updatedDetail);
       await refreshAll();
       if (onApprovalsChanged) await onApprovalsChanged();
-      setStatusMessage(`Submitted revision ${app.revision_num} for distinct reviewer approval.`);
+      setStatusMessage(
+        quoteMessage(quoteId, `Submitted revision ${app.revision_num} for distinct reviewer approval.`),
+      );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Failed to submit quote");
+      setErrorMessage(
+        quoteMessage(quoteId, err instanceof Error ? err.message : "Failed to submit quote"),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -223,19 +239,23 @@ export function QuoteEditorPanel({
 
   async function handleExportApproved() {
     if (!selectedQuote) return;
+    const quoteId = selectedQuote.id;
     setSubmitting(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
-      const exp = await exportApprovedQuote(token, tenantId, selectedQuote.id);
-      setExportedQuote(exp);
+      const exp = await exportApprovedQuote(token, tenantId, quoteId);
+      // Export text is shown only under its own quote, never under one opened meanwhile.
+      if (quoteSelection.current.isShown(quoteId)) setExportedQuote(exp);
       if (outboundSendEnabled) {
-        const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, selectedQuote.id);
-        setOutboundEffects(effectsRes.items);
+        const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, quoteId);
+        if (quoteSelection.current.isShown(quoteId)) setOutboundEffects(effectsRes.items);
       }
-      setStatusMessage("Generated approved manual export bundle.");
+      setStatusMessage(quoteMessage(quoteId, "Generated approved manual export bundle."));
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Quote export blocked");
+      setErrorMessage(
+        quoteMessage(quoteId, err instanceof Error ? err.message : "Quote export blocked"),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -243,30 +263,36 @@ export function QuoteEditorPanel({
 
   async function handleOutboundSend() {
     if (!selectedQuote || !latestQuoteRev) return;
+    const quoteId = selectedQuote.id;
     setSubmitting(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
-      const sent = await sendApprovedQuote(token, tenantId, selectedQuote.id, {
+      const sent = await sendApprovedQuote(token, tenantId, quoteId, {
         recipient_email: recipientEmail.trim(),
         expected_payload_hash: latestQuoteRev.payload_hash,
         channel: "email_mock",
       });
-      const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, selectedQuote.id);
-      setOutboundEffects(effectsRes.items);
+      const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, quoteId);
+      if (quoteSelection.current.isShown(quoteId)) setOutboundEffects(effectsRes.items);
       setStatusMessage(
-        `Dispatched approved quote rev ${sent.revision} (state: ${sent.state}, event: ${sent.provider_event_id ?? "pending"}).`,
+        quoteMessage(
+          quoteId,
+          `Dispatched approved quote rev ${sent.revision} (state: ${sent.state}, event: ${sent.provider_event_id ?? "pending"}).`,
+        ),
       );
     } catch (err) {
       if (outboundSendEnabled) {
         try {
-          const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, selectedQuote.id);
-          setOutboundEffects(effectsRes.items);
+          const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, quoteId);
+          if (quoteSelection.current.isShown(quoteId)) setOutboundEffects(effectsRes.items);
         } catch {
           // Ignore follow-up read error when original dispatch failed.
         }
       }
-      setErrorMessage(err instanceof Error ? err.message : "Outbound dispatch failed");
+      setErrorMessage(
+        quoteMessage(quoteId, err instanceof Error ? err.message : "Outbound dispatch failed"),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -277,6 +303,7 @@ export function QuoteEditorPanel({
     outcome: "confirmed_sent" | "confirmed_not_sent",
   ) {
     if (!selectedQuote) return;
+    const quoteId = selectedQuote.id;
     setSubmitting(true);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -286,11 +313,18 @@ export function QuoteEditorPanel({
         reason: "Verified manually with outbound provider console",
         expected_version: eff.version,
       });
-      const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, selectedQuote.id);
-      setOutboundEffects(effectsRes.items);
-      setStatusMessage(`Reconciled outbound effect ${reconciled.id.slice(0, 8)} to ${reconciled.state}.`);
+      const effectsRes = await fetchQuoteOutboundEffects(token, tenantId, quoteId);
+      if (quoteSelection.current.isShown(quoteId)) setOutboundEffects(effectsRes.items);
+      setStatusMessage(
+        quoteMessage(
+          quoteId,
+          `Reconciled outbound effect ${reconciled.id.slice(0, 8)} to ${reconciled.state}.`,
+        ),
+      );
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Reconciliation failed");
+      setErrorMessage(
+        quoteMessage(quoteId, err instanceof Error ? err.message : "Reconciliation failed"),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -745,9 +779,14 @@ export function QuoteEditorPanel({
             publishedRates={publishedRates}
             fxRules={fxRules ?? []}
             onRecalculated={async (detail) => {
-              showQuote(detail);
+              // Another quote may have been opened while the new revision was calculated.
+              const message = quoteMessage(
+                detail.id,
+                `Created quote revision ${detail.current_revision} (${detail.status}).`,
+              );
+              if (quoteSelection.current.isShown(detail.id)) showQuote(detail);
               setErrorMessage(null);
-              setStatusMessage(`Created quote revision ${detail.current_revision} (${detail.status}).`);
+              setStatusMessage(message);
               await refreshAll();
               if (onApprovalsChanged) await onApprovalsChanged();
             }}
