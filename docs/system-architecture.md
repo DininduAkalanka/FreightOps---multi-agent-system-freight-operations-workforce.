@@ -64,10 +64,10 @@ Queued jobs run by themselves only when the scheduler is started: `docker compos
 | `ADR-003` | Transactional outbox + Redis + lease-fenced jobs | Prevents lost jobs on broker/worker crashes; atomic compare-and-swap `fencing_token` blocks stale duplicate execution. |
 | `ADR-004` | Deterministic state machines over open loops | Predictable, testable state transitions across extraction, pricing, approvals, and exceptions. |
 | `ADR-005` | Model-agnostic gateway interface | Normalizes typed structured outputs and prevents SDK lock-in or unapproved silent provider failover. |
-| `ADR-006` | Signed webhook forwarding & manual upload first | Avoids heavy OAuth mailbox permissions and verification scope in initial release. |
+| `ADR-006` | Signed webhook forwarding & manual upload first | Avoids heavy OAuth mailbox permissions and verification scope in initial release. Later: read-only mailbox connections behind `ENABLE_NATIVE_MAIL`, off by default. |
 | `ADR-007` | Pure `Decimal` pricing & immutable rate snapshots | Eliminates LLM arithmetic errors and preserves exact reproducible quote auditability. |
 | `ADR-008` | Quarantine-first object storage pipeline | Isolates untrusted attachments before scanning or parsing; blocks malicious files prior to model execution. |
-| `ADR-009` | P0 manual export only (`POST /send` returns `403`) | Zero risk of unapproved outbound customer emails before external send executor gates exist. |
+| `ADR-009` | P0 manual export only (`POST /send` returns `403`) | Zero risk of unapproved outbound customer emails before external send executor gates exist. Later: a gated send behind `ENABLE_OUTBOUND_SEND`, off by default. |
 | `ADR-010` | External OIDC identity boundary | Avoids custom password storage; enforces issuer, audience, expiry, and `amr` MFA claims. |
-| `ADR-011` | `pgvector` deferred until future RAG phase | Keeps P0 data plane simple while supporting future ACL-filtered document retrieval cleanly. |
+| `ADR-011` | `pgvector` deferred until future RAG phase | Keeps P0 data plane simple while supporting future ACL-filtered document retrieval cleanly. Later: guidance search on `pgvector` (migration `0009`) behind `ENABLE_KNOWLEDGE_RAG`, off by default. |
 | `ADR-012` | Containerized deployment ready for managed cloud | Multi-stage API, Celery worker, and Next.js standalone containers run identically in local Compose and staging CI. |
