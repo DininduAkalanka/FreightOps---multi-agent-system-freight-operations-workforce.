@@ -26,6 +26,7 @@ import {
   type InboxFilters,
 } from "@/lib/inbox-triage";
 import { refreshLimit, type PageRequest } from "@/lib/list-paging";
+import { createWorkspaceView } from "@/lib/workspace-view";
 import { formatAuditTimestamp } from "@/lib/provenance";
 import { confirmWorkspaceNavigation, useOnlineStatus } from "@/lib/use-browser-state";
 import {
@@ -181,6 +182,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   const loadingListRef = useRef(false);
   // Any first-page reload or workspace switch supersedes a page that is still in flight.
   const listEpoch = useRef(0);
+  const workspaceView = useRef(createWorkspaceView());
   const loadedCounts = useRef<Partial<Record<PagedListKey, number>>>({});
 
   useEffect(() => {
@@ -258,6 +260,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   }
 
   function resetTenantCollections() {
+    workspaceView.current.replace();
     listEpoch.current += 1;
     loadedCounts.current = {};
     setListCursors(NO_CURSORS);
@@ -284,9 +287,16 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setMailConnections([]);
   }
 
-  async function loadTenantData(token: string, tenantId: string, role: string) {
+  async function loadTenantData(
+    token: string,
+    tenantId: string,
+    role: string,
+  ): Promise<boolean> {
+    // An answer that arrives after a switch or a new sign-in belongs to another workspace.
+    const isCurrent = workspaceView.current.capture();
     setActiveRole(role);
     const aliasPage = await fetchInboundAliases(token, tenantId, reloadRequest("aliases"));
+    if (!isCurrent()) return false;
     showFirstPage("aliases", aliasPage, setAliases);
     if (role !== "tenant_admin") {
       const inboxSeq = ++inboxRequestSeq.current;
@@ -313,6 +323,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
         fetchUsageSummary(token, tenantId),
         fetchDashboardMetrics(token, tenantId),
       ]);
+      if (!isCurrent()) return false;
       // A filter applied while this initial (unfiltered) load was in flight takes precedence.
       if (inboxSeq === inboxRequestSeq.current) showFirstInboxPage(inboxPage);
       showFirstPage("inquiries", inquiryPage, setInquiries);
@@ -333,6 +344,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
         fetchPrivacyExports(token, tenantId),
         fetchDeletionRequests(token, tenantId),
       ]);
+      if (!isCurrent()) return false;
       setEmails([]);
       setInquiries([]);
       setRateVersions([]);
@@ -348,12 +360,14 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     }
     if (capabilities?.p1_capabilities?.knowledge_rag) {
       const docsRes = await fetchKnowledgeDocuments(token, tenantId);
+      if (!isCurrent()) return false;
       setKnowledgeDocuments(docsRes.items);
     } else {
       setKnowledgeDocuments([]);
     }
     if (capabilities?.p2_capabilities?.invoice_reconciliation) {
       const finRes = await fetchInvoiceReconciliations(token, tenantId);
+      if (!isCurrent()) return false;
       setReconciliations(finRes.items);
     } else {
       setReconciliations([]);
@@ -363,10 +377,12 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
       ["tenant_admin", "manager", "coordinator"].includes(role)
     ) {
       const mailRes = await fetchMailConnections(token, tenantId);
+      if (!isCurrent()) return false;
       setMailConnections(mailRes.items);
     } else {
       setMailConnections([]);
     }
+    return true;
   }
 
   async function signInWithToken(rawToken: string, targetTab?: WorkspaceTabId) {
@@ -381,11 +397,13 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setSessionToken(cleanToken);
     setSelectedTenantId("");
     resetTenantCollections();
+    const isCurrent = workspaceView.current.capture();
     try {
       const profile = await fetchMe(cleanToken);
+      if (!isCurrent()) return;
       const first = profile.memberships[0];
       if (first) {
-        await loadTenantData(cleanToken, first.tenant_id, first.role);
+        if (!(await loadTenantData(cleanToken, first.tenant_id, first.role))) return;
         setSelectedTenantId(first.tenant_id);
         if (targetTab) {
           setActiveTab(targetTab);
@@ -395,10 +413,12 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
       }
       setMe(profile);
     } catch (err) {
+      if (!isCurrent()) return;
       setMe(null);
       setErrorMessage(err instanceof Error ? err.message : "Failed to load session");
     } finally {
-      setLoading(false);
+      // A newer sign-in or switch owns the loading state now.
+      if (isCurrent()) setLoading(false);
     }
   }
 
@@ -409,6 +429,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setMe(null);
     setSelectedTenantId("");
     resetTenantCollections();
+    const isCurrent = workspaceView.current.capture();
     try {
       const issued = await issueMockToken({
         subject: persona.subject,
@@ -416,9 +437,11 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
         display_name: persona.display_name,
         mfa_verified: persona.mfa_verified,
       });
+      if (!isCurrent()) return;
       setTokenInput(issued.access_token);
       await signInWithToken(issued.access_token, persona.defaultTab);
     } catch (err) {
+      if (!isCurrent()) return;
       setErrorMessage(err instanceof Error ? err.message : "Failed to issue synthetic mock token");
       setLoading(false);
     }
@@ -432,22 +455,27 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     if (!newTenantId || !sessionToken || !me) return;
     const membership = me.memberships.find((m) => m.tenant_id === newTenantId);
     setLoading(true);
+    const isCurrent = workspaceView.current.capture();
     try {
       await loadTenantData(sessionToken, newTenantId, membership?.role ?? "coordinator");
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Failed to load tenant workspace");
+      if (isCurrent()) {
+        setErrorMessage(err instanceof Error ? err.message : "Failed to load tenant workspace");
+      }
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }
 
   async function handleSelectEmail(emailId: string) {
     if (!selectedTenantId || !sessionToken) return;
     setErrorMessage(null);
+    const isCurrent = workspaceView.current.capture();
     try {
       const detail = await fetchEmailDetail(sessionToken, selectedTenantId, emailId);
-      setSelectedEmail(detail);
+      if (isCurrent()) setSelectedEmail(detail);
     } catch (err) {
+      if (!isCurrent()) return;
       setErrorMessage(err instanceof Error ? err.message : "Failed to load email detail");
     }
   }
@@ -455,18 +483,22 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   async function handleExtractEmail(emailId: string) {
     if (!selectedTenantId || !sessionToken) return;
     setErrorMessage(null);
+    const isCurrent = workspaceView.current.capture();
     try {
       const extracted = await triggerEmailExtraction(sessionToken, selectedTenantId, emailId);
+      if (!isCurrent()) return;
       setSelectedInquiry(extracted);
       const requestSeq = ++inboxRequestSeq.current;
       const [inquiryPage, inboxPage] = await Promise.all([
         fetchInquiries(sessionToken, selectedTenantId, reloadRequest("inquiries")),
         fetchInboxEmails(sessionToken, selectedTenantId, inboxFilters),
       ]);
+      if (!isCurrent()) return;
       showFirstPage("inquiries", inquiryPage, setInquiries);
       if (requestSeq === inboxRequestSeq.current) showFirstInboxPage(inboxPage);
       setActiveTab("inquiries");
     } catch (err) {
+      if (!isCurrent()) return;
       setErrorMessage(err instanceof Error ? err.message : "Failed to extract inquiry");
     }
   }
@@ -533,10 +565,12 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   async function handleSelectInquiry(inquiryId: string) {
     if (!selectedTenantId || !sessionToken) return;
     setErrorMessage(null);
+    const isCurrent = workspaceView.current.capture();
     try {
       const detail = await fetchInquiryDetail(sessionToken, selectedTenantId, inquiryId);
-      setSelectedInquiry(detail);
+      if (isCurrent()) setSelectedInquiry(detail);
     } catch (err) {
+      if (!isCurrent()) return;
       setErrorMessage(err instanceof Error ? err.message : "Failed to load inquiry detail");
     }
   }
@@ -1098,9 +1132,9 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               token={sessionToken}
               tenantId={selectedTenantId}
               role={activeRole}
-              onRecordsChanged={() =>
-                loadTenantData(sessionToken, selectedTenantId, activeRole || "coordinator")
-              }
+              onRecordsChanged={async () => {
+                await loadTenantData(sessionToken, selectedTenantId, activeRole || "coordinator");
+              }}
             />
           ) : null}
 
