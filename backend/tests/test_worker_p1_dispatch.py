@@ -19,7 +19,7 @@ from app.core.config import Settings  # noqa: E402
 from app.core.database import build_session_factory  # noqa: E402
 from app.core.telemetry import telemetry_registry  # noqa: E402
 from app.inbox.models import Email  # noqa: E402
-from app.knowledge.models import KnowledgeDocument  # noqa: E402
+from app.knowledge.models import KnowledgeChunk, KnowledgeDocument  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.shipments.models import Shipment  # noqa: E402
 from app.tracking.models import TrackingEvent  # noqa: E402
@@ -293,9 +293,15 @@ def test_worker_tracking_refresh_and_knowledge_approval_guard(
     app_res = client.post(
         f"/api/v1/knowledge/documents/{doc_id}/approve",
         headers=h_admin,
-        json={"expected_version": doc_ver, "expected_sha256": doc_sha},
+        json={"expected_doc_version": doc_ver, "expected_source_sha256": doc_sha},
     )
     assert app_res.status_code == 200
+    # Damage the stored search data, so the refresh has something to repair.
+    with session_factory() as db:
+        chunk = db.scalars(select(KnowledgeChunk).where(KnowledgeChunk.document_id == doc_id)).one()
+        indexed = list(chunk.embedding)
+        chunk.embedding = [0.0] * len(indexed)
+        db.commit()
 
     ok_job = client.post(
         "/api/v1/jobs",
@@ -316,6 +322,8 @@ def test_worker_tracking_refresh_and_knowledge_approval_guard(
         )
         assert refreshed_doc is not None
         assert refreshed_doc.status == "approved"
+        chunk = db.scalars(select(KnowledgeChunk).where(KnowledgeChunk.document_id == doc_id)).one()
+        assert list(chunk.embedding) == indexed
 
         # Verify unknown workflow types fail closed directly into dead_letter.
         bad_job = Job(

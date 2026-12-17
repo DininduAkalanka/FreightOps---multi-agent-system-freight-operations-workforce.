@@ -19,6 +19,7 @@ from app.core.config import Settings
 from app.core.errors import AppProblemError, FieldErrorDetail
 from app.knowledge.embeddings import (
     chunk_knowledge_document,
+    compute_chunk_embedding,
     compute_deterministic_embedding,
     cosine_similarity,
     keyword_recall_score,
@@ -392,11 +393,8 @@ def approve_knowledge_document(
         )
 
     if (
-        payload.expected_doc_version is not None
-        and payload.expected_doc_version != doc.doc_version
-    ) or (
-        payload.expected_source_sha256 is not None
-        and payload.expected_source_sha256 != doc.source_sha256
+        payload.expected_doc_version != doc.doc_version
+        or payload.expected_source_sha256 != doc.source_sha256
     ):
         raise AppProblemError(
             status_code=status.HTTP_409_CONFLICT,
@@ -561,13 +559,15 @@ def refresh_knowledge_document_embeddings(
             select(KnowledgeChunk).where(
                 KnowledgeChunk.tenant_id == tenant_id,
                 KnowledgeChunk.document_id == doc.id,
-                KnowledgeChunk.status == "approved",
+                KnowledgeChunk.status == "active",
             )
         ).all()
     )
     now = datetime.now(tz=UTC)
     for chunk in chunks:
-        chunk.embedding = compute_deterministic_embedding(chunk.content)
+        chunk.embedding = compute_chunk_embedding(
+            title=doc.title, heading=chunk.section_heading, content=chunk.content
+        )
     doc.updated_at = now
 
     record_audit_event(

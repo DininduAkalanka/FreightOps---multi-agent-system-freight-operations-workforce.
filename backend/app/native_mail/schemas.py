@@ -5,13 +5,15 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.integrations.native_mail import MailProvider
 
 
 class MailOAuthStartIn(BaseModel):
     """Initiate least-privilege OAuth consent flow for a tenant operations mailbox."""
+
+    model_config = ConfigDict(extra="forbid")
 
     provider: MailProvider
     mailbox_address: str = Field(min_length=5, max_length=320)
@@ -35,6 +37,8 @@ class MailOAuthStartOut(BaseModel):
 class MailOAuthCallbackIn(BaseModel):
     """Complete OAuth consent exchange with exact state and account binding check."""
 
+    model_config = ConfigDict(extra="forbid")
+
     state: str = Field(min_length=8, max_length=256)
     code: str = Field(min_length=3, max_length=256)
     account_binding: str = Field(min_length=2, max_length=128)
@@ -42,6 +46,8 @@ class MailOAuthCallbackIn(BaseModel):
 
 class MailOAuthRevokeIn(BaseModel):
     """Revoke active OAuth mailbox token immediately."""
+
+    model_config = ConfigDict(extra="forbid")
 
     reason: str = Field(min_length=3, max_length=300)
 

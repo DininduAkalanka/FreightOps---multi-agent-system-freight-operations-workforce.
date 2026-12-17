@@ -3075,6 +3075,7 @@
         "type": "object"
       },
       "InvoiceLineInput": {
+        "additionalProperties": false,
         "description": "Single vendor invoice charge line mapped by charge code.",
         "properties": {
           "amount": {
@@ -3145,10 +3146,10 @@
         "type": "object"
       },
       "InvoiceReconciliationAckIn": {
+        "additionalProperties": false,
         "description": "MFA human acknowledgment of variance findings (never authorizes payment).",
         "properties": {
           "expected_version": {
-            "default": 1,
             "minimum": 1.0,
             "title": "Expected Version",
             "type": "integer"
@@ -3161,12 +3162,14 @@
           }
         },
         "required": [
-          "review_note"
+          "review_note",
+          "expected_version"
         ],
         "title": "InvoiceReconciliationAckIn",
         "type": "object"
       },
       "InvoiceReconciliationCreateIn": {
+        "additionalProperties": false,
         "description": "Compare a vendor invoice against an approved quotation revision.",
         "properties": {
           "document_id": {
@@ -3725,38 +3728,30 @@
         "type": "object"
       },
       "KnowledgeDocumentApproveIn": {
+        "additionalProperties": false,
         "description": "Explicit dual-control approval bound to exact document version and SHA-256.",
         "properties": {
           "expected_doc_version": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Doc Version"
+            "minimum": 1.0,
+            "title": "Expected Doc Version",
+            "type": "integer"
           },
           "expected_source_sha256": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "minLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Source Sha256"
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Expected Source Sha256",
+            "type": "string"
           }
         },
+        "required": [
+          "expected_doc_version",
+          "expected_source_sha256"
+        ],
         "title": "KnowledgeDocumentApproveIn",
         "type": "object"
       },
       "KnowledgeDocumentCreateIn": {
+        "additionalProperties": false,
         "description": "Create a draft SOP, policy, or service guidance document for chunking & approval.",
         "properties": {
           "acl_roles": {
@@ -3937,6 +3932,7 @@
         "type": "object"
       },
       "KnowledgeDocumentReindexIn": {
+        "additionalProperties": false,
         "description": "Reindex document content/ACL under a new explicit draft version.",
         "properties": {
           "acl_roles": {
@@ -3968,6 +3964,7 @@
         "type": "object"
       },
       "KnowledgeDocumentRevokeIn": {
+        "additionalProperties": false,
         "description": "Revoke an SOP document and immediately purge all indexed vector chunks.",
         "properties": {
           "reason": {
@@ -3984,6 +3981,7 @@
         "type": "object"
       },
       "KnowledgeQueryIn": {
+        "additionalProperties": false,
         "description": "Scoped SOP / guidance RAG query.",
         "properties": {
           "max_results": {
@@ -4063,6 +4061,7 @@
         "type": "object"
       },
       "MailOAuthCallbackIn": {
+        "additionalProperties": false,
         "description": "Complete OAuth consent exchange with exact state and account binding check.",
         "properties": {
           "account_binding": {
@@ -4212,6 +4211,7 @@
         "type": "object"
       },
       "MailOAuthRevokeIn": {
+        "additionalProperties": false,
         "description": "Revoke active OAuth mailbox token immediately.",
         "properties": {
           "reason": {
@@ -4228,6 +4228,7 @@
         "type": "object"
       },
       "MailOAuthStartIn": {
+        "additionalProperties": false,
         "description": "Initiate least-privilege OAuth consent flow for a tenant operations mailbox.",
         "properties": {
           "account_binding": {
@@ -4972,10 +4973,10 @@
         "type": "object"
       },
       "OutboundEffectReconcileIn": {
+        "additionalProperties": false,
         "description": "Human MFA reconciliation decision for an UNKNOWN_EFFECT frozen dispatch.",
         "properties": {
           "expected_version": {
-            "default": 1,
             "minimum": 1.0,
             "title": "Expected Version",
             "type": "integer"
@@ -5009,7 +5010,8 @@
         },
         "required": [
           "outcome",
-          "reason"
+          "reason",
+          "expected_version"
         ],
         "title": "OutboundEffectReconcileIn",
         "type": "object"
@@ -5511,6 +5513,7 @@
         "type": "object"
       },
       "QuoteOutboundSendIn": {
+        "additionalProperties": false,
         "description": "Explicit hash-bound outbound quotation dispatch payload.",
         "properties": {
           "channel": {

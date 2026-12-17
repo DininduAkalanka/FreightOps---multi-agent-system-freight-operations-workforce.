@@ -237,7 +237,7 @@ def test_tc27_sop_dual_control_acl_before_ranking_and_cross_tenant_isolation(
             "Authorization": f"Bearer {reviewer_tok}",
             "X-Tenant-ID": str(seeded_tenants.tenant_a_id),
         },
-        json={"expected_doc_version": 1},
+        json={"expected_doc_version": 1, "expected_source_sha256": restricted_doc["source_sha256"]},
     )
     assert approve_restricted.status_code == 200
 
@@ -403,7 +403,7 @@ def test_tc27_reindex_contradiction_domain_boundary_injection_and_kill_switch(
         rag_client.post(
             f"/api/v1/knowledge/documents/{d1['id']}/approve",
             headers=headers_admin_a,
-            json={"expected_doc_version": 1},
+            json={"expected_doc_version": 1, "expected_source_sha256": d1["source_sha256"]},
         ).status_code
         == 200
     )
@@ -411,7 +411,7 @@ def test_tc27_reindex_contradiction_domain_boundary_injection_and_kill_switch(
         rag_client.post(
             f"/api/v1/knowledge/documents/{d2['id']}/approve",
             headers=headers_admin_a,
-            json={"expected_doc_version": 1},
+            json={"expected_doc_version": 1, "expected_source_sha256": d2["source_sha256"]},
         ).status_code
         == 200
     )

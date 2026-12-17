@@ -6,13 +6,15 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 KnowledgeCategory = Literal["sop", "policy", "service_guidance", "quote_precedent"]
 
 
 class KnowledgeDocumentCreateIn(BaseModel):
     """Create a draft SOP, policy, or service guidance document for chunking & approval."""
+
+    model_config = ConfigDict(extra="forbid")
 
     title: str = Field(min_length=3, max_length=200)
     doc_category: KnowledgeCategory = "sop"
@@ -32,12 +34,16 @@ class KnowledgeDocumentCreateIn(BaseModel):
 class KnowledgeDocumentApproveIn(BaseModel):
     """Explicit dual-control approval bound to exact document version and SHA-256."""
 
-    expected_doc_version: int | None = Field(default=None, ge=1)
-    expected_source_sha256: str | None = Field(default=None, min_length=64, max_length=64)
+    model_config = ConfigDict(extra="forbid")
+
+    expected_doc_version: int = Field(ge=1)
+    expected_source_sha256: str = Field(min_length=64, max_length=64)
 
 
 class KnowledgeDocumentReindexIn(BaseModel):
     """Reindex document content/ACL under a new explicit draft version."""
+
+    model_config = ConfigDict(extra="forbid")
 
     acl_roles: list[str] | None = Field(default=None, min_length=1)
     content: str = Field(min_length=10, max_length=100_000)
@@ -45,6 +51,8 @@ class KnowledgeDocumentReindexIn(BaseModel):
 
 class KnowledgeDocumentRevokeIn(BaseModel):
     """Revoke an SOP document and immediately purge all indexed vector chunks."""
+
+    model_config = ConfigDict(extra="forbid")
 
     reason: str = Field(min_length=3, max_length=300)
 
@@ -91,6 +99,8 @@ class KnowledgeDocumentListOut(BaseModel):
 
 class KnowledgeQueryIn(BaseModel):
     """Scoped SOP / guidance RAG query."""
+
+    model_config = ConfigDict(extra="forbid")
 
     query: str = Field(min_length=3, max_length=1000)
     max_results: int = Field(default=3, ge=1, le=5)
