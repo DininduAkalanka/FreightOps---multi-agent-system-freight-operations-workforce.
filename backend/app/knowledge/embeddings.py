@@ -137,6 +137,11 @@ def compute_deterministic_embedding(
     return [round(v / norm, 6) for v in vec]
 
 
+def compute_chunk_embedding(*, title: str, heading: str | None, content: str) -> list[float]:
+    """Embed a chunk with its title and heading; first indexing and refresh must agree."""
+    return compute_deterministic_embedding(f"{title} {heading or ''} {content}".strip())
+
+
 def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     """Compute bounded cosine similarity between two unit vectors."""
     if len(vec_a) != len(vec_b) or not vec_a:
@@ -213,7 +218,6 @@ def chunk_knowledge_document(
         while start < len(words):
             window = " ".join(words[start : start + max_words]).strip()
             if window:
-                embed_input = f"{title} {heading or ''} {window}".strip()
                 drafts.append(
                     ChunkDraft(
                         page_number=page_num,
@@ -221,7 +225,9 @@ def chunk_knowledge_document(
                         section_heading=heading,
                         content=window,
                         content_sha256=hashlib.sha256(window.encode("utf-8")).hexdigest(),
-                        embedding=compute_deterministic_embedding(embed_input),
+                        embedding=compute_chunk_embedding(
+                            title=title, heading=heading, content=window
+                        ),
                         injection_flagged=base_injection,
                     )
                 )

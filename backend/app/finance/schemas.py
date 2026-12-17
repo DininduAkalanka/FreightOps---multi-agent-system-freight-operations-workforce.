@@ -6,11 +6,13 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class InvoiceLineInput(BaseModel):
     """Single vendor invoice charge line mapped by charge code."""
+
+    model_config = ConfigDict(extra="forbid")
 
     charge_code: str = Field(min_length=1, max_length=64)
     description: str = Field(default="", max_length=200)
@@ -19,6 +21,8 @@ class InvoiceLineInput(BaseModel):
 
 class InvoiceReconciliationCreateIn(BaseModel):
     """Compare a vendor invoice against an approved quotation revision."""
+
+    model_config = ConfigDict(extra="forbid")
 
     quote_id: uuid.UUID
     document_id: uuid.UUID | None = None
@@ -49,8 +53,10 @@ class InvoiceLineVarianceOut(BaseModel):
 class InvoiceReconciliationAckIn(BaseModel):
     """MFA human acknowledgment of variance findings (never authorizes payment)."""
 
+    model_config = ConfigDict(extra="forbid")
+
     review_note: str = Field(min_length=3, max_length=500)
-    expected_version: int = Field(default=1, ge=1)
+    expected_version: int = Field(ge=1)
 
 
 class InvoiceReconciliationOut(BaseModel):

@@ -6,11 +6,13 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class QuoteOutboundSendIn(BaseModel):
     """Explicit hash-bound outbound quotation dispatch payload."""
+
+    model_config = ConfigDict(extra="forbid")
 
     recipient_email: str = Field(min_length=5, max_length=320)
     expected_payload_hash: str = Field(min_length=64, max_length=64)
@@ -21,10 +23,12 @@ class QuoteOutboundSendIn(BaseModel):
 class OutboundEffectReconcileIn(BaseModel):
     """Human MFA reconciliation decision for an UNKNOWN_EFFECT frozen dispatch."""
 
+    model_config = ConfigDict(extra="forbid")
+
     outcome: Literal["confirmed_sent", "confirmed_not_sent"]
     reason: str = Field(min_length=3, max_length=500)
     provider_event_id: str | None = Field(default=None, max_length=160)
-    expected_version: int = Field(default=1, ge=1)
+    expected_version: int = Field(ge=1)
 
 
 class OutboundEffectOut(BaseModel):
