@@ -26,7 +26,7 @@ import {
   type InboxFilters,
 } from "@/lib/inbox-triage";
 import { refreshLimit, type PageRequest } from "@/lib/list-paging";
-import { createWorkspaceView } from "@/lib/workspace-view";
+import { createWorkspaceView, workspaceKey } from "@/lib/workspace-view";
 import { formatAuditTimestamp } from "@/lib/provenance";
 import { confirmWorkspaceNavigation, useOnlineStatus } from "@/lib/use-browser-state";
 import {
@@ -184,6 +184,21 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   const listEpoch = useRef(0);
   const workspaceView = useRef(createWorkspaceView());
   const loadedCounts = useRef<Partial<Record<PagedListKey, number>>>({});
+  // The workspace this render shows. Callbacks handed to a screen keep it, so a screen left
+  // behind by a switch or a new sign-in can no longer change the workspace now on screen.
+  const viewKey = workspaceKey(sessionToken, selectedTenantId);
+
+  function stillShown(): boolean {
+    return workspaceView.current.shows(viewKey);
+  }
+
+  function forThisView<A extends unknown[]>(
+    handler: (...args: A) => unknown,
+  ): (...args: A) => Promise<void> {
+    return async (...args: A) => {
+      if (stillShown()) await handler(...args);
+    };
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -293,7 +308,8 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     role: string,
   ): Promise<boolean> {
     // An answer that arrives after a switch or a new sign-in belongs to another workspace.
-    const isCurrent = workspaceView.current.capture();
+    const isCurrent = workspaceView.current.capture(workspaceKey(token, tenantId));
+    if (!isCurrent()) return false;
     setActiveRole(role);
     const aliasPage = await fetchInboundAliases(token, tenantId, reloadRequest("aliases"));
     if (!isCurrent()) return false;
@@ -403,6 +419,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
       if (!isCurrent()) return;
       const first = profile.memberships[0];
       if (first) {
+        workspaceView.current.show(workspaceKey(cleanToken, first.tenant_id));
         if (!(await loadTenantData(cleanToken, first.tenant_id, first.role))) return;
         setSelectedTenantId(first.tenant_id);
         if (targetTab) {
@@ -454,8 +471,10 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setErrorMessage(null);
     if (!newTenantId || !sessionToken || !me) return;
     const membership = me.memberships.find((m) => m.tenant_id === newTenantId);
+    const workspace = workspaceKey(sessionToken, newTenantId);
+    workspaceView.current.show(workspace);
     setLoading(true);
-    const isCurrent = workspaceView.current.capture();
+    const isCurrent = workspaceView.current.capture(workspace);
     try {
       await loadTenantData(sessionToken, newTenantId, membership?.role ?? "coordinator");
     } catch (err) {
@@ -470,7 +489,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   async function handleSelectEmail(emailId: string) {
     if (!selectedTenantId || !sessionToken) return;
     setErrorMessage(null);
-    const isCurrent = workspaceView.current.capture();
+    const isCurrent = workspaceView.current.capture(viewKey);
     try {
       const detail = await fetchEmailDetail(sessionToken, selectedTenantId, emailId);
       if (isCurrent()) setSelectedEmail(detail);
@@ -483,7 +502,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   async function handleExtractEmail(emailId: string) {
     if (!selectedTenantId || !sessionToken) return;
     setErrorMessage(null);
-    const isCurrent = workspaceView.current.capture();
+    const isCurrent = workspaceView.current.capture(viewKey);
     try {
       const extracted = await triggerEmailExtraction(sessionToken, selectedTenantId, emailId);
       if (!isCurrent()) return;
@@ -565,7 +584,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   async function handleSelectInquiry(inquiryId: string) {
     if (!selectedTenantId || !sessionToken) return;
     setErrorMessage(null);
-    const isCurrent = workspaceView.current.capture();
+    const isCurrent = workspaceView.current.capture(viewKey);
     try {
       const detail = await fetchInquiryDetail(sessionToken, selectedTenantId, inquiryId);
       if (isCurrent()) setSelectedInquiry(detail);
@@ -1046,20 +1065,22 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
 
           {me && selectedTenantId && activeTab === "inquiries" ? (
             <InquiryReviewPanel
+              key={selectedTenantId}
               token={sessionToken}
               tenantId={selectedTenantId}
               role={activeRole}
               inquiries={inquiries}
               selectedInquiry={selectedInquiry}
-              onSelectInquiry={handleSelectInquiry}
-              onInquiryUpdated={handleInquiryUpdated}
-              onInquiryCreated={handleInquiryCreated}
+              onSelectInquiry={forThisView(handleSelectInquiry)}
+              onInquiryUpdated={forThisView(handleInquiryUpdated)}
+              onInquiryCreated={forThisView(handleInquiryCreated)}
               loadMore={loadMoreBar("inquiries", "inquiries", inquiries, fetchInquiries, setInquiries)}
             />
           ) : null}
 
           {me && selectedTenantId && activeTab === "quotations" ? (
             <QuoteEditorPanel
+              key={selectedTenantId}
               token={sessionToken}
               tenantId={selectedTenantId}
               role={activeRole || "coordinator"}
@@ -1067,18 +1088,20 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               inquiries={inquiries}
               rateVersions={rateVersions}
               quotes={quotes}
-              onDataRefresh={async () => {
+              onDataRefresh={forThisView(async () => {
                 const [ratesPage, quotesPage] = await Promise.all([
                   fetchRateVersions(sessionToken, selectedTenantId, reloadRequest("rateVersions")),
                   fetchQuotes(sessionToken, selectedTenantId, reloadRequest("quotes")),
                 ]);
+                if (!stillShown()) return;
                 showFirstPage("rateVersions", ratesPage, setRateVersions);
                 showFirstPage("quotes", quotesPage, setQuotes);
-              }}
-              onApprovalsChanged={async () => {
+              })}
+              onApprovalsChanged={forThisView(async () => {
                 const page = await fetchApprovals(sessionToken, selectedTenantId, reloadRequest("approvals"));
+                if (!stillShown()) return;
                 showFirstPage("approvals", page, setApprovals);
-              }}
+              })}
               inquiriesLoadMore={loadMoreBar("inquiries", "inquiries", inquiries, fetchInquiries, setInquiries)}
               ratesLoadMore={loadMoreBar("rateVersions", "rate versions", rateVersions, fetchRateVersions, setRateVersions)}
               quotesLoadMore={loadMoreBar("quotes", "quotes", quotes, fetchQuotes, setQuotes)}
@@ -1087,23 +1110,26 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
 
           {me && selectedTenantId && activeTab === "review" ? (
             <ReviewQueuePanel
+              key={selectedTenantId}
               token={sessionToken}
               tenantId={selectedTenantId}
               approvals={approvals}
-              onDecisionRecorded={async () => {
+              onDecisionRecorded={forThisView(async () => {
                 const [appPage, qPage] = await Promise.all([
                   fetchApprovals(sessionToken, selectedTenantId, reloadRequest("approvals")),
                   fetchQuotes(sessionToken, selectedTenantId, reloadRequest("quotes")),
                 ]);
+                if (!stillShown()) return;
                 showFirstPage("approvals", appPage, setApprovals);
                 showFirstPage("quotes", qPage, setQuotes);
-              }}
+              })}
               loadMore={loadMoreBar("approvals", "approval requests", approvals, fetchApprovals, setApprovals)}
             />
           ) : null}
 
           {me && selectedTenantId && (activeTab === "operations" || activeTab === "analytics") ? (
             <OpsWorkspacePanel
+              key={selectedTenantId}
               token={sessionToken}
               tenantId={selectedTenantId}
               trackingEnabled={Boolean(capabilities?.p1_capabilities?.carrier_tracking)}
@@ -1115,14 +1141,14 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               customersLoadMore={loadMoreBar("customers", "customers", customers, fetchCustomers, setCustomers)}
               shipmentsLoadMore={loadMoreBar("shipments", "shipments", shipments, fetchShipments, setShipments)}
               exceptionsLoadMore={loadMoreBar("exceptions", "exceptions", exceptions, fetchExceptions, setExceptions)}
-              onRefresh={async () => {
+              onRefresh={forThisView(async () => {
                 const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
                 await loadTenantData(
                   sessionToken,
                   selectedTenantId,
                   membership?.role ?? "coordinator",
                 );
-              }}
+              })}
             />
           ) : null}
 
@@ -1132,14 +1158,15 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               token={sessionToken}
               tenantId={selectedTenantId}
               role={activeRole}
-              onRecordsChanged={async () => {
+              onRecordsChanged={forThisView(async () => {
                 await loadTenantData(sessionToken, selectedTenantId, activeRole || "coordinator");
-              }}
+              })}
             />
           ) : null}
 
           {me && selectedTenantId && activeTab === "finance" ? (
             <InvoiceReconciliationPanel
+              key={selectedTenantId}
               token={sessionToken}
               tenantId={selectedTenantId}
               role={activeRole || "coordinator"}
@@ -1147,32 +1174,33 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               quotes={quotes}
               reconciliations={reconciliations}
               quotesLoadMore={loadMoreBar("quotes", "quotes", quotes, fetchQuotes, setQuotes)}
-              onRefresh={async () => {
+              onRefresh={forThisView(async () => {
                 const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
                 await loadTenantData(
                   sessionToken,
                   selectedTenantId,
                   membership?.role ?? "coordinator",
                 );
-              }}
+              })}
             />
           ) : null}
 
           {me && selectedTenantId && activeTab === "knowledge" ? (
             <KnowledgeRagPanel
+              key={selectedTenantId}
               token={sessionToken}
               tenantId={selectedTenantId}
               role={activeRole || "coordinator"}
               ragEnabled={Boolean(capabilities?.p1_capabilities?.knowledge_rag)}
               documents={knowledgeDocuments}
-              onRefresh={async () => {
+              onRefresh={forThisView(async () => {
                 const membership = me.memberships.find((m) => m.tenant_id === selectedTenantId);
                 await loadTenantData(
                   sessionToken,
                   selectedTenantId,
                   membership?.role ?? "coordinator",
                 );
-              }}
+              })}
             />
           ) : null}
 
@@ -1209,29 +1237,31 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
                   role={activeRole}
                   currentUserId={me.user_id}
                   usage={usageSummary}
-                  onUsageChanged={setUsageSummary}
+                  onUsageChanged={forThisView(setUsageSummary)}
                 />
               ) : null}
 
               {activeRole === "tenant_admin" ? (
                 <div className="space-y-6">
                   <NativeMailPanel
+                    key={selectedTenantId}
                     token={sessionToken}
                     tenantId={selectedTenantId}
                     nativeMailEnabled={Boolean(capabilities?.p1_capabilities?.native_mail)}
                     connections={mailConnections}
-                    onRefresh={async () => {
+                    onRefresh={forThisView(async () => {
                       await loadTenantData(sessionToken, selectedTenantId, activeRole);
-                    }}
+                    })}
                   />
                   <PrivacyGovernancePanel
+                    key={selectedTenantId}
                     token={sessionToken}
                     tenantId={selectedTenantId}
                     exportsList={privacyExports}
                     deletionRequests={deletionRequests}
-                    onRefresh={async () => {
+                    onRefresh={forThisView(async () => {
                       await loadTenantData(sessionToken, selectedTenantId, activeRole);
-                    }}
+                    })}
                   />
                 </div>
               ) : (
