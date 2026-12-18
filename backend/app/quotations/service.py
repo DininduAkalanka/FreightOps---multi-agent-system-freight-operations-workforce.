@@ -467,7 +467,10 @@ def create_quote(
             request_hash=req_hash,
         )
         if cached is not None:
-            return QuoteDetailOut.model_validate(cached[1])
+            # Only the ID is kept for a key: return the quote as it is now.
+            return get_quote_detail(
+                db, tenant_id=ctx.tenant_id, quote_id=uuid.UUID(str(cached[1]["id"]))
+            )
 
     _, inq_rev = _load_confirmed_inquiry_revision(
         db,
@@ -577,7 +580,7 @@ def create_quote(
             idempotency_key=idempotency_key,
             request_hash=req_hash,
             response_status=status.HTTP_201_CREATED,
-            response_body=detail.model_dump(mode="json"),
+            response_body={"id": str(detail.id)},
         )
     db.commit()
     return detail
