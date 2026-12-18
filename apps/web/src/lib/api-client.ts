@@ -2,11 +2,20 @@ import type { ManualInquiryRequest } from "./manual-inquiry-draft";
 import type { PricingRuleRequest } from "./pricing-rule-draft";
 import { fetchOrNetworkProblem, toApiProblemError } from "./api-problem";
 import { pageQuery, type PageRequest } from "./list-paging";
+import { createRetryKeys, retrySafeFetch } from "./retry-keys";
 import { EMPTY_INBOX_FILTERS, inboxFilterQuery, type EmailReviewReason, type InboxFilters } from "./inbox-triage";
 
+/** Marks a create the server makes retry-safe: it is sent with the key for its change. */
+const RETRY_SAFE = true;
+const retryKeys = createRetryKeys();
+
 /** All API calls go through this so transport failures surface as typed `network` problems. */
-const apiFetch = (action: string, input: string, init?: RequestInit) =>
-  fetchOrNetworkProblem(action, input, init);
+const apiFetch = (action: string, input: string, init?: RequestInit, retrySafe = false) =>
+  retrySafe && init
+    ? retrySafeFetch(retryKeys, input, init, (url, options) =>
+        fetchOrNetworkProblem(action, url, options),
+      )
+    : fetchOrNetworkProblem(action, input, init);
 
 import { documentListQuery } from "./documents";
 export { ApiProblemError } from "./api-problem";
@@ -654,7 +663,7 @@ export async function createManualInquiry(
     },
     body: JSON.stringify(payload),
     cache: "no-store",
-  });
+  }, RETRY_SAFE);
   if (!response.ok) {
     throw await toApiProblemError("Manual request entry", response);
   }
@@ -954,7 +963,7 @@ export async function createQuote(
     },
     body: JSON.stringify(payload),
     cache: "no-store",
-  });
+  }, RETRY_SAFE);
   if (!response.ok) {
     throw await toApiProblemError("Quote creation", response);
   }
@@ -1130,7 +1139,7 @@ export async function createCustomer(
     },
     body: JSON.stringify(payload),
     cache: "no-store",
-  });
+  }, RETRY_SAFE);
   if (!response.ok) {
     throw await toApiProblemError("Customer creation", response);
   }
@@ -1437,7 +1446,7 @@ export async function createShipment(
     },
     body: JSON.stringify(payload),
     cache: "no-store",
-  });
+  }, RETRY_SAFE);
   if (!response.ok) {
     throw await toApiProblemError("Shipment creation", response);
   }
@@ -1693,7 +1702,7 @@ export async function createInvitation(
     },
     body: JSON.stringify({ email, role }),
     cache: "no-store",
-  });
+  }, RETRY_SAFE);
   if (!response.ok) {
     throw await toApiProblemError("Invitation", response);
   }
