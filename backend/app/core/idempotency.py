@@ -8,7 +8,7 @@ import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Protocol
 
 from fastapi import Header, status
 from pydantic import BaseModel
@@ -34,6 +34,14 @@ IdempotencyKey = Annotated[
     str | None,
     Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"),
 ]
+
+
+class _Created(Protocol):
+    """A create response: only its ID is kept for a key."""
+
+    @property
+    def id(self) -> uuid.UUID: ...
+
 
 #: Stored for a key whose request has created its record but not yet saved its response.
 _PENDING_STATUS = 0
@@ -144,7 +152,7 @@ def store_idempotent_response(
     session.add(record)
 
 
-def run_idempotent_create[Model: BaseModel](
+def run_idempotent_create[Model: _Created](
     session: Session,
     *,
     tenant_id: uuid.UUID,
@@ -152,17 +160,20 @@ def run_idempotent_create[Model: BaseModel](
     route: str,
     idempotency_key: str | None,
     payload: BaseModel,
-    response_model: type[Model],
     response_status: int,
     create: Callable[[], Model],
+    load: Callable[[uuid.UUID], Model],
 ) -> Model:
     """Run ``create`` at most once per key, for create routes whose service commits itself.
 
     Before ``create`` runs, a pending record for the key joins the same transaction, so it is
     committed together with the new record or rolled back with it. A copy that arrives
     meanwhile waits for that commit, then sees the pending record and is told the first request
-    is still in progress instead of creating again. The response is stored afterwards and
-    returned to every later retry. Without a key, ``create`` simply runs.
+    is still in progress instead of creating again. Without a key, ``create`` simply runs.
+
+    Only the new record's ID is kept for the key, never its content: a retry gets the record as
+    it is now through ``load``, so a later privacy deletion or correction is never undone by a
+    stored copy, and the ledger holds no names, contacts or prices.
     """
     if idempotency_key is None:
         return create()
@@ -194,7 +205,7 @@ def run_idempotent_create[Model: BaseModel](
                     " Check the list before trying again with a new key."
                 ),
             )
-        return response_model.model_validate(cached[1])
+        return load(uuid.UUID(str(cached[1]["id"])))
     record_id = uuid.uuid4()
     session.add(
         IdempotencyRecord(
@@ -214,7 +225,7 @@ def run_idempotent_create[Model: BaseModel](
     if record is None:  # pragma: no cover - committed with the created record above
         raise RuntimeError("Idempotency record missing after create")
     record.response_status = response_status
-    record.response_body = result.model_dump(mode="json")
+    record.response_body = {"id": str(result.id)}
     session.commit()
     return result
 

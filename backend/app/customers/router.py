@@ -156,9 +156,9 @@ def create_customer_endpoint(
         route="POST:/api/v1/customers",
         idempotency_key=idempotency_key,
         payload=payload,
-        response_model=CustomerOut,
         response_status=status.HTTP_201_CREATED,
         create=lambda: create_customer(db, ctx=ctx, payload=payload, correlation_id=trace_id),
+        load=lambda customer_id: get_customer_endpoint(customer_id, ctx, db),
     )
 
 

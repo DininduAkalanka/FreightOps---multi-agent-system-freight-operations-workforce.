@@ -16,6 +16,7 @@ from app.core.idempotency import IdempotencyRecord
 from app.customers.models import Customer
 from app.exceptions.models import ExceptionRecord
 from app.inquiries.models import Inquiry
+from app.privacy.service import _apply_tombstone_scrub
 from app.shipments.models import Shipment
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -137,7 +138,8 @@ def test_retry_with_the_same_key_acts_once(
 
     assert first.status_code == 201, first.text
     assert again.status_code == 201, again.text
-    assert again.json() == first.json()
+    # The retry returns the same record, read as it is now.
+    assert again.json()["id"] == first.json()["id"]
     assert _count(sqlite_engine, model) == before + 1
 
     # The same key with a different body is a mistake and is refused, not applied.
@@ -238,3 +240,63 @@ def test_keys_are_bounded_and_plain(
     res = client.post(path, headers=raw_headers, json={})
     assert res.status_code == 422, res.text
     assert "Idempotency-Key" in res.text or "idempotency" in res.text.lower()
+
+
+@pytest.mark.parametrize("case", sorted(_CASES))
+def test_a_kept_key_stores_no_copy_of_the_record(
+    case: str,
+    client: TestClient,
+    sqlite_engine: Engine,
+    mock_oidc: MockOIDCAdapter,
+    seeded_tenants: SeededTenants,
+) -> None:
+    path, _, make_body = _CASES[case]
+    headers = _headers(mock_oidc, seeded_tenants.tenant_a_id)
+    created = client.post(
+        path,
+        headers={**headers, "Idempotency-Key": f"copy-{case}"},
+        json=make_body(client, headers),
+    )
+    assert created.status_code == 201, created.text
+    with Session(sqlite_engine) as db:
+        bodies = list(db.scalars(select(IdempotencyRecord.response_body)))
+    # Only the new record's ID is kept for the key: no names, contacts or other content.
+    assert bodies == [{"id": created.json()["id"]}]
+
+
+def test_a_retry_after_privacy_deletion_returns_the_redacted_record(
+    client: TestClient,
+    sqlite_engine: Engine,
+    mock_oidc: MockOIDCAdapter,
+    seeded_tenants: SeededTenants,
+) -> None:
+    headers = {
+        **_headers(mock_oidc, seeded_tenants.tenant_a_id),
+        "Idempotency-Key": "deleted-customer",
+    }
+    body = {
+        "name": "Private Shipper Ltd",
+        "external_ref": "PRIVATE-1",
+        "contact_email": "private.person@shipper.example.invalid",
+        "contact_name": "Private Person",
+    }
+    created = client.post("/api/v1/customers", headers=headers, json=body)
+    assert created.status_code == 201, created.text
+    with Session(sqlite_engine) as db:
+        assert _apply_tombstone_scrub(
+            db,
+            tenant_id=seeded_tenants.tenant_a_id,
+            target_table="customers",
+            target_id=uuid.UUID(created.json()["id"]),
+        )
+        db.commit()
+
+    retried = client.post("/api/v1/customers", headers=headers, json=body)
+
+    assert retried.status_code == 201, retried.text
+    assert retried.json()["id"] == created.json()["id"]
+    assert "Private Shipper" not in retried.text
+    assert "private.person" not in retried.text
+    assert "Private Person" not in retried.text
+    assert retried.json()["name"] == "[REDACTED]"
+    assert retried.json()["contact_email"] == "deleted@redacted.invalid"

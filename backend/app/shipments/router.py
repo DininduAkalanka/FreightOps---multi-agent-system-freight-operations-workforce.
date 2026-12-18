@@ -184,8 +184,7 @@ def update_shipment(
             code="SHIPMENT_VERSION_CONFLICT",
             title="Stale shipment version",
             detail=(
-                f"Expected version {payload.expected_version}, "
-                f"current version is {row.version}."
+                f"Expected version {payload.expected_version}, current version is {row.version}."
             ),
         )
 
@@ -250,9 +249,9 @@ def create_shipment_endpoint(
         route="POST:/api/v1/shipments",
         idempotency_key=idempotency_key,
         payload=payload,
-        response_model=ShipmentOut,
         response_status=status.HTTP_201_CREATED,
         create=lambda: create_shipment(db, ctx=ctx, payload=payload, correlation_id=trace_id),
+        load=lambda shipment_id: get_shipment_endpoint(shipment_id, ctx, db),
     )
 
 
@@ -314,9 +313,7 @@ def list_shipments_endpoint(
             if s_id is not None:
                 docs_by_ship.setdefault(s_id, []).append(d_id)
     return CursorPage(
-        items=[
-            _serialize_shipment(db, r, doc_ids=docs_by_ship.get(r.id, [])) for r in items
-        ],
+        items=[_serialize_shipment(db, r, doc_ids=docs_by_ship.get(r.id, [])) for r in items],
         next_cursor=next_cursor,
         has_more=has_more,
     )
