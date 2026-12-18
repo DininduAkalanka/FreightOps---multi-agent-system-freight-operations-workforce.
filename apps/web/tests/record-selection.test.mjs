@@ -77,3 +77,12 @@ test("review evidence and its loading state follow the request opened last", () 
   assert.equal(body.match(/if \(!isLatest\(\)\) return;/g)?.length, 2);
   assert.match(body, /if \(isLatest\(\)\) setLoadingEvidence\(false\);/);
 });
+
+test("clearing the screen outdates loads still running and shows no record", () => {
+  const selection = createRecordSelection();
+  selection.show(QUOTE_A);
+  const openB = selection.begin();
+  selection.clear();
+  assert.equal(openB(), false);
+  assert.equal(selection.isShown(QUOTE_A), false);
+});

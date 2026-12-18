@@ -13,6 +13,8 @@ export interface RecordSelection {
   begin(): () => boolean;
   /** Note the record now on screen; loads started earlier are out of date. */
   show(id: string): void;
+  /** Show no record; loads started earlier are out of date. */
+  clear(): void;
   /** Whether this record is the one on screen. */
   isShown(id: string): boolean;
 }
@@ -28,6 +30,10 @@ export function createRecordSelection(): RecordSelection {
     show(id) {
       latest += 1;
       shown = id;
+    },
+    clear() {
+      latest += 1;
+      shown = null;
     },
     isShown(id) {
       return id !== "" && id === shown;

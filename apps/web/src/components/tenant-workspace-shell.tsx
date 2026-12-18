@@ -26,6 +26,7 @@ import {
   type InboxFilters,
 } from "@/lib/inbox-triage";
 import { refreshLimit, type PageRequest } from "@/lib/list-paging";
+import { createRecordSelection } from "@/lib/record-selection";
 import { createWorkspaceView, workspaceKey } from "@/lib/workspace-view";
 import { formatAuditTimestamp } from "@/lib/provenance";
 import { confirmWorkspaceNavigation, useOnlineStatus } from "@/lib/use-browser-state";
@@ -183,6 +184,10 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   // Any first-page reload or workspace switch supersedes a page that is still in flight.
   const listEpoch = useRef(0);
   const workspaceView = useRef(createWorkspaceView());
+  // Only the email or inquiry opened last is shown, and a finished action for one no longer
+  // shown never replaces the one on screen.
+  const emailSelection = useRef(createRecordSelection());
+  const inquirySelection = useRef(createRecordSelection());
   const loadedCounts = useRef<Partial<Record<PagedListKey, number>>>({});
   // The workspace this render shows. Callbacks handed to a screen keep it, so a screen left
   // behind by a switch or a new sign-in can no longer change the workspace now on screen.
@@ -284,8 +289,10 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     setInboxFilters(EMPTY_INBOX_FILTERS);
     setInboxCursor(null);
     inboxRequestSeq.current += 1;
+    emailSelection.current.clear();
     setSelectedEmail(null);
     setInquiries([]);
+    inquirySelection.current.clear();
     setSelectedInquiry(null);
     setRateVersions([]);
     setQuotes([]);
@@ -490,11 +497,12 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     if (!selectedTenantId || !sessionToken) return;
     setErrorMessage(null);
     const isCurrent = workspaceView.current.capture(viewKey);
+    const isLatest = emailSelection.current.begin();
     try {
       const detail = await fetchEmailDetail(sessionToken, selectedTenantId, emailId);
-      if (isCurrent()) setSelectedEmail(detail);
+      if (isCurrent() && isLatest()) showEmail(detail);
     } catch (err) {
-      if (!isCurrent()) return;
+      if (!isCurrent() || !isLatest()) return;
       setErrorMessage(err instanceof Error ? err.message : "Failed to load email detail");
     }
   }
@@ -506,7 +514,8 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     try {
       const extracted = await triggerEmailExtraction(sessionToken, selectedTenantId, emailId);
       if (!isCurrent()) return;
-      setSelectedInquiry(extracted);
+      // The user asked for this inquiry, so it replaces whatever inquiry was shown.
+      showInquiry(extracted);
       const requestSeq = ++inboxRequestSeq.current;
       const [inquiryPage, inboxPage] = await Promise.all([
         fetchInquiries(sessionToken, selectedTenantId, reloadRequest("inquiries")),
@@ -585,17 +594,28 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
     if (!selectedTenantId || !sessionToken) return;
     setErrorMessage(null);
     const isCurrent = workspaceView.current.capture(viewKey);
+    const isLatest = inquirySelection.current.begin();
     try {
       const detail = await fetchInquiryDetail(sessionToken, selectedTenantId, inquiryId);
-      if (isCurrent()) setSelectedInquiry(detail);
+      if (isCurrent() && isLatest()) showInquiry(detail);
     } catch (err) {
-      if (!isCurrent()) return;
+      if (!isCurrent() || !isLatest()) return;
       setErrorMessage(err instanceof Error ? err.message : "Failed to load inquiry detail");
     }
   }
 
+  function showEmail(detail: EmailDetailOut) {
+    emailSelection.current.show(detail.id);
+    setSelectedEmail(detail);
+  }
+
+  function showInquiry(detail: InquiryDetailOut) {
+    inquirySelection.current.show(detail.id);
+    setSelectedInquiry(detail);
+  }
+
   function handleInquiryCreated(created: InquiryDetailOut) {
-    setSelectedInquiry(created);
+    showInquiry(created);
     const summary: InquirySummaryOut = {
       id: created.id,
       email_id: created.email_id,
@@ -613,7 +633,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
   }
 
   function handleInquiryUpdated(updated: InquiryDetailOut) {
-    setSelectedInquiry(updated);
+    if (inquirySelection.current.isShown(updated.id)) showInquiry(updated);
     setInquiries((prev) =>
       prev.map((item) =>
         item.id === updated.id
