@@ -10,6 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import TenantContext, get_db, require_roles, require_sensitive_roles
+from app.core.errors import AppProblemError
+from app.core.idempotency import IdempotencyKey, run_idempotent_create
 from app.privacy.models import DeletionRequest, PrivacyExport
 from app.privacy.schemas import (
     DeletionRequestCreateIn,
@@ -85,14 +87,44 @@ def create_deletion_request_endpoint(
     request: Request,
     ctx: Annotated[TenantContext, Depends(require_sensitive_roles(*_PRIVACY_ADMIN))],
     db: Annotated[Session, Depends(get_db)],
+    idempotency_key: IdempotencyKey = None,
 ) -> DeletionRequestOut:
     """Create a deletion request honoring retention/legal holds."""
-    return create_deletion_request(
+    return run_idempotent_create(
         db,
-        ctx=ctx,
+        tenant_id=ctx.tenant_id,
+        actor_id=ctx.user.id,
+        route="POST:/api/v1/deletion-requests",
+        idempotency_key=idempotency_key,
         payload=payload,
-        correlation_id=getattr(request.state, "trace_id", None),
+        response_status=status.HTTP_201_CREATED,
+        create=lambda: create_deletion_request(
+            db,
+            ctx=ctx,
+            payload=payload,
+            correlation_id=getattr(request.state, "trace_id", None),
+        ),
+        load=lambda request_id: _load_deletion_request(db, ctx, request_id),
     )
+
+
+def _load_deletion_request(
+    db: Session, ctx: TenantContext, request_id: uuid.UUID
+) -> DeletionRequestOut:
+    """Return one tenant deletion request as it is now (answers a retried create)."""
+    row = db.scalar(
+        select(DeletionRequest).where(
+            DeletionRequest.tenant_id == ctx.tenant_id, DeletionRequest.id == request_id
+        )
+    )
+    if row is None:
+        raise AppProblemError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="DELETION_REQUEST_NOT_FOUND",
+            title="Deletion request not found",
+            detail="Requested deletion request does not exist in this tenant.",
+        )
+    return _serialize_deletion(row)
 
 
 @router.get("/deletion-requests", response_model=list[DeletionRequestOut])

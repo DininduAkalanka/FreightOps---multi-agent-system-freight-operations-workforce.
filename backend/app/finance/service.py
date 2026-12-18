@@ -378,6 +378,31 @@ def reconcile_invoice_against_quote(
     return _serialize_reconciliation(record)
 
 
+def get_invoice_reconciliation(
+    db: Session,
+    *,
+    settings: Settings,
+    ctx: TenantContext,
+    reconciliation_id: uuid.UUID,
+) -> InvoiceReconciliationOut:
+    """Return one tenant invoice check as it is now (used to answer a retried create)."""
+    _assert_finance_enabled(settings)
+    row = db.scalar(
+        select(InvoiceReconciliation).where(
+            InvoiceReconciliation.tenant_id == ctx.tenant_id,
+            InvoiceReconciliation.id == reconciliation_id,
+        )
+    )
+    if row is None:
+        raise AppProblemError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="RECONCILIATION_NOT_FOUND",
+            title="Invoice check not found",
+            detail="Requested invoice check does not exist in this tenant.",
+        )
+    return _serialize_reconciliation(row)
+
+
 def list_invoice_reconciliations(
     db: Session,
     *,

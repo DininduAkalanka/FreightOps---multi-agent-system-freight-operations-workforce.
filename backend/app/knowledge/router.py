@@ -15,6 +15,7 @@ from app.auth.dependencies import (
     require_roles,
 )
 from app.core.config import Settings
+from app.core.idempotency import IdempotencyKey, run_idempotent_create
 from app.knowledge.schemas import (
     KnowledgeChunkSummaryOut,
     KnowledgeDocumentApproveIn,
@@ -52,14 +53,27 @@ def create_sop_document_endpoint(
     ),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings_dep),
+    idempotency_key: IdempotencyKey = None,
 ) -> KnowledgeDocumentOut:
     """Create a tenant-scoped draft SOP/policy document for dual-control approval."""
-    return create_knowledge_document(
+    return run_idempotent_create(
         db,
-        settings=settings,
-        ctx=ctx,
+        tenant_id=ctx.tenant_id,
+        actor_id=ctx.user.id,
+        route="POST:/api/v1/knowledge/documents",
+        idempotency_key=idempotency_key,
         payload=payload,
-        correlation_id=getattr(request.state, "trace_id", None),
+        response_status=status.HTTP_201_CREATED,
+        create=lambda: create_knowledge_document(
+            db,
+            settings=settings,
+            ctx=ctx,
+            payload=payload,
+            correlation_id=getattr(request.state, "trace_id", None),
+        ),
+        load=lambda document_id: get_knowledge_document_chunks(
+            db, settings=settings, ctx=ctx, document_id=document_id
+        )[0],
     )
 
 
