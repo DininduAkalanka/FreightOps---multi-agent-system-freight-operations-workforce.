@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Callable
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from workers.celery_app import celery_app
@@ -200,6 +201,37 @@ def relay_all_tenant_outboxes(
     return {"tenants": len(tenant_ids), "published": published, "failed_tenants": failed}
 
 
+def purge_all_tenant_retry_keys(
+    session_factory: sessionmaker[Session],
+    *,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Delete saved Idempotency-Keys past their lifetime, one tenant per transaction.
+
+    Every tenant is cleaned, active or not; each delete runs under that tenant's RLS context.
+    """
+    from app.core.database import set_tenant_rls_context
+    from app.core.idempotency import purge_expired_idempotency_records
+    from app.organizations.models import Organization
+    from sqlalchemy import select
+
+    with session_factory() as db:
+        tenant_ids = list(db.scalars(select(Organization.id).order_by(Organization.id)).all())
+
+    removed = 0
+    failed = 0
+    for tenant_id in tenant_ids:
+        try:
+            with session_factory() as db:
+                set_tenant_rls_context(db, tenant_id)
+                removed += purge_expired_idempotency_records(db, tenant_id=tenant_id, now=now)
+                db.commit()
+        except Exception:  # noqa: BLE001 - isolation boundary; logged below
+            failed += 1
+            _LOG.exception("Retry-key cleanup failed for tenant %s", tenant_id)
+    return {"tenants": len(tenant_ids), "removed": removed, "failed_tenants": failed}
+
+
 @celery_app.task(name="freightops.system.ping")
 def system_ping() -> dict[str, str]:
     """Verify worker task registration and serialization without side effects."""
@@ -264,5 +296,18 @@ def relay_all_outboxes(batch_limit: int = 50) -> dict[str, int]:
             batch_limit=batch_limit,
             dispatch_fn=lambda tid, jid, _evt: process_outbox_job.delay(str(tid), str(jid)),
         )
+    finally:
+        engine.dispose()
+
+
+@celery_app.task(name="freightops.maintenance.purge_retry_keys")
+def purge_retry_keys() -> dict[str, int]:
+    """Scheduled hourly by `celery beat` when ENABLE_JOB_SCHEDULER is true."""
+    from app.core.config import get_settings
+    from app.core.database import build_engine, build_session_factory
+
+    engine = build_engine(get_settings())
+    try:
+        return purge_all_tenant_retry_keys(build_session_factory(engine))
     finally:
         engine.dispose()
