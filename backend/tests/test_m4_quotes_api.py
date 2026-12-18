@@ -7,8 +7,10 @@ import uuid
 from app.auth.mock_oidc import MockOIDCAdapter
 from app.core.config import Settings
 from app.core.database import build_session_factory
+from app.core.idempotency import IdempotencyRecord
 from app.organizations.models import Membership, User
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from tests.conftest import SeededTenants
 
@@ -239,6 +241,14 @@ def test_m4_quotes_api_golden_idempotency_recalculate_and_clarification(
     )
     assert q_replay.status_code == 201
     assert q_replay.json()["id"] == quote_id
+    # Only the quote's ID is kept for the key, never a copy of its prices.
+    with build_session_factory(sqlite_engine)() as db:
+        kept = db.scalars(
+            select(IdempotencyRecord.response_body).where(
+                IdempotencyRecord.route == "POST:/api/v1/quotes"
+            )
+        ).all()
+    assert kept == [{"id": quote_id}]
 
     q_conflict = client.post(
         "/api/v1/quotes",

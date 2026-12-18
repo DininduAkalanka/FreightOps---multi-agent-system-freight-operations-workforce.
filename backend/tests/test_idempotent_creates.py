@@ -300,3 +300,63 @@ def test_a_retry_after_privacy_deletion_returns_the_redacted_record(
     assert "Private Person" not in retried.text
     assert retried.json()["name"] == "[REDACTED]"
     assert retried.json()["contact_email"] == "deleted@redacted.invalid"
+
+
+_ADMIN_CREATES = {
+    "invitation": (
+        "/api/v1/memberships/invitations",
+        {"email": "Kept.Invitee@alpha.example.invalid", "role": "coordinator"},
+    ),
+    "alias": (
+        "/api/v1/inbound-aliases",
+        {
+            "alias_address": "kept-alias@alpha.example.invalid",
+            "provider": "mock_forwarding",
+            "provider_account_binding": "acct-kept",
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ADMIN_CREATES))
+def test_admin_creates_keep_only_the_id_and_retry_returns_it(
+    case: str,
+    client: TestClient,
+    sqlite_engine: Engine,
+    mock_oidc: MockOIDCAdapter,
+    seeded_tenants: SeededTenants,
+) -> None:
+    path, body = _ADMIN_CREATES[case]
+    headers = {
+        **_headers(mock_oidc, seeded_tenants.tenant_a_id, admin=True),
+        "Idempotency-Key": f"admin-{case}",
+    }
+    first = client.post(path, headers=headers, json=body)
+    again = client.post(path, headers=headers, json=body)
+    assert first.status_code == 201, first.text
+    assert again.status_code == 201, again.text
+    assert again.json()["id"] == first.json()["id"]
+    with Session(sqlite_engine) as db:
+        kept = list(db.scalars(select(IdempotencyRecord.response_body)))
+    # No invited person's email address or alias address is copied into the key ledger.
+    assert kept == [{"id": first.json()["id"]}]
+
+
+def test_a_retried_invitation_shows_its_current_status(
+    client: TestClient,
+    mock_oidc: MockOIDCAdapter,
+    seeded_tenants: SeededTenants,
+) -> None:
+    path, body = _ADMIN_CREATES["invitation"]
+    headers = {
+        **_headers(mock_oidc, seeded_tenants.tenant_a_id, admin=True),
+        "Idempotency-Key": "admin-cancelled",
+    }
+    created = client.post(path, headers=headers, json=body)
+    assert created.status_code == 201, created.text
+    cancelled = client.delete(f"{path}/{created.json()['id']}", headers=headers)
+    assert cancelled.status_code in (200, 204), cancelled.text
+    again = client.post(path, headers=headers, json=body)
+    assert again.status_code == 201, again.text
+    # The retry shows the invitation as it is now, not as it was first answered.
+    assert again.json()["status"] == "revoked"

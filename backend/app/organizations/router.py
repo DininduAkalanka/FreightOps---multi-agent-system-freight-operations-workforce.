@@ -167,9 +167,17 @@ def invite_member(
             request_hash=req_hash,
         )
         if cached is not None:
-            cached_status, cached_body = cached
-            response.status_code = cached_status
-            return InvitationOut.model_validate(cached_body)
+            # Only the ID is kept for a key: return the invitation as it is now.
+            response.status_code = cached[0]
+            kept = db.scalar(
+                select(Invitation).where(
+                    Invitation.tenant_id == ctx.tenant_id,
+                    Invitation.id == uuid.UUID(str(cached[1]["id"])),
+                )
+            )
+            if kept is None:  # pragma: no cover - invitations are cancelled, never deleted
+                raise RuntimeError("Invitation kept for an idempotency key is missing")
+            return _invitation_out(kept)
 
     invitation = create_invitation(db, ctx=ctx, payload=payload)
     db.flush()
@@ -183,7 +191,7 @@ def invite_member(
             idempotency_key=idempotency_key,
             request_hash=req_hash,
             response_status=status.HTTP_201_CREATED,
-            response_body=out.model_dump(mode="json"),
+            response_body={"id": str(out.id)},
         )
     db.commit()
     return out
@@ -336,9 +344,17 @@ def register_inbound_alias(
             request_hash=req_hash,
         )
         if cached is not None:
-            cached_status, cached_body = cached
-            response.status_code = cached_status
-            return InboundAliasOut.model_validate(cached_body)
+            # Only the ID is kept for a key: return the alias as it is now.
+            response.status_code = cached[0]
+            kept_alias = db.scalar(
+                select(InboundAlias).where(
+                    InboundAlias.tenant_id == ctx.tenant_id,
+                    InboundAlias.id == uuid.UUID(str(cached[1]["id"])),
+                )
+            )
+            if kept_alias is None:  # pragma: no cover - aliases are disabled, never deleted
+                raise RuntimeError("Inbound alias kept for an idempotency key is missing")
+            return InboundAliasOut.model_validate(kept_alias)
 
     alias = create_inbound_alias(db, ctx=ctx, payload=payload)
     db.flush()
@@ -352,7 +368,7 @@ def register_inbound_alias(
             idempotency_key=idempotency_key,
             request_hash=req_hash,
             response_status=status.HTTP_201_CREATED,
-            response_body=out.model_dump(mode="json"),
+            response_body={"id": str(out.id)},
         )
     db.commit()
     return out
