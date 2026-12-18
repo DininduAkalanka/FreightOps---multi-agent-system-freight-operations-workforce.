@@ -21,6 +21,7 @@ from app.auth.dependencies import (
 from app.core.config import Settings
 from app.core.database import set_user_lookup_rls_context
 from app.core.idempotency import (
+    IdempotencyKey,
     hash_request_payload,
     lookup_idempotent_response,
     store_idempotent_response,
@@ -149,7 +150,7 @@ def list_tenant_memberships(
 def invite_member(
     payload: InvitationCreate,
     response: Response,
-    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    idempotency_key: IdempotencyKey = None,
     ctx: TenantContext = Depends(require_sensitive_roles("tenant_admin")),
     db: Session = Depends(get_db),
 ) -> InvitationOut:
@@ -318,7 +319,7 @@ def delete_membership(
 def register_inbound_alias(
     payload: InboundAliasCreate,
     response: Response,
-    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    idempotency_key: IdempotencyKey = None,
     ctx: TenantContext = Depends(require_sensitive_roles("tenant_admin")),
     db: Session = Depends(get_db),
 ) -> InboundAliasOut:

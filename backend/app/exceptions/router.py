@@ -14,6 +14,7 @@ from app.audit.service import record_audit_event
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
 from app.core.config import Settings
 from app.core.errors import AppProblemError, FieldErrorDetail
+from app.core.idempotency import IdempotencyKey, run_idempotent_create
 from app.core.pagination import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -170,23 +171,39 @@ def create_exception_endpoint(
     request: Request,
     ctx: Annotated[TenantContext, Depends(require_roles(*_WRITE_ROLES))],
     db: Annotated[Session, Depends(get_db)],
+    idempotency_key: IdempotencyKey = None,
 ) -> ExceptionOut:
     """Open an operational exception preserving evidence."""
-    row = open_exception_record(
+    trace_id = getattr(request.state, "trace_id", None)
+
+    def create() -> ExceptionOut:
+        row = open_exception_record(
+            db,
+            tenant_id=ctx.tenant_id,
+            actor_kind="user",
+            actor_id=str(ctx.user.id),
+            linked_type=payload.linked_type,
+            linked_id=payload.linked_id,
+            kind=payload.kind,
+            severity=payload.severity,
+            summary=payload.summary,
+            evidence_json=payload.evidence_json,
+            correlation_id=trace_id,
+        )
+        db.commit()
+        return _serialize_exception(row)
+
+    return run_idempotent_create(
         db,
         tenant_id=ctx.tenant_id,
-        actor_kind="user",
-        actor_id=str(ctx.user.id),
-        linked_type=payload.linked_type,
-        linked_id=payload.linked_id,
-        kind=payload.kind,
-        severity=payload.severity,
-        summary=payload.summary,
-        evidence_json=payload.evidence_json,
-        correlation_id=getattr(request.state, "trace_id", None),
+        actor_id=ctx.user.id,
+        route="POST:/api/v1/exceptions",
+        idempotency_key=idempotency_key,
+        payload=payload,
+        response_model=ExceptionOut,
+        response_status=status.HTTP_201_CREATED,
+        create=create,
     )
-    db.commit()
-    return _serialize_exception(row)
 
 
 @router.get("/exceptions", response_model=CursorPage[ExceptionOut])

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import status
+from fastapi import Header, status
+from pydantic import BaseModel
 from sqlalchemy import (
     JSON,
     DateTime,
@@ -25,6 +28,18 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.core.database import Base, lock_until_transaction_ends
 from app.core.errors import AppProblemError
+
+#: Client-chosen retry key: plain characters only, and no longer than the stored column.
+IdempotencyKey = Annotated[
+    str | None,
+    Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"),
+]
+
+#: Stored for a key whose request has created its record but not yet saved its response.
+_PENDING_STATUS = 0
+#: How long a copy waits for the first request to save its response, and how often it looks.
+_PENDING_WAIT_SECONDS = 3.0
+_PENDING_POLL_SECONDS = 0.05
 
 
 class IdempotencyRecord(Base):
@@ -127,3 +142,110 @@ def store_idempotent_response(
         response_body=response_body,
     )
     session.add(record)
+
+
+def run_idempotent_create[Model: BaseModel](
+    session: Session,
+    *,
+    tenant_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    route: str,
+    idempotency_key: str | None,
+    payload: BaseModel,
+    response_model: type[Model],
+    response_status: int,
+    create: Callable[[], Model],
+) -> Model:
+    """Run ``create`` at most once per key, for create routes whose service commits itself.
+
+    Before ``create`` runs, a pending record for the key joins the same transaction, so it is
+    committed together with the new record or rolled back with it. A copy that arrives
+    meanwhile waits for that commit, then sees the pending record and is told the first request
+    is still in progress instead of creating again. The response is stored afterwards and
+    returned to every later retry. Without a key, ``create`` simply runs.
+    """
+    if idempotency_key is None:
+        return create()
+    request_hash = hash_request_payload(payload.model_dump(mode="json"))
+    cached = lookup_idempotent_response(
+        session,
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        route=route,
+        idempotency_key=idempotency_key,
+        request_hash=request_hash,
+    )
+    if cached is not None and cached[0] == _PENDING_STATUS:
+        cached = _wait_for_response(
+            session,
+            tenant_id=tenant_id,
+            actor_id=actor_id,
+            route=route,
+            idempotency_key=idempotency_key,
+        )
+    if cached is not None:
+        if cached[0] == _PENDING_STATUS:
+            raise AppProblemError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="IDEMPOTENCY_IN_PROGRESS",
+                title="Request with this Idempotency-Key is not finished",
+                detail=(
+                    "A request with this Idempotency-Key created its record but did not finish."
+                    " Check the list before trying again with a new key."
+                ),
+            )
+        return response_model.model_validate(cached[1])
+    record_id = uuid.uuid4()
+    session.add(
+        IdempotencyRecord(
+            tenant_id=tenant_id,
+            id=record_id,
+            actor_id=actor_id,
+            route=route,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+            response_status=_PENDING_STATUS,
+            response_body={},
+        )
+    )
+    session.flush()
+    result = create()
+    record = session.get(IdempotencyRecord, (tenant_id, record_id))
+    if record is None:  # pragma: no cover - committed with the created record above
+        raise RuntimeError("Idempotency record missing after create")
+    record.response_status = response_status
+    record.response_body = result.model_dump(mode="json")
+    session.commit()
+    return result
+
+
+def _wait_for_response(
+    session: Session,
+    *,
+    tenant_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    route: str,
+    idempotency_key: str,
+) -> tuple[int, dict[str, Any]]:
+    """Give the first request a moment to save its response, then return what is stored.
+
+    Reads committed data afresh each time, so the first request's final commit becomes visible.
+    """
+    stmt = (
+        select(IdempotencyRecord)
+        .where(
+            IdempotencyRecord.tenant_id == tenant_id,
+            IdempotencyRecord.actor_id == actor_id,
+            IdempotencyRecord.route == route,
+            IdempotencyRecord.idempotency_key == idempotency_key,
+        )
+        .execution_options(populate_existing=True)
+    )
+    deadline = time.monotonic() + _PENDING_WAIT_SECONDS
+    while True:
+        record = session.scalar(stmt)
+        if record is None:  # pragma: no cover - a stored key is never removed
+            return _PENDING_STATUS, {}
+        if record.response_status != _PENDING_STATUS or time.monotonic() >= deadline:
+            return record.response_status, record.response_body
+        time.sleep(_PENDING_POLL_SECONDS)

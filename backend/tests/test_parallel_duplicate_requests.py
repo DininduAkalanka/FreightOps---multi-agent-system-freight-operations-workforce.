@@ -21,6 +21,7 @@ from app.core.config import Settings
 from app.core.database import build_engine, build_session_factory, set_tenant_rls_context
 from app.inbox.models import Email
 from app.inbox.service import sign_webhook_body
+from app.inquiries.models import Inquiry
 from app.main import create_app
 from app.organizations.models import InboundAlias, Invitation, Membership, Organization, User
 from app.quotations.models import Quote
@@ -291,3 +292,25 @@ def test_admin_actions_sent_several_times_at_once_happen_once(workspace: _Worksp
         assert [r.status_code for r in responses] == [201] * _COPIES, path
         assert len({r.json()["id"] for r in responses}) == 1
         assert workspace.count(model) == 1
+
+
+def test_create_sent_several_times_with_one_key_creates_once(workspace: _Workspace) -> None:
+    body = {
+        "mode": "ocean",
+        "origin_code": "CNSHA",
+        "origin_namespace": "UNLOCODE",
+        "destination_code": "USLAX",
+        "destination_namespace": "UNLOCODE",
+        "gross_weight": "1200",
+        "weight_unit": "kg",
+    }
+    for number in range(1, 4):
+        headers = {**workspace.headers["coordinator"], "Idempotency-Key": f"dup-create-{number}"}
+        responses = _send_together(
+            lambda _, headers=headers: workspace.client.post(  # type: ignore[misc]
+                "/api/v1/inquiries", headers=headers, json=body
+            )
+        )
+        assert [r.status_code for r in responses] == [201] * _COPIES, [r.text for r in responses]
+        assert len({r.json()["id"] for r in responses}) == 1
+        assert workspace.count(Inquiry) == number
