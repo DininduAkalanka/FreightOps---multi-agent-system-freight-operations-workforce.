@@ -200,9 +200,9 @@ def create_exception_endpoint(
         route="POST:/api/v1/exceptions",
         idempotency_key=idempotency_key,
         payload=payload,
-        response_model=ExceptionOut,
         response_status=status.HTTP_201_CREATED,
         create=create,
+        load=lambda exception_id: get_exception_endpoint(exception_id, ctx, db),
     )
 
 

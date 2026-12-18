@@ -106,10 +106,10 @@ def create_manual_inquiry_endpoint(
         route="POST:/api/v1/inquiries",
         idempotency_key=idempotency_key,
         payload=payload,
-        response_model=InquiryDetailOut,
         response_status=status.HTTP_201_CREATED,
-        create=lambda: create_manual_inquiry(
-            db, ctx=ctx, payload=payload, correlation_id=trace_id
+        create=lambda: create_manual_inquiry(db, ctx=ctx, payload=payload, correlation_id=trace_id),
+        load=lambda inquiry_id: get_inquiry_detail(
+            db, tenant_id=ctx.tenant_id, inquiry_id=inquiry_id
         ),
     )
 
