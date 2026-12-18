@@ -14,6 +14,7 @@ from app.auth.dependencies import TenantContext, get_db, get_settings_dep, requi
 from app.core.config import Settings
 from app.core.database import lock_until_transaction_ends
 from app.core.errors import AppProblemError
+from app.core.idempotency import IdempotencyKey, run_idempotent_create
 from app.core.pagination import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -144,13 +145,20 @@ def create_customer_endpoint(
     request: Request,
     ctx: Annotated[TenantContext, Depends(require_roles(*_WRITE_ROLES))],
     db: Annotated[Session, Depends(get_db)],
+    idempotency_key: IdempotencyKey = None,
 ) -> CustomerOut:
     """Create a tenant-scoped customer master record."""
-    return create_customer(
+    trace_id = getattr(request.state, "trace_id", None)
+    return run_idempotent_create(
         db,
-        ctx=ctx,
+        tenant_id=ctx.tenant_id,
+        actor_id=ctx.user.id,
+        route="POST:/api/v1/customers",
+        idempotency_key=idempotency_key,
         payload=payload,
-        correlation_id=getattr(request.state, "trace_id", None),
+        response_model=CustomerOut,
+        response_status=status.HTTP_201_CREATED,
+        create=lambda: create_customer(db, ctx=ctx, payload=payload, correlation_id=trace_id),
     )
 
 

@@ -16,6 +16,7 @@ from app.audit.service import record_audit_event
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
 from app.core.config import Settings
 from app.core.errors import AppProblemError, FieldErrorDetail
+from app.core.idempotency import IdempotencyKey, run_idempotent_create
 from app.core.pagination import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -238,13 +239,20 @@ def create_shipment_endpoint(
     request: Request,
     ctx: Annotated[TenantContext, Depends(require_roles(*_WRITE_ROLES))],
     db: Annotated[Session, Depends(get_db)],
+    idempotency_key: IdempotencyKey = None,
 ) -> ShipmentOut:
     """Create a manual shipment record (no carrier API booking in P0)."""
-    return create_shipment(
+    trace_id = getattr(request.state, "trace_id", None)
+    return run_idempotent_create(
         db,
-        ctx=ctx,
+        tenant_id=ctx.tenant_id,
+        actor_id=ctx.user.id,
+        route="POST:/api/v1/shipments",
+        idempotency_key=idempotency_key,
         payload=payload,
-        correlation_id=getattr(request.state, "trace_id", None),
+        response_model=ShipmentOut,
+        response_status=status.HTTP_201_CREATED,
+        create=lambda: create_shipment(db, ctx=ctx, payload=payload, correlation_id=trace_id),
     )
 
 

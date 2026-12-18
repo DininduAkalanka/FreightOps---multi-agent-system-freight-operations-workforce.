@@ -5,11 +5,12 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, cast
 
-from fastapi import APIRouter, Body, Depends, Header, Request, status
+from fastapi import APIRouter, Body, Depends, Request, status
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
 from app.core.config import Settings
+from app.core.idempotency import IdempotencyKey
 from app.integrations.outbound import OutboundDispatchPort
 from app.outbound.schemas import (
     OutboundEffectListOut,
@@ -48,7 +49,7 @@ def send_approved_quote_endpoint(
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
     payload: Annotated[QuoteOutboundSendIn | None, Body()] = None,
-    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> OutboundEffectOut:
     """Execute hash-bound approved quote dispatch when ENABLE_OUTBOUND_SEND=true."""
     return execute_quote_outbound_send(

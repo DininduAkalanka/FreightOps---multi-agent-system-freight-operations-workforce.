@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
 from app.core.config import Settings
 from app.core.errors import AppProblemError
+from app.core.idempotency import IdempotencyKey, run_idempotent_create
 from app.core.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, CursorPage
 from app.inquiries.schemas import (
     InquiryConfirmIn,
@@ -94,14 +95,22 @@ def create_manual_inquiry_endpoint(
     request: Request,
     ctx: Annotated[TenantContext, Depends(require_roles(*_WRITE_ROLES))],
     db: Annotated[Session, Depends(get_db)],
+    idempotency_key: IdempotencyKey = None,
 ) -> InquiryDetailOut:
     """Manually create an inquiry without invoking any AI gateway."""
     trace_id = getattr(request.state, "trace_id", None)
-    return create_manual_inquiry(
+    return run_idempotent_create(
         db,
-        ctx=ctx,
+        tenant_id=ctx.tenant_id,
+        actor_id=ctx.user.id,
+        route="POST:/api/v1/inquiries",
+        idempotency_key=idempotency_key,
         payload=payload,
-        correlation_id=trace_id,
+        response_model=InquiryDetailOut,
+        response_status=status.HTTP_201_CREATED,
+        create=lambda: create_manual_inquiry(
+            db, ctx=ctx, payload=payload, correlation_id=trace_id
+        ),
     )
 
 

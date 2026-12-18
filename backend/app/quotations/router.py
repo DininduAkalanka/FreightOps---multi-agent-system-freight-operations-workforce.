@@ -5,11 +5,12 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
 from app.core.config import Settings
+from app.core.idempotency import IdempotencyKey
 from app.core.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, CursorPage
 from app.quotations.schemas import (
     QuoteCreateIn,
@@ -40,7 +41,7 @@ def create_quote_endpoint(
     request: Request,
     ctx: Annotated[TenantContext, Depends(require_roles(*_WRITE_ROLES))],
     db: Annotated[Session, Depends(get_db)],
-    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    idempotency_key: IdempotencyKey = None,
 ) -> QuoteDetailOut:
     """Create a deterministic quote revision (or clarification draft) from confirmed inquiry."""
     trace_id = getattr(request.state, "trace_id", None)
