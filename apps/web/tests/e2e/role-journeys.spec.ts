@@ -593,3 +593,92 @@ test.describe.serial("FreightOps AI — Live Cross-Role Journey (J2-J5)", () => 
     await expect(inviteeRow).toContainText("revoked");
   });
 });
+
+// J6: one person in two workspaces. An answer for the workspace left behind must never show in
+// the workspace now on screen, even when it arrives after the switch.
+test.describe("FreightOps AI — Workspace Switch (J6)", () => {
+  const ACME_TENANT_ID = "11111111-1111-4111-8111-111111111111";
+  const BETA_TENANT_ID = "22222222-2222-4222-8222-222222222222";
+  const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+  const ACME_SUBJECT = /Air RFQ FRA to ORD 350 kg/;
+  const ACME_DETAIL = /From: buyer@shipper\.example\.invalid/;
+
+  test("J6: A late answer from the workspace left behind never shows after a switch", async ({
+    page,
+  }) => {
+    const suffix = Date.now().toString(36).slice(-5);
+    const inviteEmail = `two-workspaces-${suffix}@example.invalid`;
+    const mockToken = async (subject: string, email: string, displayName: string) => {
+      const res = await page.request.post(`${apiBaseUrl}/api/v1/auth/mock-token`, {
+        data: { subject, email, display_name: displayName, mfa_verified: true },
+      });
+      expect(res.status()).toBe(200);
+      return ((await res.json()) as { access_token: string }).access_token;
+    };
+    const asTenant = (token: string, tenantId: string) => ({
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    });
+
+    // Invite one synthetic person into both workspaces as a coordinator, and accept both.
+    const admins = [
+      { tenantId: ACME_TENANT_ID, token: await mockToken("demo-admin", "admin@acme.example.invalid", "Acme Admin") },
+      { tenantId: BETA_TENANT_ID, token: await mockToken("demo-admin-b", "admin@beta.example.invalid", "Beta Admin") },
+    ];
+    const invitee = await mockToken(`sub-two-${suffix}`, inviteEmail, `Two Workspaces ${suffix}`);
+    for (const admin of admins) {
+      const invited = await page.request.post(`${apiBaseUrl}/api/v1/memberships/invitations`, {
+        headers: asTenant(admin.token, admin.tenantId),
+        data: { email: inviteEmail, role: "coordinator" },
+      });
+      expect(invited.status()).toBe(201);
+      const { id } = (await invited.json()) as { id: string };
+      const accepted = await page.request.post(
+        `${apiBaseUrl}/api/v1/memberships/invitations/${id}/accept`,
+        { headers: asTenant(invitee, admin.tenantId) },
+      );
+      expect(accepted.ok()).toBe(true);
+    }
+
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    // Slow down email detail answers so a switch happens while one is still on its way.
+    let delivered = 0;
+    await page.route(/\/api\/v1\/emails\/[0-9a-f-]{36}$/, async (route) => {
+      const response = await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.fulfill({ response });
+      delivered += 1;
+    });
+
+    await page.goto("/");
+    await page.locator("#mock-token-input").fill(invitee);
+    await page.getByRole("button", { name: "Verify Session" }).click();
+    const switcher = page.locator("#tenant-switcher");
+    await expect(switcher).toContainText("Acme Freight Synthetic (coordinator)");
+    await expect(switcher).toContainText("Beta Maritime Synthetic (coordinator)");
+    await switcher.selectOption(ACME_TENANT_ID);
+    await page.getByRole("navigation").getByRole("button", { name: "Inbox" }).click();
+    const main = page.getByRole("main");
+    const acmeRow = main.getByRole("row", { name: ACME_SUBJECT });
+
+    // Control: without a switch, the slow answer is shown, so the check below is not empty.
+    await acmeRow.getByRole("button", { name: "Inspect" }).click();
+    await expect(main.getByText(ACME_DETAIL)).toBeVisible();
+
+    // Open it again, then switch before the slow answer arrives.
+    await acmeRow.getByRole("button", { name: "Inspect" }).click();
+    await switcher.selectOption(BETA_TENANT_ID);
+    await expect.poll(() => delivered, { timeout: 10_000 }).toBe(2);
+    await page.waitForTimeout(500);
+    await expect(switcher).toHaveValue(BETA_TENANT_ID);
+    await expect(main.getByText(ACME_DETAIL)).toHaveCount(0);
+    await expect(main.getByText(ACME_SUBJECT)).toHaveCount(0);
+
+    // Back in Acme the screen starts fresh: the list is there, no detail is open.
+    await switcher.selectOption(ACME_TENANT_ID);
+    await expect(acmeRow).toBeVisible();
+    await expect(main.getByText(ACME_DETAIL)).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
+  });
+});
