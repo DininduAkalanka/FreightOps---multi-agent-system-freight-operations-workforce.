@@ -105,6 +105,9 @@ test("every create the server makes retry-safe is sent with a key", () => {
     "Customer creation",
     "Shipment creation",
     "Invitation",
+    "Rate CSV import",
+    "Create SOP",
+    "Reconciliation",
   ]) {
     const at = source.indexOf(`await apiFetch("${action}"`);
     assert.ok(at > 0, action);

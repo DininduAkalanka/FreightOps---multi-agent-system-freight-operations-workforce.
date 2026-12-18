@@ -792,7 +792,7 @@ export async function importRateCsv(
     },
     body: JSON.stringify({ name, csv_content: csvContent }),
     cache: "no-store",
-  });
+  }, RETRY_SAFE);
   if (!response.ok) {
     throw await toApiProblemError("Rate CSV import", response);
   }
@@ -2017,7 +2017,7 @@ export async function createKnowledgeDocument(
     },
     body: JSON.stringify(payload),
     cache: "no-store",
-  });
+  }, RETRY_SAFE);
   if (!response.ok) {
     throw await toApiProblemError("Create SOP", response);
   }
@@ -2486,7 +2486,7 @@ export async function createInvoiceReconciliation(
     },
     body: JSON.stringify(payload),
     cache: "no-store",
-  });
+  }, RETRY_SAFE);
   if (!response.ok) {
     throw await toApiProblemError("Reconciliation", response);
   }
