@@ -1,5 +1,6 @@
 import type { ManualInquiryRequest } from "./manual-inquiry-draft";
 import type { PricingRuleRequest } from "./pricing-rule-draft";
+import type { DeletionRequestPayload } from "./deletion-requests";
 import { fetchOrNetworkProblem, toApiProblemError } from "./api-problem";
 import { pageQuery, type PageRequest } from "./list-paging";
 import { createRetryKeys, retrySafeFetch } from "./retry-keys";
@@ -1909,6 +1910,53 @@ export async function fetchDeletionRequests(
     throw await toApiProblemError("Deletion request list", response);
   }
   return (await response.json()) as DeletionRequestOut[];
+}
+
+export async function createDeletionRequest(
+  token: string,
+  tenantId: string,
+  payload: DeletionRequestPayload,
+): Promise<DeletionRequestOut> {
+  const response = await apiFetch("Deletion request creation", `${getApiBaseUrl()}/api/v1/deletion-requests`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+  }, RETRY_SAFE);
+  if (!response.ok) {
+    throw await toApiProblemError("Deletion request creation", response);
+  }
+  return (await response.json()) as DeletionRequestOut;
+}
+
+/** Runs a permanent deletion; `expectedVersion` makes a repeat or a stale screen fail with 409. */
+export async function executeDeletionRequest(
+  token: string,
+  tenantId: string,
+  requestId: string,
+  expectedVersion: number,
+): Promise<DeletionRequestOut> {
+  const url = `${getApiBaseUrl()}/api/v1/deletion-requests/${encodeURIComponent(requestId)}/execute`;
+  const response = await apiFetch("Deletion run", url, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    body: JSON.stringify({ expected_version: expectedVersion }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Deletion run", response);
+  }
+  return (await response.json()) as DeletionRequestOut;
 }
 
 export async function triggerTombstoneReconcile(

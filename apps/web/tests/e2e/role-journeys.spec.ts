@@ -509,6 +509,8 @@ test.describe.serial("FreightOps AI — Live Cross-Role Journey (J2-J5)", () => 
   test("J5: Admin manages privacy, limits, invitations, roles and members", async ({ page }) => {
     const nav = page.getByRole("navigation");
     const main = page.getByRole("main");
+    const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+    const acmeTenantId = "11111111-1111-4111-8111-111111111111";
     await page.goto("/");
 
     // --- TENANT ADMIN MFA (Privacy Export & Restore Tombstone Reconcile) ---
@@ -518,6 +520,54 @@ test.describe.serial("FreightOps AI — Live Cross-Role Journey (J2-J5)", () => 
     await expect(page.getByText(/Generated tenant privacy export/i)).toBeVisible();
     await page.getByRole("button", { name: "Reconcile Tombstones" }).click();
     await expect(page.getByText(/Reconciled \d+ deletion tombstone/i)).toBeVisible();
+
+    // FR-21: record a held and an unheld deletion request for a synthetic customer, run the unheld one.
+    const coordToken = await page.request.post(`${apiBaseUrl}/api/v1/auth/mock-token`, {
+      data: {
+        subject: "demo-coord",
+        email: "coord@acme.example.invalid",
+        display_name: "Acme Coordinator",
+        mfa_verified: true,
+      },
+    });
+    expect(coordToken.status()).toBe(200);
+    const leaving = await page.request.post(`${apiBaseUrl}/api/v1/customers`, {
+      headers: {
+        Authorization: `Bearer ${((await coordToken.json()) as { access_token: string }).access_token}`,
+        "X-Tenant-ID": acmeTenantId,
+      },
+      data: {
+        name: `E2E Leaving Shipper ${suffix}`,
+        external_ref: `E2E-LEAVING-${suffix}`,
+        contact_email: `leaving-${suffix}@shipper.example.invalid`,
+      },
+    });
+    expect(leaving.status()).toBe(201);
+    const leavingId = ((await leaving.json()) as { id: string }).id;
+    const deletionForm = main.getByRole("form", { name: "Request a deletion" });
+    const requestDeletion = async (hold: boolean) => {
+      await deletionForm.getByLabel("Record type").selectOption("customer");
+      await deletionForm.getByLabel("Record ID").fill(leavingId);
+      await deletionForm.getByLabel("Legal basis").fill(`E2E erasure request ${suffix}`);
+      if (hold) {
+        await deletionForm.getByLabel(/A legal hold applies/).check();
+        await deletionForm.getByLabel("Hold reason").fill("E2E open claim");
+      }
+      await deletionForm.getByRole("button", { name: "Record deletion request" }).click();
+    };
+    await requestDeletion(true);
+    await expect(page.getByText(/recorded: Blocked by legal hold/)).toBeVisible();
+    const requestRows = main.getByRole("listitem").filter({ hasText: leavingId.slice(0, 8) });
+    const heldRow = requestRows.filter({ hasText: "Blocked by legal hold" });
+    await expect(heldRow).toHaveCount(1);
+    await expect(heldRow.getByRole("button", { name: "Run deletion" })).toHaveCount(0);
+    await requestDeletion(false);
+    await expect(page.getByText(/recorded: Waiting to run/)).toBeVisible();
+    const waitingRow = requestRows.filter({ hasText: "Waiting to run" });
+    await waitingRow.getByRole("button", { name: "Run deletion" }).click();
+    await waitingRow.getByRole("button", { name: "Confirm permanent deletion" }).click();
+    await expect(page.getByText(/Deletion request \w{8}: Deleted\./)).toBeVisible();
+    await expect(requestRows.filter({ hasText: "Deleted" })).toHaveCount(1);
     // Admin records: members, usage limit and the append-only audit trail.
     await expect(main.getByRole("region", { name: "Workspace members", exact: true })).toContainText("Tenant administrator");
     await expect(main.getByText(/\d+ of \d+ AI operations used in/)).toBeVisible();
@@ -548,7 +598,6 @@ test.describe.serial("FreightOps AI — Live Cross-Role Journey (J2-J5)", () => 
     const inviteCode = await invitationRow.locator("code").innerText();
     await assertZeroSeriousA11yViolations(page, "Admin Invitations");
 
-    const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
     const inviteeToken = await page.request.post(`${apiBaseUrl}/api/v1/auth/mock-token`, {
       data: {
         subject: `sub-invitee-${suffix}`,
