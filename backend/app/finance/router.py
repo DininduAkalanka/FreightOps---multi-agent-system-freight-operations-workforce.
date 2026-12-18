@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import TenantContext, get_db, get_settings_dep, require_roles
 from app.core.config import Settings
+from app.core.idempotency import IdempotencyKey, run_idempotent_create
 from app.finance.schemas import (
     InvoiceReconciliationAckIn,
     InvoiceReconciliationCreateIn,
@@ -18,6 +19,7 @@ from app.finance.schemas import (
 )
 from app.finance.service import (
     acknowledge_invoice_reconciliation,
+    get_invoice_reconciliation,
     list_invoice_reconciliations,
     reconcile_invoice_against_quote,
 )
@@ -40,14 +42,27 @@ def create_invoice_reconciliation_endpoint(
     ctx: Annotated[TenantContext, Depends(require_roles(*_FINANCE_WRITE_ROLES))],
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings_dep)],
+    idempotency_key: IdempotencyKey = None,
 ) -> InvoiceReconciliationOut:
     """Compare vendor invoice lines against approved quote (never authorizes payment)."""
-    return reconcile_invoice_against_quote(
+    return run_idempotent_create(
         db,
-        settings=settings,
-        ctx=ctx,
+        tenant_id=ctx.tenant_id,
+        actor_id=ctx.user.id,
+        route="POST:/api/v1/finance/reconciliations",
+        idempotency_key=idempotency_key,
         payload=payload,
-        correlation_id=getattr(request.state, "trace_id", None),
+        response_status=status.HTTP_201_CREATED,
+        create=lambda: reconcile_invoice_against_quote(
+            db,
+            settings=settings,
+            ctx=ctx,
+            payload=payload,
+            correlation_id=getattr(request.state, "trace_id", None),
+        ),
+        load=lambda reconciliation_id: get_invoice_reconciliation(
+            db, settings=settings, ctx=ctx, reconciliation_id=reconciliation_id
+        ),
     )
 
 

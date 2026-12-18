@@ -16,6 +16,7 @@ from app.auth.dependencies import (
     require_sensitive_roles,
 )
 from app.core.config import Settings
+from app.core.idempotency import IdempotencyKey, run_idempotent_create
 from app.core.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, CursorPage
 from app.rates.schemas import (
     PricingRuleCreateIn,
@@ -89,10 +90,23 @@ def import_rate_csv_endpoint(
     request: Request,
     ctx: Annotated[TenantContext, Depends(require_roles(*_PRICING_ROLES))],
     db: Annotated[Session, Depends(get_db)],
+    idempotency_key: IdempotencyKey = None,
 ) -> RateVersionOut:
     """Validate rate CSV rows and persist draft RateVersion atomically."""
     trace_id = getattr(request.state, "trace_id", None)
-    return import_rate_csv(db, ctx=ctx, payload=payload, correlation_id=trace_id)
+    return run_idempotent_create(
+        db,
+        tenant_id=ctx.tenant_id,
+        actor_id=ctx.user.id,
+        route="POST:/api/v1/rate-imports",
+        idempotency_key=idempotency_key,
+        payload=payload,
+        response_status=status.HTTP_201_CREATED,
+        create=lambda: import_rate_csv(db, ctx=ctx, payload=payload, correlation_id=trace_id),
+        load=lambda rate_version_id: get_rate_version_detail(
+            db, tenant_id=ctx.tenant_id, rate_version_id=rate_version_id
+        ),
+    )
 
 
 @router.get("/rate-versions", response_model=CursorPage[RateVersionSummaryOut])
