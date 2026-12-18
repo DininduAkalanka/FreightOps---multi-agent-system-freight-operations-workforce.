@@ -32,6 +32,8 @@ celery_app.conf.update(
 MIN_INTERVAL_SECONDS = 2
 MAX_INTERVAL_SECONDS = 300
 DEFAULT_INTERVAL_SECONDS = 10
+#: Saved retry keys live 24 hours; an hourly cleanup keeps any key at most an hour past that.
+RETRY_KEY_CLEANUP_SECONDS = 3600.0
 
 
 def build_beat_schedule(env: Mapping[str, str]) -> dict[str, dict[str, Any]]:
@@ -55,7 +57,12 @@ def build_beat_schedule(env: Mapping[str, str]) -> dict[str, dict[str, Any]]:
             "schedule": float(interval),
             # A missed tick is simply covered by the next one.
             "options": {"expires": float(interval)},
-        }
+        },
+        "purge-expired-retry-keys": {
+            "task": "freightops.maintenance.purge_retry_keys",
+            "schedule": RETRY_KEY_CLEANUP_SECONDS,
+            "options": {"expires": RETRY_KEY_CLEANUP_SECONDS},
+        },
     }
 
 

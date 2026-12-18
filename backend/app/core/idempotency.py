@@ -7,7 +7,7 @@ import json
 import time
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Protocol
 
 from fastapi import Header, status
@@ -21,6 +21,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    delete,
     select,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -43,6 +44,9 @@ class _Created(Protocol):
     def id(self) -> uuid.UUID: ...
 
 
+#: How long a saved key protects against a repeat (owner decision 2026-12-18). After this a key
+#: counts as unused, and the scheduled cleanup deletes it.
+RETRY_KEY_LIFETIME = timedelta(hours=24)
 #: Stored for a key whose request has created its record but not yet saved its response.
 _PENDING_STATUS = 0
 #: How long a copy waits for the first request to save its response, and how often it looks.
@@ -117,6 +121,11 @@ def lookup_idempotent_response(
     existing = session.scalar(stmt)
     if existing is None:
         return None
+    if _is_expired(existing.created_at, datetime.now(tz=UTC)):
+        # Held under the key's lock, so no copy can see the key between delete and reuse.
+        session.delete(existing)
+        session.flush()
+        return None
     if existing.request_hash != request_hash:
         raise AppProblemError(
             status_code=status.HTTP_409_CONFLICT,
@@ -125,6 +134,31 @@ def lookup_idempotent_response(
             detail="The provided Idempotency-Key was already used for a different request body.",
         )
     return existing.response_status, existing.response_body
+
+
+def _is_expired(created_at: datetime, now: datetime) -> bool:
+    if created_at.tzinfo is None:  # SQLite returns stored UTC times without a zone
+        created_at = created_at.replace(tzinfo=UTC)
+    return created_at <= now - RETRY_KEY_LIFETIME
+
+
+def purge_expired_idempotency_records(
+    session: Session, *, tenant_id: uuid.UUID, now: datetime | None = None
+) -> int:
+    """Delete one tenant's keys older than ``RETRY_KEY_LIFETIME``; the caller commits.
+
+    Run inside that tenant's RLS context; the explicit tenant filter keeps it correct anyway.
+    """
+    cutoff = (now or datetime.now(tz=UTC)) - RETRY_KEY_LIFETIME
+    result = session.execute(
+        delete(IdempotencyRecord)
+        .where(
+            IdempotencyRecord.tenant_id == tenant_id,
+            IdempotencyRecord.created_at <= cutoff,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return int(getattr(result, "rowcount", 0) or 0)
 
 
 def store_idempotent_response(
@@ -255,7 +289,7 @@ def _wait_for_response(
     deadline = time.monotonic() + _PENDING_WAIT_SECONDS
     while True:
         record = session.scalar(stmt)
-        if record is None:  # pragma: no cover - a stored key is never removed
+        if record is None:  # pragma: no cover - only a key past its lifetime is removed
             return _PENDING_STATUS, {}
         if record.response_status != _PENDING_STATUS or time.monotonic() >= deadline:
             return record.response_status, record.response_body
