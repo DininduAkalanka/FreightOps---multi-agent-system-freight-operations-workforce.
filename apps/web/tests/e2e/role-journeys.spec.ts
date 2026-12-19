@@ -640,6 +640,15 @@ test.describe.serial("FreightOps AI — Live Cross-Role Journey (J2-J5)", () => 
     await assertZeroSeriousA11yViolations(page, "Member removal confirmation");
     await main.getByRole("button", { name: "Confirm removal" }).click();
     await expect(inviteeRow).toContainText("revoked");
+
+    // FR-22: the background job list opens on jobs out of attempts and pages every stage.
+    await nav.getByRole("button", { name: "Background Jobs" }).click();
+    await expect(main.getByRole("heading", { name: "Background Jobs" })).toBeVisible();
+    await expect(main.locator("#job-stage-filter")).toHaveValue("dead_letter");
+    await expect(main.getByText(/^(Showing \d+ jobs|Loading jobs)/)).toBeVisible();
+    await main.locator("#job-stage-filter").selectOption("");
+    await expect(main.getByText(/^Showing \d+ jobs/)).toBeVisible();
+    await assertZeroSeriousA11yViolations(page, "Background Jobs");
   });
 });
 
