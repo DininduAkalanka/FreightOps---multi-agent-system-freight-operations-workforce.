@@ -8,6 +8,7 @@ import { InquiryReviewPanel } from "@/components/inquiry-review-panel";
 import { InvoiceReconciliationPanel } from "@/components/invoice-reconciliation-panel";
 import { KnowledgeRagPanel } from "@/components/knowledge-rag-panel";
 import { LoadMoreBar } from "@/components/load-more-bar";
+import { JobsPanel } from "@/components/jobs-panel";
 import { NativeMailPanel } from "@/components/native-mail-panel";
 import { OpsWorkspacePanel } from "@/components/ops-workspace-panel";
 import { PrivacyGovernancePanel } from "@/components/privacy-governance-panel";
@@ -84,6 +85,7 @@ export type WorkspaceTabId =
   | "review"
   | "operations"
   | "documents"
+  | "jobs"
   | "finance"
   | "knowledge"
   | "analytics"
@@ -664,6 +666,7 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
       count: me ? shipments.length + exceptions.length : undefined,
     },
     { id: "documents", label: "Documents" },
+    { id: "jobs", label: "Background Jobs" },
     {
       id: "finance",
       label: "Finance Variance",
@@ -1181,6 +1184,15 @@ export function TenantContextPanel({ overviewContent }: TenantContextPanelProps)
               onRecordsChanged={forThisView(async () => {
                 await loadTenantData(sessionToken, selectedTenantId, activeRole || "coordinator");
               })}
+            />
+          ) : null}
+
+          {me && selectedTenantId && activeTab === "jobs" ? (
+            <JobsPanel
+              key={selectedTenantId}
+              token={sessionToken}
+              tenantId={selectedTenantId}
+              role={activeRole}
             />
           ) : null}
 

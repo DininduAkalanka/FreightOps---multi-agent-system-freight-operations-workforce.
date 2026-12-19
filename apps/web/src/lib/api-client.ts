@@ -19,6 +19,7 @@ const apiFetch = (action: string, input: string, init?: RequestInit, retrySafe =
     : fetchOrNetworkProblem(action, input, init);
 
 import { documentListQuery } from "./documents";
+import { jobListQuery } from "./jobs";
 export { ApiProblemError } from "./api-problem";
 export type { ApiErrorKind } from "./api-problem";
 
@@ -117,6 +118,26 @@ export interface EmailDetailOut {
   scan_state: string;
   received_at: string;
   attachments: EmailAttachmentSummaryOut[];
+}
+
+/** A background workflow job (FR-22); `last_error_code` is untrusted plain text. */
+export interface JobOut {
+  id: string;
+  tenant_id: string;
+  workflow_type: string;
+  subject_id: string;
+  stage: string;
+  attempts: number;
+  max_attempts: number;
+  next_run_at: string;
+  lease_owner: string | null;
+  lease_until: string | null;
+  fencing_token: number;
+  last_error_code: string | null;
+  correlation_id: string;
+  created_at: string;
+  updated_at: string;
+  version: number;
 }
 
 export interface CursorPage<T> {
@@ -2565,4 +2586,44 @@ export async function acknowledgeInvoiceReconciliation(
     throw await toApiProblemError("Acknowledge", response);
   }
   return (await response.json()) as InvoiceReconciliationOut;
+}
+
+export async function fetchJobs(
+  token: string,
+  tenantId: string,
+  stage: string,
+  cursor: string | null,
+): Promise<CursorPage<JobOut>> {
+  const url = `${getApiBaseUrl()}/api/v1/jobs${jobListQuery(stage, cursor)}`;
+  const response = await apiFetch("Job list", url, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Job list", response);
+  }
+  return (await response.json()) as CursorPage<JobOut>;
+}
+
+/** Replays a failed or out-of-attempts job; the server refuses any other stage. */
+export async function retryJob(token: string, tenantId: string, jobId: string): Promise<JobOut> {
+  const url = `${getApiBaseUrl()}/api/v1/jobs/${encodeURIComponent(jobId)}/retry`;
+  const response = await apiFetch("Job retry", url, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "X-Tenant-ID": tenantId,
+    },
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw await toApiProblemError("Job retry", response);
+  }
+  return (await response.json()) as JobOut;
 }
