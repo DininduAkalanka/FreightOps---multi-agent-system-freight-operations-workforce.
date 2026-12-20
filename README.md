@@ -361,6 +361,11 @@ pnpm run test:e2e
 | **M5 — Approvals & Export** | Distinct MFA reviewer gate, immutable `payload_hash` binding, manual export (`403` outbound send disabled) | **Verified (CI & E2E)** |
 | **M6 — Ops Workspace** | Document match/compare, exception queue history, customers, manual shipments, quotas & metrics | **Verified (CI & E2E)** |
 | **M7 — Hardening** | MFA privacy exports, legal-hold deletion tombstones, restore reconcile, OpenAPI/SBOM, WCAG & security headers | **Verified (CI & Live E2E)** |
+| **P1 — Flag-Gated Extensions** | Knowledge & SOP RAG (`0009`), approved outbound dispatch (`0010`), native mail OAuth & carrier tracking ports (`0011`) — all default `false` | **Verified (CI & PG16; mock adapters)** |
+| **P2 — Finance Variance** | Deterministic `Decimal` invoice reconciliation (`0012`, `payment_authorized = false` SQL `CHECK`) — default `false` | **Verified (CI & PG16)** |
+| **Hardening & Jobs (`#54`–`#77`)** | Concurrency/row locking, 24h retry-key idempotency (`Idempotency-Key`), stale-response guards, privacy deletion requests UI, workspace jobs list & retry UI (`feat/web-jobs-screen`), one-inquiry-per-email (`0013`) | **Active (`feat/web-jobs-screen`)** |
+
+See [docs/roadmap-and-integrations.md](docs/roadmap-and-integrations.md) for the full modular monolith rationale, remaining production work, required third-party services/environment keys, and \$0 free-tier → paid scaling architecture.
 
 ---
 
@@ -386,5 +391,6 @@ Every pull request to `main` and every push to `main` executes five automated CI
 | **AI Trust & Governance** | [docs/ai-safety-and-evals.md](docs/ai-safety-and-evals.md) | Document AI quarantine security, HITL decision locks, zero raw tools, kill-switch & CI eval thresholds |
 | **API & Pricing Spec** | [docs/api-and-pricing-spec.md](docs/api-and-pricing-spec.md) | RFC 9457 errors, idempotency, `Decimal` `ROUND_HALF_UP` pricing & dual-control approvals |
 | **Quality & E2E Evidence** | [docs/quality-and-testing.md](docs/quality-and-testing.md) | Verification matrix, Playwright/`axe-core` role journeys & live-stack defect root causes |
+| **Roadmap & Integrations** | [docs/roadmap-and-integrations.md](docs/roadmap-and-integrations.md) | Current status, remaining G2/G4 work, third-party env keys & free-tier → paid hosting path |
 | **Release & Supply Chain** | [docs/release-process.md](docs/release-process.md) | Build-once GHCR images, SBOM + Sigstore provenance, digest promotion & rollback (no deployment) |
 | **Contracts & Policy** | [specs/openapi.generated.json](specs/openapi.generated.json) · [specs/sbom.cdx.json](specs/sbom.cdx.json) · [SECURITY.md](SECURITY.md) | OpenAPI 3.1 schema (82 paths), CycloneDX 1.5 SBOM (36 components) & disclosure policy |
