@@ -10,9 +10,11 @@ This directory provides the technical architecture, multi-agent orchestration de
 | [ai-safety-and-evals.md](ai-safety-and-evals.md) | AI Governance, Document AI Security & Evals | Quarantine-first scanning, HITL decision locks, zero raw tools, kill-switch & quota governance, CI eval gates (`16/16`) |
 | [api-and-pricing-spec.md](api-and-pricing-spec.md) | REST API & Deterministic Pricing | RFC 9457 errors, idempotency, HMAC cursors, pure `Decimal` `ROUND_HALF_UP` rules, `1300.00 USD` golden fixture, dual-control approval |
 | [quality-and-testing.md](quality-and-testing.md) | Quality Engineering & E2E | Test pyramid (more than 350 backend tests, PG16 RLS CI, `bandit`, `pip-audit`, Playwright + `@axe-core/playwright` E2E), resolved live defects |
+| [roadmap-and-integrations.md](roadmap-and-integrations.md) | Progress, Roadmap & Integrations | Current build status through PR #77 (`0001`–`0013`), modular monolith rationale, third-party services/env keys, and \$0 free-tier → paid scaling path |
+| [release-process.md](release-process.md) | Release & Supply Chain | Build-once GHCR images, SBOM + Sigstore provenance, digest promotion & rollback |
 
 ## Related Machine-Readable Specifications
 
-- **API Contract:** [`specs/openapi.generated.json`](../specs/openapi.generated.json) (OpenAPI 3.1, 79 verified paths)
+- **API Contract:** [`specs/openapi.generated.json`](../specs/openapi.generated.json) (OpenAPI 3.1, 82 verified paths)
 - **Software Bill of Materials:** [`specs/sbom.cdx.json`](../specs/sbom.cdx.json) (CycloneDX 1.5, 36 components)
 - **Security Policy:** [`SECURITY.md`](../SECURITY.md)
